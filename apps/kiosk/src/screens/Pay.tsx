@@ -15,7 +15,13 @@ const POLL_MS = 2000;
  * configured — and a lost callback is a slow answer here rather than a stuck
  * screen with a paying customer in front of it.
  */
-export function Pay({ state, refresh, setStep, setError }: ScreenProps) {
+export function Pay({
+  state,
+  refresh,
+  setStep,
+  setError,
+  plan,
+}: ScreenProps & { plan?: "full" | "installments" | null }) {
   const [remaining, setRemaining] = useState(state.payment?.expires_in ?? 0);
   const payload = state.payment?.qr_payload ?? "";
 
@@ -74,6 +80,9 @@ export function Pay({ state, refresh, setStep, setError }: ScreenProps) {
       <p className="muted">
         {state.session?.package_name} · {rupiah(state.payment?.amount_idr ?? 0)}
       </p>
+      {plan === "installments" && (
+        <p className="muted">Cicilan 1 dari 4 · sisanya otomatis</p>
+      )}
 
       <QRCanvas payload={payload} onError={setError} />
 

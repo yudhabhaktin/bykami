@@ -10,6 +10,7 @@ import { Delivery } from "./screens/Delivery";
 import { Done } from "./screens/Done";
 import { Frame } from "./screens/Frame";
 import { Pay } from "./screens/Pay";
+import { Plan } from "./screens/Plan";
 import { Review } from "./screens/Review";
 import { Session } from "./screens/Session";
 
@@ -29,6 +30,7 @@ import { Session } from "./screens/Session";
 export type Step =
   | "attract"
   | "session"
+  | "plan"
   | "pay"
   | "frame"
   | "capture"
@@ -39,9 +41,22 @@ export type Step =
 /** How long the photo session runs before the booth moves the customer on. */
 const DEFAULT_MINUTES = 5;
 
+/*
+ * The plan screen is opt-in with ?plan=1 until a plan provider is configured.
+ *
+ * A booth that has no Afterpay merchant account must not put a screen in front
+ * of a customer that it cannot complete, so the default flow stays exactly as
+ * it was: package, then QR.
+ */
+const PLAN_ENABLED =
+  new URLSearchParams(window.location.search).get("plan") === "1";
+
 export function App() {
   const [state, setState] = useState<State | null>(null);
   const [step, setStep] = useState<Step>("attract");
+  // The shape of the payment, chosen on the plan screen and remembered so a
+  // refresh mid-QR does not ask again.
+  const [plan, setPlan] = useState<"full" | "installments" | null>(null);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Photo[]>([]);
   // Chosen on the frame screen, and no longer changeable afterwards: review is
@@ -87,7 +102,10 @@ export function App() {
       // The choice they made before the reload, not the default. Resuming a
       // "No Cut" session with the blade armed would hand back the wrong thing.
       setCut(recall(next.session.id, "cut") !== "no");
-      if (next.session.state === "awaiting_payment") return setStep("pay");
+      if (next.session.state === "awaiting_payment")
+        return setStep(
+          PLAN_ENABLED && plan === null ? "plan" : "pay",
+        );
       // Frames already taken means the frame screen has been through once;
       // sending them back to it would look like the booth forgot.
       setStep(next.session.takes > 0 ? "capture" : "session");
@@ -155,7 +173,10 @@ export function App() {
       )}
 
       {step === "attract" && <Attract {...common} setTemplateId={setTemplateId} />}
-      {step === "pay" && <Pay {...common} />}
+      {step === "plan" && (
+        <Plan {...common} plan={plan} onChoose={setPlan} />
+      )}
+      {step === "pay" && <Pay {...common} plan={plan} />}
       {step === "session" && (
         <Session {...common} cut={cut} setCut={chooseCut} minutes={minutes} />
       )}

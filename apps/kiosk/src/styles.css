@@ -1361,3 +1361,240 @@ input[type="tel"]:focus {
   content: "• ";
   color: var(--muted);
 }
+
+
+/*
+ * Payment plan — bento.
+ *
+ * Two columns on the booth's portrait panel, one on a narrow phone. The wide
+ * cell spans both: the schedule is the only thing on the screen a customer has
+ * to compare across, and a four-across strip is read as a timeline rather than
+ * as four paragraphs.
+ *
+ * Colour does the classification, not extra borders: the wide card keeps the
+ * plain surface, the three small cards keep it too, and the order button is the
+ * only saturated fill on the screen. A bento grid reads as a dashboard the
+ * moment every cell is tinted a different colour.
+ */
+.plan-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.bento {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+  align-content: start;
+}
+
+/* The schedule and the actions hold the full width; everything else shares the
+   row, which is what makes the small cards read as answers rather than as
+   competing choices. */
+.bento-wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+  .bento {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bento .card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-height: 9rem;
+}
+
+.bento .card h2 {
+  font-size: 1.05rem;
+  margin: 0;
+}
+
+.bento-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-bottom: var(--s-1);
+}
+
+/*
+ * Afterpay's own mint, used once and only as a wordmark chip.
+ *
+ * Borrowing a partner's brand colour for a surface would pull the booth's
+ * palette to whatever the partner's marketing is doing that quarter; a chip is
+ * the smallest mark that still makes the arrangement legible.
+ */
+.afterpay-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.6rem;
+  border: var(--stroke) solid var(--line);
+  border-radius: var(--r-xs);
+  background: #b2fce4;
+  color: #000;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.plan-lede {
+  margin: 0 0 var(--s-3);
+}
+
+/* Four cells across, because time runs left to right. */
+.plan-schedule {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-4);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+@media (max-width: 420px) {
+  .plan-schedule {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.plan-step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: var(--s-4);
+  border: var(--stroke) solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+/* The first instalment is the one that happens now, so it is the one cell
+   carrying the accent — the same idiom the cut cards use for selection. */
+.plan-step:first-child {
+  background: var(--accent-2);
+}
+
+.plan-step-when {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.plan-step:first-child .plan-step-when {
+  color: var(--ink);
+  opacity: 0.72;
+}
+
+.plan-step-amount {
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-step-tag {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.big-number {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.plan-note {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.plan-actions {
+  gap: var(--s-3);
+}
+
+.plan-terms {
+  font-size: 0.75rem;
+  margin: var(--s-1) 0 0;
+}
+
+/* The choice cells are buttons, so they need the card's look without the
+   button reset the booth applies to `.btn`. Text aligns left and the whole cell
+   is the target. */
+.plan-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  align-items: flex-start;
+  text-align: left;
+  cursor: pointer;
+  min-height: 8.5rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  transition:
+    transform 200ms var(--ease),
+    box-shadow 200ms var(--ease),
+    background-color 200ms var(--ease);
+}
+
+.plan-choice:active {
+  transform: translate(4px, 4px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+.plan-choice[aria-pressed="true"] {
+  background: var(--accent-2);
+  border-width: var(--stroke-thick);
+}
+
+.plan-choice[aria-pressed="true"] .plan-note {
+  color: var(--ink);
+  opacity: 0.72;
+}
+
+.plan-choice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  width: 100%;
+}
+
+.plan-choice-title {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+/* Selection is not carried by fill alone: on a booth seen at an angle, a tint
+   reads as a different card. The mark is the same sticker language as the rest
+   of the screen, so it does not need a new vocabulary. */
+.plan-choice-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: var(--stroke) solid var(--line);
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+/* Declared after the filled mark so it wins: the unselected choice shows an
+   empty ring, which reads as "not chosen" where a filled dot reads as chosen. */
+.plan-choice-mark-empty {
+  background: transparent;
+}
+
+/* The primary action spans the panel: on a booth, the button is a target before
+   it is a label. */
+.plan-actions .btn {
+  width: 100%;
+}
