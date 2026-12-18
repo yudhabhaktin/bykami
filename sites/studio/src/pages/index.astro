@@ -120,7 +120,7 @@ const [hero, ...prints] = gallery;
   body:has(.studio-home) {
     --ground: #FAF8F4;
     --text: #181614;
-    --accent: #8C2D2D;
+    --accent: #A62A2D;
     --line: #d7d1c9;
   }
   body:has(.studio-home) :focus-visible {
@@ -143,13 +143,13 @@ const [hero, ...prints] = gallery;
   .actions {display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center}
   a {text-underline-offset:4px}
   .actions a {display:inline-flex; align-items:center; min-height:48px; font-weight:600}
-  .actions a:first-child {background:var(--accent); color:white; padding:0 20px; text-decoration:none; border-radius:4px}
-  .actions a:first-child:hover {background:var(--text)}
+  .actions a:first-child {background:var(--accent); color:white; padding:0 22px; text-decoration:none; border-radius:999px}
+  .actions a:first-child:hover {background:#7E1F22}
   img {display:block; width:100%; padding:3% 3% 5%; background:white; box-shadow:0 2px 4px #18161412,0 14px 30px -10px #372a1c35}
   .photos div {display:grid; grid-template-columns:repeat(6,1fr); gap:clamp(14px,2vw,32px); align-items:center}
   .photos img {grid-column:span 2}
   .photos img:nth-child(-n+2) {grid-column:span 3}
-  .split {display:grid; grid-template-columns: 2fr 3fr; gap:4%; border-top:1px solid; padding-top:28px}
+  .split {display:grid; grid-template-columns: 2fr 3fr; gap:4%; border-top:1px solid var(--line); padding-top:28px}
   ol {margin:0; padding-left:2rem}
   li,summary {padding:14px 0; font-size:18px}
   li::marker, summary::marker {color:var(--accent); font-weight:600}
