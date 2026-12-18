@@ -206,16 +206,11 @@ img {
 
 .nav {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 0 4px;
   max-width: 1040px;
   margin: 10px auto 0;
-  overflow-x: auto;
-  scrollbar-width: none;
   padding-bottom: 0;
-}
-
-.nav::-webkit-scrollbar {
-  display: none;
 }
 
 .nav-link {

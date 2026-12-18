@@ -71,13 +71,16 @@ export default function App() {
   if (me === null) return <LoginPage status={statusParam} next={loginNext()} />;
 
   const isAdmin = me.role === "ADMIN";
-  const links = isAdmin ? [...STAFF_LINKS, ...ADMIN_LINKS] : STAFF_LINKS;
+  // Admins get the admin tabs only and land on the dashboard: the staff home
+  // needs an outlet assignment and reads as "nothing here" to an admin.
+  const links = isAdmin ? ADMIN_LINKS : STAFF_LINKS;
+  const activePath = isAdmin && (path === "/" || path === "/history") ? "/admin" : path;
 
   let page: ReactElement;
   if (path === "/") {
-    page = <StaffHome user={me} onNavigate={navigate} />;
+    page = isAdmin ? <AdminDashboard /> : <StaffHome user={me} onNavigate={navigate} />;
   } else if (path === "/history") {
-    page = <HistoryPage />;
+    page = isAdmin ? <AdminDashboard /> : <HistoryPage />;
   } else if (path === "/admin" || path === "/admin/") {
     page = isAdmin ? <AdminDashboard /> : <Forbidden />;
   } else if (path === "/admin/attendance") {
@@ -128,7 +131,7 @@ export default function App() {
             <a
               key={l.path}
               href={l.path}
-              className={`nav-link ${path === l.path ? "active" : ""}`}
+              className={`nav-link ${activePath === l.path ? "active" : ""}`}
               onClick={(e) => {
                 e.preventDefault();
                 navigate(l.path);
