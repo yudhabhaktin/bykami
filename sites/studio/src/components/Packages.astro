@@ -1,5 +1,6 @@
 ---
 import { valueOf, type Vertical } from "@bykami/content";
+import Icon from "./Icon.astro";
 
 interface Props { vertical: Vertical }
 const { vertical } = Astro.props;
@@ -51,18 +52,20 @@ const rows = vertical.offerings
     };
   });
 
-const groups = [
-  { id: "self-photo", title: "Self Photo", lines: ["self-photo"] },
-  { id: "photobox", title: "Photobox", lines: ["photobox"] },
-  { id: "pas-foto", title: "Pas Foto", lines: ["pas-foto"] },
-  { id: "outdoor", title: "Foto & Video", lines: ["outdoor-photographer", "videographer"] },
+const groups: { id: string; title: string; icon: "smile" | "camera" | "contact" | "video"; lines: string[] }[] = [
+  { id: "self-photo", title: "Self Photo", icon: "smile", lines: ["self-photo"] },
+  { id: "photobox", title: "Photobox", icon: "camera", lines: ["photobox"] },
+  { id: "pas-foto", title: "Pas Foto", icon: "contact", lines: ["pas-foto"] },
+  { id: "outdoor", title: "Foto & Video", icon: "video", lines: ["outdoor-photographer", "videographer"] },
 ];
+
+const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as const;
 ---
 
 <section id="harga">
   <h2>Paket & harga</h2>
   <div class="tabs" aria-label="Jenis layanan">
-    {groups.map(g => <a id={`tab-${g.id}`} href={`#${g.id}`}>{g.title}</a>)}
+    {groups.map(g => <a id={`tab-${g.id}`} href={`#${g.id}`}><Icon name={g.icon} size={18} />{g.title}</a>)}
   </div>
   {groups.map(g => (
     <section data-group id={g.id}>
@@ -78,7 +81,7 @@ const groups = [
                 <strong>{r.name}</strong>
                 <p>{r.blurb}</p>
                 {g.id === "outdoor" ? (
-                  <a class="quote" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Halo, boleh tanya harga " + r.name + "?")}`}>Tanya harga via WhatsApp</a>
+                  <a class="quote" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Halo, boleh tanya harga " + r.name + "?")}`}><Icon name="message-circle" size={16} />Tanya harga via WhatsApp</a>
                 ) : (
                   <div class="offer">
                     <div class="rate">{r.price}<small>
@@ -88,7 +91,7 @@ const groups = [
                   </div>
                 )}
                 {!!r.specs.length && <dl>{r.specs.map(s => (
-                  <Fragment><dt>{s.label}</dt><dd>{s.value}</dd></Fragment>
+                  <Fragment><dt><Icon name={specIcons[s.label as keyof typeof specIcons]} size={15} />{s.label}</dt><dd>{s.value}</dd></Fragment>
                 ))}</dl>}
               </li>
             ))}
@@ -140,7 +143,8 @@ const groups = [
 
 <style>
   .tabs {display:flex; flex-wrap:wrap; border-bottom:1px solid var(--line); margin-bottom:28px}
-  .tabs a {padding:12px 22px; text-decoration:none; font-weight:600; text-align:center}
+  .tabs a {display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:12px 22px; text-decoration:none; font-weight:600; text-align:center}
+  .tabs a .ic {flex:none}
   .tabs a:hover, .tabs [aria-selected=true] {color:var(--accent); box-shadow:inset 0 -3px}
   [role=tabpanel] h3 {display:none}
   h4 {font-size:22px; margin:28px 0 12px}
@@ -149,12 +153,14 @@ const groups = [
   strong {font-size:18px}
   p {color:var(--muted); margin:6px 0 20px}
   .offer {margin-top:auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 14px}
-  .quote {margin-top:auto; color:var(--accent); font-weight:600; min-height:44px; display:inline-flex; align-items:center}
+  .quote {margin-top:auto; color:var(--accent); font-weight:600; min-height:44px; display:inline-flex; align-items:center; gap:7px}
   .rate {font-size:26px; letter-spacing:-.04em; color:var(--text); font-weight:600}
   .book {display:inline-flex; align-items:center; min-height:44px; padding-inline:16px; background:var(--accent); color:white; font-weight:600; text-decoration:none; border-radius:999px}
   .book:hover {background:#7E1F22}
   small {font-size:14px; letter-spacing:normal; font-weight:400}
-  dl {display:grid; grid-template-columns:auto auto; padding-top:12px; margin-bottom:0; font-size:15px}
+  dl {display:grid; grid-template-columns:auto auto; row-gap:4px; padding-top:12px; margin-bottom:0; font-size:15px}
+  dt {display:inline-flex; align-items:center; gap:7px; color:var(--muted)}
+  dt .ic {color:var(--accent); opacity:.9; flex:none}
   dd {text-align:right; margin:0}
   @media(max-width:640px){.tabs a {width:50%; padding-inline:0}}
 </style>

@@ -59,3 +59,17 @@ it("links the Studio address to Google Maps directions in a new tab", () => {
     /<a[^>]*href="https:\/\/www\.google\.com\/maps\/dir\/\?api=1&amp;destination=[^"]+"[^>]*target="_blank"[^>]*>[\s\S]*?Petunjuk arah/,
   );
 });
+
+it("uses one local inline icon family and a drawn photostrip ornament", () => {
+  const main = html.match(/<main\b[^>]*>(.*?)<\/main>/s)![1]!;
+  expect(main).toContain('class="hero-strip"');
+  expect(main).not.toMatch(/<img[^>]+src="[^"]*icons\//);
+  for (const name of [
+    "clock", "users", "printer", "smile", "camera", "contact", "video",
+    "list-checks", "calendar-clock", "map-pin", "aperture", "arrow-up-right",
+    "message-circle", "calendar-check", "chevron-down", "instagram", "tiktok",
+  ]) {
+    expect(main).toContain(`data-icon="${name}"`);
+  }
+  expect(main).not.toMatch(/data-icon="[^"]+"[^>]*role="img"/);
+});
