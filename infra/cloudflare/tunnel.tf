@@ -49,6 +49,14 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "app" {
           hostname = "app.bykami.id"
           service  = "http://127.0.0.1:8080"
         },
+        {
+          # The attendance PWA and its JSON API. Same binary and port again;
+          # byHost sends this name to the attendance handler, which serves the
+          # embedded React bundle and /api/v1/attendance/* (Google sign-in,
+          # geofenced check-in, admin pages).
+          hostname = "absensi.bykami.id"
+          service  = "http://127.0.0.1:8080"
+        },
       ],
       # The booth agent, when a test deployment is up. A separate hostname
       # rather than a path under one of the two above: the agent is a different
@@ -108,6 +116,20 @@ resource "cloudflare_dns_record" "admin" {
   ttl     = 1
 
   comment = "Cloudflare Tunnel to the VPS — operator console. Managed by Terraform."
+}
+
+# The attendance PWA (staff check-in + admin pages). Same tunnel, same binary;
+# the Host header picks the attendance surface.
+resource "cloudflare_dns_record" "absensi" {
+  zone_id = var.cloudflare_zone_id
+  name    = "absensi.bykami.id"
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.app.id}.cfargotunnel.com"
+
+  proxied = true
+  ttl     = 1
+
+  comment = "Cloudflare Tunnel to the VPS — attendance PWA/API. Managed by Terraform."
 }
 
 resource "cloudflare_dns_record" "booth_test" {

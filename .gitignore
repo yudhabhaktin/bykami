@@ -21,6 +21,10 @@ dist/
 !agent/internal/httpd/dist/
 agent/internal/httpd/dist/*
 !agent/internal/httpd/dist/.gitkeep
+# Same exception for the attendance PWA embedded in the API binary.
+!api/internal/attendance/dist/
+api/internal/attendance/dist/*
+!api/internal/attendance/dist/.gitkeep
 .astro/
 .env
 .claude/

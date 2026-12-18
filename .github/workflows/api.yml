@@ -21,6 +21,11 @@ on:
     branches: [main]
     paths:
       - "api/**"
+      # The API binary embeds the attendance PWA, so its source (and the
+      # workspace lockfile) must also trigger the API verify/release pipeline.
+      - "apps/attendance/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
       - ".github/workflows/api.yml"
   # Deliberately unfiltered, unlike the push trigger above.
   #
@@ -95,6 +100,24 @@ jobs:
         # credits once and two redemptions cannot both spend the last points.
         run: go test -race -count=1 ./...
 
+      # The attendance PWA is embedded with //go:embed. A clean checkout holds
+      # only dist/.gitkeep, so without this build the binary would answer 500
+      # on every attendance page while every API check stays green.
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Build the attendance PWA bundle
+        working-directory: .
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm --filter @bykami/attendance build
+          test -s api/internal/attendance/dist/index.html
+
       # Proves the binary that would ship actually links. CGO_ENABLED=0 is the
       # point: a pure-Go SQLite driver means one static file to copy onto the
       # VPS, with no toolchain and no shared libraries on the production host.
@@ -134,6 +157,21 @@ jobs:
         with:
           go-version-file: api/go.mod
           cache-dependency-path: api/go.sum
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Build the attendance PWA bundle
+        working-directory: .
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm --filter @bykami/attendance build
+          test -s api/internal/attendance/dist/index.html
 
       - name: Build
         env:

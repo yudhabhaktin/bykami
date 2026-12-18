@@ -1,0 +1,87 @@
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { defineConfig, type Plugin } from "vite";
+import react from "@vitejs/plugin-react";
+import { VitePWA } from "vite-plugin-pwa";
+
+const OUT_DIR = "../../api/internal/attendance/dist";
+
+/*
+ * The output directory is embedded by the API binary (go:embed all:dist), so it
+ * must exist on a clean checkout or `go build` fails on a missing embed
+ * pattern. Built assets are gitignored; a committed .gitkeep keeps the folder.
+ * emptyOutDir deletes it on every build, so it is put back afterwards.
+ */
+function keepEmbedMarker(): Plugin {
+  return {
+    name: "bykami-attendance-keep-embed-marker",
+    closeBundle() {
+      writeFileSync(resolve(__dirname, OUT_DIR, ".gitkeep"), "");
+    },
+  };
+}
+
+/*
+ * Builds straight into the Go API binary, the same pattern as apps/kiosk.
+ * `go build` must run after this (CI enforces the order).
+ *
+ * The service worker precaches the static bundle only. Every /api/v1/* request
+ * is NetworkOnly: auth state, attendance rows, photos and check-in POSTs must
+ * never be served from cache.
+ */
+export default defineConfig({
+  plugins: [
+    react(),
+    keepEmbedMarker(),
+    VitePWA({
+      registerType: "autoUpdate",
+      includeAssets: ["favicon.svg"],
+      manifest: {
+        name: "Absensi Photobox byKAMI",
+        short_name: "Absensi",
+        description: "Absensi outlet photobox: GPS + foto langsung (PAP)",
+        lang: "id",
+        theme_color: "#14110f",
+        background_color: "#ffffff",
+        display: "standalone",
+        orientation: "portrait",
+        start_url: "/",
+        scope: "/",
+        icons: [
+          { src: "/pwa-192.png", sizes: "192x192", type: "image/png" },
+          { src: "/pwa-512.png", sizes: "512x512", type: "image/png" },
+          { src: "/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
+      },
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
+        navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api\//, /^\/healthz/],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith("/api/v1/"),
+            handler: "NetworkOnly",
+          },
+        ],
+      },
+    }),
+  ],
+  build: {
+    outDir: OUT_DIR,
+    emptyOutDir: true,
+    assetsInlineLimit: 0,
+  },
+  // This app owns the whole hostname (absensi.bykami.id), so assets are
+  // root-absolute. A relative base breaks deep links like /admin/attendance:
+  // the browser would resolve ./assets/... under /admin/ and get index.html.
+  base: "/",
+  server: {
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:8080",
+        headers: { Host: "absensi.bykami.id" },
+      },
+    },
+  },
+});

@@ -169,6 +169,19 @@
       BYKAMI_GOOGLE_CREDENTIALS={{ app_google_credentials }}
       BYKAMI_GOOGLE_OAUTH_CLIENT_ID={{ app_google_oauth_client_id }}
       BYKAMI_GOOGLE_OAUTH_CLIENT_SECRET={{ app_google_oauth_client_secret }}
+      BYKAMI_ATTENDANCE_GOOGLE_CLIENT_ID={{ app_attendance_google_client_id }}
+      BYKAMI_ATTENDANCE_GOOGLE_CLIENT_SECRET={{ app_attendance_google_client_secret }}
+      BYKAMI_ATTENDANCE_ADMIN_EMAILS={{ app_attendance_admin_emails }}
+      BYKAMI_ATTENDANCE_PUBLIC_URL={{ app_attendance_public_url }}
+      BYKAMI_ATTENDANCE_R2_ENDPOINT={{ app_attendance_r2_endpoint }}
+      BYKAMI_ATTENDANCE_R2_BUCKET={{ app_attendance_r2_bucket }}
+      BYKAMI_ATTENDANCE_R2_ACCESS_KEY_ID={{ app_attendance_r2_access_key_id }}
+      BYKAMI_ATTENDANCE_R2_SECRET_ACCESS_KEY={{ app_attendance_r2_secret_access_key }}
+      BYKAMI_ATTENDANCE_WEBHOOK_URL={{ app_attendance_webhook_url }}
+      BYKAMI_ATTENDANCE_WEBHOOK_SECRET={{ app_attendance_webhook_secret }}
+      BYKAMI_ATTENDANCE_TELEGRAM_BOT_TOKEN={{ app_attendance_telegram_bot_token }}
+      BYKAMI_ATTENDANCE_TELEGRAM_CHAT_ID={{ app_attendance_telegram_chat_id }}
+      BYKAMI_ATTENDANCE_CLEANUP_UTC={{ app_attendance_cleanup_utc }}
     dest: /etc/bykami.env
     owner: root
     group: root

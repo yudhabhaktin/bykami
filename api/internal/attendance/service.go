@@ -1,0 +1,1044 @@
+// Package attendance is the photobox outlet attendance module: Google sign-in,
+// geofenced check-in with a mandatory live photo, permanent attendance rows,
+// a seven-day photo purge, and arrival notifications.
+//
+// It lives inside the same Go binary and the same SQLite database as the rest
+// of the platform. The module owns its tables (`attendance_*`) and its HTTP
+// host (`absensi.bykami.id`); nothing else imports it, and it imports the store
+// only for the migration/constraint helper.
+package attendance
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	_ "time/tzdata" // timezone names (Asia/Jakarta et al.) work even in a static binary
+
+	"github.com/google/uuid"
+
+	"github.com/bhaktiyudha/bykami/api/internal/store"
+)
+
+const (
+	RoleStaff = "STAFF"
+	RoleAdmin = "ADMIN"
+
+	StatusPending  = "PENDING"
+	StatusActive   = "ACTIVE"
+	StatusDisabled = "DISABLED"
+
+	CheckIn  = "CHECK_IN"
+	CheckOut = "CHECK_OUT"
+
+	PhotoAvailable = "AVAILABLE"
+	PhotoDeleted   = "DELETED"
+
+	// PhotoRetentionDays is fixed at seven days, as decided: no per-outlet
+	// override and no environment knob. Photos are the only thing that expires;
+	// attendance rows stay forever.
+	PhotoRetentionDays = 7
+	PhotoRetention     = PhotoRetentionDays * 24 * time.Hour
+
+	staffSessionTTL = 12 * time.Hour
+	adminSessionTTL = 8 * time.Hour
+
+	outboxMaxAttempts = 5
+
+	defaultPublicURL = "https://absensi.bykami.id"
+)
+
+// Config wires a Service. Secrets arrive from the environment in main.go, never
+// from command-line arguments.
+type Config struct {
+	DB      *sql.DB
+	Storage Storage
+	// StorageDriver names the backend Storage talks to ("local" or "r2").
+	// It is recorded on each row so a later backend switch cannot silently
+	// look for — or purge — an old photo in the wrong place.
+	StorageDriver string
+	// Now is injectable for tests; production leaves it nil (time.Now).
+	Now func() time.Time
+	Log *slog.Logger
+
+	// AdminEmails are Google addresses that are admitted as ADMIN on first
+	// sign-in, even on an empty database. This is the bootstrap credential:
+	// there is no seed password to leak because there is no password.
+	AdminEmails []string
+	// OAuth is the Google authorization-code client. Nil disables sign-in
+	// (routes answer 503), the same safe default shape as the platform's OTP
+	// gate.
+	OAuth GoogleOAuth
+	// PublicURL is the origin the PWA is served from; it fixes the OAuth
+	// redirect URI and the admin links in notifications.
+	PublicURL string
+	// SecureCookies sets the Secure attribute and the __Host- cookie prefix.
+	// Always true in production; tests and local http development set false.
+	SecureCookies bool
+	// DevLogin enables the local-validation dev sign-in route
+	// (POST /api/v1/auth/dev-login). Off unless BYKAMI_ATTENDANCE_DEV_LOGIN=1
+	// is set explicitly for a local run — never in the deployed defaults.
+	DevLogin bool
+
+	// CleanupAtUTC is the daily photo purge time, HH:MM UTC. Default 19:15
+	// (02:15 WIB), matching the spec's CLEANUP_CRON.
+	CleanupAtUTC string
+
+	WebhookURL       string
+	WebhookSecret    string
+	TelegramBotToken string
+	TelegramChatID   string
+	// HTTPClient is used for the webhook and Telegram calls. Nil means
+	// http.DefaultClient.
+	HTTPClient *http.Client
+}
+
+// Service is the attendance module.
+type Service struct {
+	db     *sql.DB
+	store  Storage
+	nowFn  func() time.Time
+	log    *slog.Logger
+	admins map[string]bool
+	oauth  GoogleOAuth
+	public string
+	secure bool
+
+	cleanupAtUTC  string
+	storageDriver string
+	devLoginOn    bool
+
+	notifier *notifier
+
+	locCache sync.Map // timezone string -> *time.Location
+}
+
+// New builds the service. It does not start background workers; call Run in a
+// goroutine to start the daily cleanup and outbox retry loops.
+func New(cfg Config) *Service {
+	nowFn := cfg.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	log := cfg.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	admins := make(map[string]bool)
+	for _, e := range cfg.AdminEmails {
+		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
+			admins[e] = true
+		}
+	}
+	public := strings.TrimRight(strings.TrimSpace(cfg.PublicURL), "/")
+	if public == "" {
+		public = defaultPublicURL
+	}
+	cleanupAt := strings.TrimSpace(cfg.CleanupAtUTC)
+	if cleanupAt == "" {
+		cleanupAt = "19:15"
+	}
+	driver := strings.ToLower(strings.TrimSpace(cfg.StorageDriver))
+	if driver == "" {
+		driver = "local"
+	}
+	svc := &Service{
+		db:            cfg.DB,
+		store:         cfg.Storage,
+		nowFn:         nowFn,
+		log:           log,
+		admins:        admins,
+		oauth:         cfg.OAuth,
+		public:        public,
+		secure:        cfg.SecureCookies,
+		cleanupAtUTC:  cleanupAt,
+		storageDriver: driver,
+		devLoginOn:    cfg.DevLogin,
+		notifier:      newNotifier(cfg.WebhookURL, cfg.WebhookSecret, cfg.TelegramBotToken, cfg.TelegramChatID, cfg.HTTPClient),
+	}
+	return svc
+}
+
+func (s *Service) now() time.Time { return s.nowFn().UTC() }
+
+func (s *Service) location(tz string) (*time.Location, error) {
+	if v, ok := s.locCache.Load(tz); ok {
+		return v.(*time.Location), nil
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return nil, fmt.Errorf("attendance: unknown timezone %q: %w", tz, err)
+	}
+	s.locCache.Store(tz, loc)
+	return loc, nil
+}
+
+func newID() string { return uuid.NewString() }
+
+// ---- Users ----
+
+// User is an attendance account: a staff member or an admin, established by
+// signing in with a Google account.
+type User struct {
+	ID           string     `json:"id"`
+	GoogleSub    string     `json:"-"`
+	Email        string     `json:"email"`
+	FullName     string     `json:"full_name"`
+	EmployeeCode string     `json:"employee_code"`
+	Role         string     `json:"role"`
+	Status       string     `json:"status"`
+	OutletIDs    []string   `json:"outlet_ids"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	ApprovedAt   *time.Time `json:"approved_at,omitempty"`
+	ApprovedBy   string     `json:"approved_by,omitempty"`
+}
+
+func (u User) IsAdmin() bool { return u.Role == RoleAdmin }
+
+const userColumns = `id, google_sub, email, full_name, employee_code, role, status, created_at, updated_at, approved_at, approved_by`
+
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanUser(r scanner) (User, error) {
+	var (
+		u          User
+		sub        sql.NullString
+		code       sql.NullString
+		approvedAt sql.NullInt64
+		approvedBy sql.NullString
+		createdAt  int64
+		updatedAt  int64
+	)
+	if err := r.Scan(&u.ID, &sub, &u.Email, &u.FullName, &code, &u.Role, &u.Status,
+		&createdAt, &updatedAt, &approvedAt, &approvedBy); err != nil {
+		return User{}, err
+	}
+	u.GoogleSub = sub.String
+	u.EmployeeCode = code.String
+	u.CreatedAt = time.Unix(createdAt, 0).UTC()
+	u.UpdatedAt = time.Unix(updatedAt, 0).UTC()
+	if approvedAt.Valid {
+		t := time.Unix(approvedAt.Int64, 0).UTC()
+		u.ApprovedAt = &t
+	}
+	u.ApprovedBy = approvedBy.String
+	u.OutletIDs = []string{}
+	return u, nil
+}
+
+func (s *Service) userOutlets(ctx context.Context, userID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT outlet_id FROM attendance_outlet_assignments WHERE user_id = ? ORDER BY outlet_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (s *Service) withOutlets(ctx context.Context, u User) (User, error) {
+	ids, err := s.userOutlets(ctx, u.ID)
+	if err != nil {
+		return User{}, err
+	}
+	u.OutletIDs = ids
+	return u, nil
+}
+
+// UserByID loads one attendance user.
+func (s *Service) UserByID(ctx context.Context, id string) (User, error) {
+	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM attendance_users WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, errNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	return s.withOutlets(ctx, u)
+}
+
+// SignInOrRegister turns a verified Google identity into an attendance user.
+//
+// A known google_sub keeps its row. A pre-registered (unbound) email is bound
+// to this subject on first sign-in. A row whose email is already bound to a
+// different Google subject is refused: a reassigned Workspace address must not
+// inherit the previous employee's account. An unknown email becomes PENDING
+// STAFF unless it is in the configured admin allowlist, in which case it is
+// created ACTIVE ADMIN — that is what bootstraps the first administrator
+// without a seed password.
+func (s *Service) SignInOrRegister(ctx context.Context, ident GoogleIdentity) (User, error) {
+	email := strings.ToLower(strings.TrimSpace(ident.Email))
+	if ident.Sub == "" || email == "" || !ident.EmailVerified {
+		return User{}, errors.New("attendance: unverified google identity")
+	}
+	now := s.now().Unix()
+
+	// Existing row by google_sub, else by email (pre-registered or pending).
+	u, err := scanUser(s.db.QueryRowContext(ctx,
+		`SELECT `+userColumns+` FROM attendance_users WHERE google_sub = ?`, ident.Sub))
+	if errors.Is(err, sql.ErrNoRows) {
+		u, err = scanUser(s.db.QueryRowContext(ctx,
+			`SELECT `+userColumns+` FROM attendance_users WHERE email = ?`, email))
+		if err == nil && u.GoogleSub != "" && u.GoogleSub != ident.Sub {
+			return User{}, errIdentityMismatch
+		}
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return User{}, err
+	}
+
+	if errors.Is(err, sql.ErrNoRows) {
+		u = User{
+			ID:        newID(),
+			GoogleSub: ident.Sub,
+			Email:     email,
+			FullName:  ident.Name,
+			Role:      RoleStaff,
+			Status:    StatusPending,
+		}
+		if s.admins[email] {
+			u.Role = RoleAdmin
+			u.Status = StatusActive
+		}
+		_, err = s.db.ExecContext(ctx, `
+			INSERT INTO attendance_users (id, google_sub, email, full_name, employee_code, role, status, created_at, updated_at, approved_at)
+			VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+			u.ID, u.GoogleSub, u.Email, u.FullName, u.Role, u.Status, now, now, nullableUnix(u.Status == StatusActive, now))
+		if err != nil {
+			if store.IsConstraint(err) {
+				// A concurrent first sign-in won the insert; read it back under
+				// the same identity rules instead of trusting the race.
+				return s.resolveSignInRace(ctx, ident, email)
+			}
+			return User{}, fmt.Errorf("attendance: insert user: %w", err)
+		}
+		return s.withOutlets(ctx, u)
+	}
+
+	// Existing user found by email. Its google_sub is either empty (bind it
+	// now) or already equal to this subject; anything else was rejected above.
+	if u.GoogleSub != "" && u.GoogleSub != ident.Sub {
+		return User{}, errIdentityMismatch
+	}
+	newName := u.FullName
+	if ident.Name != "" {
+		newName = ident.Name
+	}
+
+	// The allowlist is a first-sign-in bootstrap only: a PENDING account is
+	// admitted as ACTIVE ADMIN, but an explicit demotion or disable is never
+	// undone by signing in again. Profile-only updates never write role or
+	// status, so an admin's concurrent change is not overwritten by a login.
+	if s.admins[email] && u.Status == StatusPending {
+		if _, err := s.db.ExecContext(ctx, `
+			UPDATE attendance_users
+			   SET google_sub = COALESCE(NULLIF(google_sub, ''), ?), email = ?, full_name = ?,
+			       role = ?, status = ?, approved_at = COALESCE(approved_at, ?), updated_at = ?
+			 WHERE id = ? AND status = ? AND (google_sub IS NULL OR google_sub = '' OR google_sub = ?)`,
+			ident.Sub, email, newName, RoleAdmin, StatusActive, now, now, u.ID, StatusPending, ident.Sub); err != nil {
+			return User{}, fmt.Errorf("attendance: promote admin on sign-in: %w", err)
+		}
+	} else if _, err := s.db.ExecContext(ctx, `
+		UPDATE attendance_users
+		   SET google_sub = COALESCE(NULLIF(google_sub, ''), ?), email = ?, full_name = ?, updated_at = ?
+		 WHERE id = ? AND (google_sub IS NULL OR google_sub = '' OR google_sub = ?)`,
+		ident.Sub, email, newName, now, u.ID, ident.Sub); err != nil {
+		return User{}, fmt.Errorf("attendance: update user on sign-in: %w", err)
+	}
+
+	// Reload the row: an admin may have changed role/status while this request
+	// was in flight, and the fresh row is what the callback must authorize on.
+	fresh, err := s.UserByID(ctx, u.ID)
+	if err != nil {
+		return User{}, err
+	}
+	return fresh, nil
+}
+
+// resolveSignInRace reads the row that won a concurrent first sign-in insert
+// and applies the same identity-mismatch rule before refreshing its profile.
+func (s *Service) resolveSignInRace(ctx context.Context, ident GoogleIdentity, email string) (User, error) {
+	u, err := scanUser(s.db.QueryRowContext(ctx,
+		`SELECT `+userColumns+` FROM attendance_users WHERE email = ?`, email))
+	if err != nil {
+		return User{}, err
+	}
+	if u.GoogleSub != "" && u.GoogleSub != ident.Sub {
+		return User{}, errIdentityMismatch
+	}
+	now := s.now().Unix()
+	newName := u.FullName
+	if ident.Name != "" {
+		newName = ident.Name
+	}
+	if _, err := s.db.ExecContext(ctx, `
+		UPDATE attendance_users
+		   SET google_sub = COALESCE(NULLIF(google_sub, ''), ?), full_name = ?, updated_at = ?
+		 WHERE id = ? AND (google_sub IS NULL OR google_sub = '' OR google_sub = ?)`,
+		ident.Sub, newName, now, u.ID, ident.Sub); err != nil {
+		return User{}, err
+	}
+	return s.UserByID(ctx, u.ID)
+}
+
+func nullableUnix(ok bool, v int64) *int64 {
+	if !ok {
+		return nil
+	}
+	return &v
+}
+
+var (
+	emailPattern       = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	employeeCodeFormat = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_-]{1,31}$`)
+	outletCodeFormat   = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_-]{1,31}$`)
+)
+
+// UserInput is the admin's create/update payload. Pointers so a PATCH can omit
+// a field instead of zeroing it.
+type UserInput struct {
+	Email        *string   `json:"email"`
+	FullName     *string   `json:"full_name"`
+	EmployeeCode *string   `json:"employee_code"`
+	Role         *string   `json:"role"`
+	Status       *string   `json:"status"`
+	OutletIDs    *[]string `json:"outlet_ids"`
+}
+
+// CreateUser is the admin "register staff" action: the staff member's Google
+// email becomes an account that can sign in. Status defaults to ACTIVE, because
+// the act of registering it is the approval; Google proves ownership at sign-in.
+func (s *Service) CreateUser(ctx context.Context, actorID string, in UserInput) (User, error) {
+	if in.Email == nil {
+		return User{}, apiErr(400, "EMAIL_REQUIRED", "A Google email address is required.")
+	}
+	email := strings.ToLower(strings.TrimSpace(*in.Email))
+	if !emailPattern.MatchString(email) {
+		return User{}, apiErr(400, "EMAIL_INVALID", "That is not a valid email address.")
+	}
+	role := RoleStaff
+	if in.Role != nil {
+		if *in.Role != RoleStaff && *in.Role != RoleAdmin {
+			return User{}, apiErr(400, "ROLE_INVALID", "Role must be STAFF or ADMIN.")
+		}
+		role = *in.Role
+	}
+	status := StatusActive
+	if in.Status != nil {
+		if *in.Status != StatusPending && *in.Status != StatusActive && *in.Status != StatusDisabled {
+			return User{}, apiErr(400, "STATUS_INVALID", "Status must be PENDING, ACTIVE or DISABLED.")
+		}
+		status = *in.Status
+	}
+	fullName := ""
+	if in.FullName != nil {
+		fullName = strings.TrimSpace(*in.FullName)
+	}
+	var code *string
+	if in.EmployeeCode != nil {
+		c := strings.ToUpper(strings.TrimSpace(*in.EmployeeCode))
+		if c != "" {
+			if !employeeCodeFormat.MatchString(c) {
+				return User{}, apiErr(400, "EMPLOYEE_CODE_INVALID", "Employee code must be 2-32 characters, A-Z, 0-9, - or _.")
+			}
+			code = &c
+		}
+	}
+	outlets, err := s.validOutletIDs(ctx, in.OutletIDs)
+	if err != nil {
+		return User{}, err
+	}
+
+	now := s.now().Unix()
+	id := newID()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	var approvedBy any
+	if status == StatusActive {
+		approvedBy = nullableActor(actorID)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO attendance_users (id, google_sub, email, full_name, employee_code, role, status, created_at, updated_at, approved_at, approved_by)
+		VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, email, fullName, code, role, status, now, now,
+		nullableUnix(status == StatusActive, now), approvedBy); err != nil {
+		if store.IsConstraint(err) {
+			return User{}, apiErr(409, "EMAIL_TAKEN", "A user with that email or employee code already exists.")
+		}
+		return User{}, fmt.Errorf("attendance: insert user: %w", err)
+	}
+	if err := replaceAssignments(ctx, tx, id, outlets); err != nil {
+		return User{}, err
+	}
+	if err := auditTx(ctx, tx, actorID, "user.create", "user", id, map[string]any{"email": email, "role": role, "status": status}); err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, err
+	}
+	return s.UserByID(ctx, id)
+}
+
+// UpdateUser is the admin's edit/approve/assign action.
+func (s *Service) UpdateUser(ctx context.Context, actorID, userID string, in UserInput) (User, error) {
+	u, err := s.UserByID(ctx, userID)
+	if err != nil {
+		return User{}, err
+	}
+	oldRole, oldStatus := u.Role, u.Status
+	if in.Email != nil {
+		email := strings.ToLower(strings.TrimSpace(*in.Email))
+		if !emailPattern.MatchString(email) {
+			return User{}, apiErr(400, "EMAIL_INVALID", "That is not a valid email address.")
+		}
+		u.Email = email
+	}
+	if in.FullName != nil {
+		u.FullName = strings.TrimSpace(*in.FullName)
+	}
+	if in.EmployeeCode != nil {
+		c := strings.ToUpper(strings.TrimSpace(*in.EmployeeCode))
+		if c != "" && !employeeCodeFormat.MatchString(c) {
+			return User{}, apiErr(400, "EMPLOYEE_CODE_INVALID", "Employee code must be 2-32 characters, A-Z, 0-9, - or _.")
+		}
+		u.EmployeeCode = c
+	}
+	if in.Role != nil {
+		if *in.Role != RoleStaff && *in.Role != RoleAdmin {
+			return User{}, apiErr(400, "ROLE_INVALID", "Role must be STAFF or ADMIN.")
+		}
+		u.Role = *in.Role
+	}
+	if in.Status != nil {
+		if *in.Status != StatusPending && *in.Status != StatusActive && *in.Status != StatusDisabled {
+			return User{}, apiErr(400, "STATUS_INVALID", "Status must be PENDING, ACTIVE or DISABLED.")
+		}
+		u.Status = *in.Status
+	}
+	outlets := u.OutletIDs
+	if in.OutletIDs != nil {
+		outlets, err = s.validOutletIDs(ctx, in.OutletIDs)
+		if err != nil {
+			return User{}, err
+		}
+	}
+
+	now := s.now().Unix()
+	var approvedAt any
+	if u.ApprovedAt != nil {
+		approvedAt = u.ApprovedAt.Unix()
+	} else if u.Status == StatusActive {
+		approvedAt = now
+	}
+	var approvedBy any
+	if u.ApprovedBy != "" {
+		approvedBy = u.ApprovedBy
+	} else if u.Status == StatusActive && actorID != "" {
+		approvedBy = actorID
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE attendance_users
+		   SET email = ?, full_name = ?, employee_code = NULLIF(?, ''), role = ?, status = ?,
+		       approved_at = ?, approved_by = ?, updated_at = ?
+		 WHERE id = ?`,
+		u.Email, u.FullName, u.EmployeeCode, u.Role, u.Status, approvedAt, approvedBy, now, u.ID); err != nil {
+		if store.IsConstraint(err) {
+			return User{}, apiErr(409, "EMAIL_TAKEN", "A user with that email or employee code already exists.")
+		}
+		return User{}, fmt.Errorf("attendance: update user: %w", err)
+	}
+	if u.Role != oldRole || u.Status != oldStatus {
+		// A role or active-state change ends every existing session: a
+		// promotion must not upgrade an old staff cookie to admin, and a
+		// disable-then-re-enable must not revive old cookies.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM attendance_sessions WHERE user_id = ?`, u.ID); err != nil {
+			return User{}, err
+		}
+	}
+	if in.OutletIDs != nil {
+		if err := replaceAssignments(ctx, tx, u.ID, outlets); err != nil {
+			return User{}, err
+		}
+	}
+	meta := map[string]any{"role": u.Role, "status": u.Status, "employee_code": u.EmployeeCode, "outlet_ids": outlets}
+	if err := auditTx(ctx, tx, actorID, "user.update", "user", u.ID, meta); err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, err
+	}
+	return s.UserByID(ctx, u.ID)
+}
+
+func nullableActor(id string) any {
+	if id == "" {
+		return nil
+	}
+	return id
+}
+
+func (s *Service) validOutletIDs(ctx context.Context, ids *[]string) ([]string, error) {
+	if ids == nil {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(*ids))
+	for _, id := range *ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		var one int
+		err := s.db.QueryRowContext(ctx, `SELECT 1 FROM attendance_outlets WHERE id = ?`, id).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apiErrDetails(400, "OUTLET_NOT_FOUND", "One of the selected outlets does not exist.", map[string]any{"outlet_id": id})
+		}
+		if err != nil {
+			return nil, err
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func replaceAssignments(ctx context.Context, tx *sql.Tx, userID string, outletIDs []string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM attendance_outlet_assignments WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+	for _, oid := range outletIDs {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO attendance_outlet_assignments (user_id, outlet_id) VALUES (?, ?)`, userID, oid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ListUsers returns every attendance user, pending first.
+func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+userColumns+` FROM attendance_users
+		ORDER BY CASE status WHEN 'PENDING' THEN 0 WHEN 'ACTIVE' THEN 1 ELSE 2 END, LOWER(full_name), email`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	users := []User{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range users {
+		ids, err := s.userOutlets(ctx, users[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		users[i].OutletIDs = ids
+	}
+	return users, nil
+}
+
+// ---- Sessions ----
+
+// CreateSession issues an opaque session token and records only its SHA-256.
+// Staff sessions last 12 hours, admin sessions 8.
+func (s *Service) CreateSession(ctx context.Context, user User) (string, time.Time, error) {
+	ttl := staffSessionTTL
+	if user.IsAdmin() {
+		ttl = adminSessionTTL
+	}
+	token, err := RandomURLToken(32)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	now := s.now()
+	expires := now.Add(ttl)
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO attendance_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
+		hexSHA256(token), user.ID, now.Unix(), expires.Unix()); err != nil {
+		return "", time.Time{}, err
+	}
+	// Opportunistic sweep: expired sessions have no reason to stay.
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM attendance_sessions WHERE expires_at <= ?`, now.Unix())
+	return token, expires, nil
+}
+
+// UserBySession resolves a cookie value to an ACTIVE user.
+func (s *Service) UserBySession(ctx context.Context, token string) (User, error) {
+	if token == "" {
+		return User{}, errUnauthenticated
+	}
+	var userID string
+	var expires int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT user_id, expires_at FROM attendance_sessions WHERE token_hash = ?`, hexSHA256(token)).
+		Scan(&userID, &expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, errUnauthenticated
+	}
+	if err != nil {
+		return User{}, err
+	}
+	if expires <= s.now().Unix() {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM attendance_sessions WHERE token_hash = ?`, hexSHA256(token))
+		return User{}, errUnauthenticated
+	}
+	u, err := s.UserByID(ctx, userID)
+	if err != nil {
+		return User{}, err
+	}
+	if u.Status != StatusActive {
+		return User{}, apiErr(403, "ACCOUNT_INACTIVE", "Your account is not active.")
+	}
+	return u, nil
+}
+
+// DeleteSession ends one session. Unknown tokens are not an error.
+func (s *Service) DeleteSession(ctx context.Context, token string) error {
+	if token == "" {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM attendance_sessions WHERE token_hash = ?`, hexSHA256(token))
+	return err
+}
+
+// ---- Outlets ----
+
+// Outlet is one geofenced photobox outlet with its shift rule.
+type Outlet struct {
+	ID                       string    `json:"id"`
+	Code                     string    `json:"code"`
+	Name                     string    `json:"name"`
+	Address                  string    `json:"address"`
+	Latitude                 float64   `json:"latitude"`
+	Longitude                float64   `json:"longitude"`
+	RadiusMeters             int       `json:"radius_meters"`
+	MaxAccuracyMeters        int       `json:"max_accuracy_meters"`
+	Timezone                 string    `json:"timezone"`
+	ShiftStartTime           string    `json:"shift_start_time"`
+	GraceMinutes             int       `json:"grace_minutes"`
+	CheckinOpenBeforeMinutes int       `json:"checkin_open_before_minutes"`
+	CheckinCloseAfterMinutes int       `json:"checkin_close_after_minutes"`
+	RequireCheckout          bool      `json:"require_checkout"`
+	IsActive                 bool      `json:"is_active"`
+	CreatedAt                time.Time `json:"created_at"`
+	UpdatedAt                time.Time `json:"updated_at"`
+}
+
+const outletColumns = `id, code, name, address, latitude, longitude, radius_meters, max_accuracy_meters, timezone,
+	shift_start_time, grace_minutes, checkin_open_before_minutes, checkin_close_after_minutes, require_checkout,
+	is_active, created_at, updated_at`
+
+func scanOutlet(r scanner) (Outlet, error) {
+	var (
+		o              Outlet
+		require, activ int
+		created, upd   int64
+	)
+	if err := r.Scan(&o.ID, &o.Code, &o.Name, &o.Address, &o.Latitude, &o.Longitude, &o.RadiusMeters,
+		&o.MaxAccuracyMeters, &o.Timezone, &o.ShiftStartTime, &o.GraceMinutes,
+		&o.CheckinOpenBeforeMinutes, &o.CheckinCloseAfterMinutes, &require, &activ,
+		&created, &upd); err != nil {
+		return Outlet{}, err
+	}
+	o.RequireCheckout = require != 0
+	o.IsActive = activ != 0
+	o.CreatedAt = time.Unix(created, 0).UTC()
+	o.UpdatedAt = time.Unix(upd, 0).UTC()
+	return o, nil
+}
+
+// OutletInput is the admin's create/update payload. Pointers make a PATCH
+// partial; omitted fields keep their current value.
+type OutletInput struct {
+	Code                     *string  `json:"code"`
+	Name                     *string  `json:"name"`
+	Address                  *string  `json:"address"`
+	Latitude                 *float64 `json:"latitude"`
+	Longitude                *float64 `json:"longitude"`
+	RadiusMeters             *int     `json:"radius_meters"`
+	MaxAccuracyMeters        *int     `json:"max_accuracy_meters"`
+	Timezone                 *string  `json:"timezone"`
+	ShiftStartTime           *string  `json:"shift_start_time"`
+	GraceMinutes             *int     `json:"grace_minutes"`
+	CheckinOpenBeforeMinutes *int     `json:"checkin_open_before_minutes"`
+	CheckinCloseAfterMinutes *int     `json:"checkin_close_after_minutes"`
+	RequireCheckout          *bool    `json:"require_checkout"`
+	IsActive                 *bool    `json:"is_active"`
+}
+
+// DefaultOutlet is the spec's default outlet: 75 m radius, 100 m max GPS
+// accuracy, an 11:00 shift in Asia/Jakarta, a 3-hour opening window and a
+// 6-hour closing window.
+func DefaultOutlet() Outlet {
+	return Outlet{
+		RadiusMeters:             75,
+		MaxAccuracyMeters:        100,
+		Timezone:                 "Asia/Jakarta",
+		ShiftStartTime:           "11:00",
+		GraceMinutes:             0,
+		CheckinOpenBeforeMinutes: 180,
+		CheckinCloseAfterMinutes: 360,
+		RequireCheckout:          false,
+		IsActive:                 true,
+	}
+}
+
+func applyOutlet(in OutletInput, o Outlet) Outlet {
+	if in.Code != nil {
+		o.Code = strings.ToUpper(strings.TrimSpace(*in.Code))
+	}
+	if in.Name != nil {
+		o.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.Address != nil {
+		o.Address = strings.TrimSpace(*in.Address)
+	}
+	if in.Latitude != nil {
+		o.Latitude = *in.Latitude
+	}
+	if in.Longitude != nil {
+		o.Longitude = *in.Longitude
+	}
+	if in.RadiusMeters != nil {
+		o.RadiusMeters = *in.RadiusMeters
+	}
+	if in.MaxAccuracyMeters != nil {
+		o.MaxAccuracyMeters = *in.MaxAccuracyMeters
+	}
+	if in.Timezone != nil {
+		o.Timezone = strings.TrimSpace(*in.Timezone)
+	}
+	if in.ShiftStartTime != nil {
+		o.ShiftStartTime = strings.TrimSpace(*in.ShiftStartTime)
+	}
+	if in.GraceMinutes != nil {
+		o.GraceMinutes = *in.GraceMinutes
+	}
+	if in.CheckinOpenBeforeMinutes != nil {
+		o.CheckinOpenBeforeMinutes = *in.CheckinOpenBeforeMinutes
+	}
+	if in.CheckinCloseAfterMinutes != nil {
+		o.CheckinCloseAfterMinutes = *in.CheckinCloseAfterMinutes
+	}
+	if in.RequireCheckout != nil {
+		o.RequireCheckout = *in.RequireCheckout
+	}
+	if in.IsActive != nil {
+		o.IsActive = *in.IsActive
+	}
+	return o
+}
+
+func (s *Service) validateOutlet(o Outlet) error {
+	if !outletCodeFormat.MatchString(o.Code) {
+		return apiErr(400, "OUTLET_CODE_INVALID", "Outlet code must be 2-32 characters, A-Z, 0-9, - or _.")
+	}
+	if o.Name == "" {
+		return apiErr(400, "OUTLET_NAME_REQUIRED", "Outlet name is required.")
+	}
+	if o.Latitude < -90 || o.Latitude > 90 || o.Longitude < -180 || o.Longitude > 180 {
+		return apiErr(400, "OUTLET_COORDINATES_INVALID", "Latitude must be within -90..90 and longitude within -180..180.")
+	}
+	if o.RadiusMeters < 20 || o.RadiusMeters > 500 {
+		return apiErr(400, "RADIUS_INVALID", "Radius must be between 20 and 500 metres.")
+	}
+	if o.MaxAccuracyMeters < 20 || o.MaxAccuracyMeters > 300 {
+		return apiErr(400, "MAX_ACCURACY_INVALID", "Max GPS accuracy must be between 20 and 300 metres.")
+	}
+	if o.GraceMinutes < 0 || o.GraceMinutes > 60 {
+		return apiErr(400, "GRACE_MINUTES_INVALID", "Grace minutes must be between 0 and 60.")
+	}
+	if o.CheckinOpenBeforeMinutes < 0 || o.CheckinOpenBeforeMinutes > 720 {
+		return apiErr(400, "OPEN_BEFORE_INVALID", "Check-in open-before minutes must be between 0 and 720.")
+	}
+	if o.CheckinCloseAfterMinutes < 0 || o.CheckinCloseAfterMinutes > 720 {
+		return apiErr(400, "CLOSE_AFTER_INVALID", "Check-in close-after minutes must be between 0 and 720.")
+	}
+	if _, _, _, err := ParseShiftStart(o.ShiftStartTime); err != nil {
+		return apiErr(400, "SHIFT_START_INVALID", "Shift start must be HH:MM (24-hour).")
+	}
+	if _, err := time.LoadLocation(o.Timezone); err != nil {
+		return apiErr(400, "TIMEZONE_INVALID", "Timezone must be a valid IANA name, e.g. Asia/Jakarta.")
+	}
+	// An overnight window is out of scope; refuse a configuration whose opening
+	// or closing crosses local midnight, rather than letting it evaluate wrong.
+	h, m, sec, _ := ParseShiftStart(o.ShiftStartTime)
+	day := (h*3600 + m*60 + sec)
+	if day-o.CheckinOpenBeforeMinutes*60 < 0 {
+		return apiErr(400, "SHIFT_WINDOW_CROSSES_MIDNIGHT", "The shift window opening crosses midnight; overnight shifts are out of scope.")
+	}
+	if day+o.CheckinCloseAfterMinutes*60 >= 24*3600 {
+		return apiErr(400, "SHIFT_WINDOW_CROSSES_MIDNIGHT", "The shift window closing crosses midnight; overnight shifts are out of scope.")
+	}
+	return nil
+}
+
+// ListOutlets returns every outlet.
+func (s *Service) ListOutlets(ctx context.Context) ([]Outlet, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+outletColumns+` FROM attendance_outlets ORDER BY LOWER(name), id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Outlet{}
+	for rows.Next() {
+		o, err := scanOutlet(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// OutletByID loads one outlet.
+func (s *Service) OutletByID(ctx context.Context, id string) (Outlet, error) {
+	o, err := scanOutlet(s.db.QueryRowContext(ctx, `SELECT `+outletColumns+` FROM attendance_outlets WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Outlet{}, errOutletNotFound
+	}
+	return o, err
+}
+
+// CreateOutlet validates and inserts an outlet with the spec's defaults for any
+// omitted field.
+func (s *Service) CreateOutlet(ctx context.Context, actorID string, in OutletInput) (Outlet, error) {
+	o := applyOutlet(in, DefaultOutlet())
+	o.ID = newID()
+	if err := s.validateOutlet(o); err != nil {
+		return Outlet{}, err
+	}
+	now := s.now().Unix()
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO attendance_outlets (id, code, name, address, latitude, longitude, radius_meters, max_accuracy_meters,
+			timezone, shift_start_time, grace_minutes, checkin_open_before_minutes, checkin_close_after_minutes,
+			require_checkout, is_active, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		o.ID, o.Code, o.Name, o.Address, o.Latitude, o.Longitude, o.RadiusMeters, o.MaxAccuracyMeters,
+		o.Timezone, o.ShiftStartTime, o.GraceMinutes, o.CheckinOpenBeforeMinutes, o.CheckinCloseAfterMinutes,
+		boolInt(o.RequireCheckout), boolInt(o.IsActive), now, now); err != nil {
+		if store.IsConstraint(err) {
+			return Outlet{}, apiErr(409, "OUTLET_CODE_TAKEN", "An outlet with that code already exists.")
+		}
+		return Outlet{}, fmt.Errorf("attendance: insert outlet: %w", err)
+	}
+	_ = s.audit(ctx, actorID, "outlet.create", "outlet", o.ID, map[string]any{"code": o.Code, "radius_meters": o.RadiusMeters})
+	return s.OutletByID(ctx, o.ID)
+}
+
+// UpdateOutlet applies a partial update, re-validates the whole configuration
+// and records the before/after in the audit log.
+func (s *Service) UpdateOutlet(ctx context.Context, actorID, id string, in OutletInput) (Outlet, error) {
+	cur, err := s.OutletByID(ctx, id)
+	if err != nil {
+		return Outlet{}, err
+	}
+	next := applyOutlet(in, cur)
+	if err := s.validateOutlet(next); err != nil {
+		return Outlet{}, err
+	}
+	now := s.now().Unix()
+	if _, err := s.db.ExecContext(ctx, `
+		UPDATE attendance_outlets SET code = ?, name = ?, address = ?, latitude = ?, longitude = ?,
+			radius_meters = ?, max_accuracy_meters = ?, timezone = ?, shift_start_time = ?, grace_minutes = ?,
+			checkin_open_before_minutes = ?, checkin_close_after_minutes = ?, require_checkout = ?, is_active = ?,
+			updated_at = ?
+		 WHERE id = ?`,
+		next.Code, next.Name, next.Address, next.Latitude, next.Longitude, next.RadiusMeters, next.MaxAccuracyMeters,
+		next.Timezone, next.ShiftStartTime, next.GraceMinutes, next.CheckinOpenBeforeMinutes, next.CheckinCloseAfterMinutes,
+		boolInt(next.RequireCheckout), boolInt(next.IsActive), now, id); err != nil {
+		if store.IsConstraint(err) {
+			return Outlet{}, apiErr(409, "OUTLET_CODE_TAKEN", "An outlet with that code already exists.")
+		}
+		return Outlet{}, fmt.Errorf("attendance: update outlet: %w", err)
+	}
+	_ = s.audit(ctx, actorID, "outlet.update", "outlet", id, map[string]any{
+		"code": next.Code, "radius_meters": next.RadiusMeters, "max_accuracy_meters": next.MaxAccuracyMeters,
+		"shift_start_time": next.ShiftStartTime, "grace_minutes": next.GraceMinutes, "is_active": next.IsActive,
+	})
+	return s.OutletByID(ctx, id)
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// isAssigned reports whether the user is assigned to the outlet.
+func (s *Service) isAssigned(ctx context.Context, userID, outletID string) (bool, error) {
+	var one int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT 1 FROM attendance_outlet_assignments WHERE user_id = ? AND outlet_id = ?`, userID, outletID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ---- Audit ----
+
+func (s *Service) audit(ctx context.Context, actorID, action, entityType, entityID string, metadata any) error {
+	return auditTx(ctx, s.db, actorID, action, entityType, entityID, metadata)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func auditTx(ctx context.Context, q execer, actorID, action, entityType, entityID string, metadata any) error {
+	var meta any
+	if metadata != nil {
+		b, err := json.Marshal(metadata)
+		if err != nil {
+			return err
+		}
+		meta = string(b)
+	}
+	var actor any
+	if actorID != "" {
+		actor = actorID
+	}
+	_, err := q.ExecContext(ctx,
+		`INSERT INTO attendance_audit_logs (id, actor_user_id, action, entity_type, entity_id, metadata, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		newID(), actor, action, entityType, entityID, meta, time.Now().UTC().Unix())
+	return err
+}

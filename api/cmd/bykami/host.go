@@ -27,22 +27,25 @@ import (
 // route to this process, and the box has no inbound port open. Nothing on the
 // public internet can present a Host this function has not been told about.
 const (
-	adminHost = "admin.bykami.id"
-	apiHost   = "app.bykami.id"
+	adminHost   = "admin.bykami.id"
+	apiHost     = "app.bykami.id"
+	absensiHost = "absensi.bykami.id"
 )
 
 // byHost routes a request by the name it was asked for.
 //
-// console answers on adminHost, api on apiHost, and both on anything else —
-// which is what local, health-check and development traffic gets, and is the
-// behaviour every caller had before this split existed.
-func byHost(console, api http.Handler, both http.Handler) http.Handler {
+// console answers on adminHost, api on apiHost, attendance on absensiHost, and
+// everything else gets both — which is what local, health-check and development
+// traffic gets, and is the behaviour every caller had before this split existed.
+func byHost(console, api, attendance, both http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch hostname(r.Host) {
 		case adminHost:
 			console.ServeHTTP(w, r)
 		case apiHost:
 			api.ServeHTTP(w, r)
+		case absensiHost:
+			attendance.ServeHTTP(w, r)
 		default:
 			both.ServeHTTP(w, r)
 		}

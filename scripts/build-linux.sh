@@ -32,6 +32,15 @@ if [ -z "$(ls -A "$root/agent/internal/httpd/dist" 2>/dev/null | grep -v '^\.git
   exit 1
 fi
 
+# Same reasoning for the attendance PWA the API embeds.
+echo "==> attendance bundle"
+pnpm --filter @bykami/attendance build
+
+if [ ! -s "$root/api/internal/attendance/dist/index.html" ]; then
+  echo "attendance bundle is empty — the API would embed a blank UI" >&2
+  exit 1
+fi
+
 echo "==> agent (linux/amd64)"
 (cd "$root/agent" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
   go build -trimpath -ldflags="-s -w" -o "$out/bykami-agent-linux" ./cmd/bykami-agent)

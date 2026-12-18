@@ -15,7 +15,7 @@ func namedHandler(name string) http.Handler {
 }
 
 func TestHostnameRoutingKeepsTheTwoSurfacesApart(t *testing.T) {
-	h := byHost(namedHandler("console"), namedHandler("api"), namedHandler("both"))
+	h := byHost(namedHandler("console"), namedHandler("api"), namedHandler("attendance"), namedHandler("both"))
 
 	for _, tc := range []struct {
 		host string
@@ -24,12 +24,14 @@ func TestHostnameRoutingKeepsTheTwoSurfacesApart(t *testing.T) {
 	}{
 		{"admin.bykami.id", "console", "the operator console's own name"},
 		{"app.bykami.id", "api", "the name booths and the sites call"},
+		{"absensi.bykami.id", "attendance", "the attendance PWA's own name"},
 
 		// Cloudflare forwards the bare name, but a port must not change the
 		// answer — a request that arrives as admin.bykami.id:443 is the same
 		// request.
 		{"admin.bykami.id:443", "console", "the console with an explicit port"},
 		{"app.bykami.id:443", "api", "the API with an explicit port"},
+		{"absensi.bykami.id:443", "attendance", "the attendance PWA with an explicit port"},
 
 		// The deploy gate and bykami-update.sh both poll this exact address. If
 		// it stops reaching the API, every deploy fails and every auto-update
