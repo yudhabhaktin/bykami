@@ -142,7 +142,10 @@ img {
 .topbar {
   background: var(--dark);
   color: var(--cream);
-  padding: 12px 16px 0;
+  /* Safe-area padding: in an iOS home-screen app the page extends under the
+     status bar / notch (viewport-fit=cover, black-translucent). */
+  padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 0
+    calc(16px + env(safe-area-inset-left));
   position: sticky;
   top: 0;
   z-index: 20;
@@ -234,7 +237,8 @@ img {
   width: 100%;
   max-width: 1040px;
   margin: 0 auto;
-  padding: 16px 14px 48px;
+  padding: 16px calc(14px + env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom))
+    calc(14px + env(safe-area-inset-left));
   flex: 1;
 }
 
@@ -924,7 +928,8 @@ label.check input {
 
 @media (min-width: 720px) {
   .container {
-    padding: 24px 20px 64px;
+    padding: 24px calc(20px + env(safe-area-inset-right)) calc(64px + env(safe-area-inset-bottom))
+      calc(20px + env(safe-area-inset-left));
   }
   .hero-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
