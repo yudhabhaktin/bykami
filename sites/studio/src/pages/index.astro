@@ -1,42 +1,16 @@
 ---
-import { byId } from "@bykami/content";
+import { byId, instagramUrl, postUrl, tiktokUrl, valueOf, videoUrl } from "@bykami/content";
 import BaseLayout from "@bykami/ui/BaseLayout.astro";
-import Faq from "@bykami/ui/Faq.astro";
-import Gallery from "@bykami/ui/Gallery.astro";
-import InstagramPosts from "@bykami/ui/InstagramPosts.astro";
-import PriceList from "@bykami/ui/PriceList.astro";
-import SectionHeader from "@bykami/ui/SectionHeader.astro";
-import TiktokVideos from "@bykami/ui/TiktokVideos.astro";
+import Packages from "../components/Packages.astro";
 
 const vertical = byId("studio");
+const social = vertical.social!;
+const ig = valueOf(social.instagram!);
+const tt = valueOf(social.tiktok!);
+const posts = valueOf(social.posts!) ?? [];
+const videos = valueOf(social.videos!) ?? [];
 
-/**
- * Real sessions, from the studio's own Instagram — the generated stand-ins these
- * replaced are gone. Downloaded at full resolution rather than screenshotted:
- * Instagram serves 1440 × 1800 to the embed, which is well past what a 360px
- * grid cell needs, so nothing here is the soft re-encode `assets-needed.md`
- * warns about. Sources, in display order: DU5jfnbjxp8, DWtQq5ID3zM,
- * DVVdg2UD9wF, DJivXHkx9N0, DJiwujMRnba, DWyYzefjzRq.
- *
- * That order is monochrome and colour interleaved rather than grouped. Grouped,
- * the grid split into a black-and-white half and a colour half and read as two
- * gallerias stacked; strict alternation only moves the seam, making a solid row
- * at three columns or a solid column at two. This pattern leaves no uniform row
- * at either width.
- *
- * 04 and 05 were posted as photographs of framed prints, hung and lit. Cropped
- * to the picture inside, because the mat and the wall are packaging and this
- * grid is meant to show results — and because two frames among six unframed
- * ones reads as an accident rather than a choice.
- *
- * Half are black and white and half are in colour, which is the studio's actual
- * range and so is left alone. Four carry the studio's own overlaid type — these
- * are the posts as published, not retouched copies of them.
- *
- * Recognisable customers appear here. They are already public on the studio's
- * own account, but a website is a different surface from a feed; if anyone asks
- * to come down, drop a replacement over the same file name.
- */
+// Original Studio sessions, in source order.
 const gallery = [
   {
     src: "/img/studio-01.jpg",
@@ -63,6 +37,8 @@ const gallery = [
     alt: "Hasil sesi yearbook: tiga perempuan berkebaya berpose bersama dalam tiga panel",
   },
 ];
+const [hero, ...prints] = gallery;
+
 ---
 
 <BaseLayout
@@ -70,109 +46,131 @@ const gallery = [
   title="Self Photo Studio Banyuwangi — studio by KAMI"
   description="Self photo studio, photobox, dan pas foto di Jajag, Banyuwangi. Lihat daftar paket dan harga lengkap, lalu booking jamnya online tanpa DP."
 >
-  {/*
-   * `.enter` is the CSS half of the reveal system — see tokens.css. The hero is
-   * the LCP element on this page and does not wait for an island; the 0.1s on
-   * the lede is Chimera's second stagger step.
-   */}
-  <section class="wrap hero">
-    <h1 class="enter" style="--enter-y: 32px">Self photo studio di Banyuwangi</h1>
-    <p class="lede enter" style="--enter-delay: 0.1s">
-      Sewa ruang studio yang sudah tertata lighting-nya, lalu potret dirimu sendiri
-      pakai remote shutter. Tanpa fotografer di dalam ruangan, hasil bisa langsung
-      dicetak.
-    </p>
-    {/*
-     * The one CTA above the fold, and it goes to the calendar rather than to
-     * WhatsApp.
-     *
-     * The sticky bar carries both routes on every page and keeps WhatsApp
-     * primary, because that is still how this market books. This is the other
-     * half of that argument: the self-serve path only gets used if it is offered
-     * at the moment somebody has just read what the studio does, and a customer
-     * who would rather chat has a permanent WhatsApp button three inches below
-     * their thumb. Nothing is taken away by putting this here.
-     *
-     * Third in the stagger, after the heading and the lede, so it arrives in
-     * reading order rather than ahead of the sentence that justifies it.
-     */}
-    <a class="btn ui enter" style="--enter-delay: 0.2s" href="/booking">
-      Cek jadwal & booking
-    </a>
-  </section>
+  <div class="wrap studio-home">
+    <section class="hero">
+      <div>
+        <h1>Self photo<br /> studio di<br /> Banyuwangi</h1>
+        <p>Di studio kami di Jajag, kamu pegang remote sendiri. Bebas bergaya tanpa fotografer di ruangan, lalu pilih foto untuk langsung dicetak.</p>
+        <div class="actions">
+          <a href="/booking">Cek jadwal & booking</a>
+          <a href="#harga">Lihat paket & harga</a>
+        </div>
+      </div>
+      <img {...hero} width="900" height="1125" fetchpriority="high" />
+    </section>
 
-  <Gallery images={gallery} heading="Hasil di studio" label="Galeri" />
+    <Packages vertical={vertical} />
 
-  <PriceList vertical={vertical} />
+    <section class="photos">
+      <h2>Hasil di studio</h2>
+      <div>
+        {prints.map(photo => <img {...photo} width="900" height="1125" loading="lazy" />)}
+      </div>
+    </section>
 
-  <section class="wrap section">
-    <SectionHeader heading="Cara kerjanya" label="Alur" />
-    {/*
-     * Five steps arriving in order, at Chimera's own 70ms. This is the one
-     * list on the four sites where the stagger carries meaning rather than
-     * decoration — the delays run in the order the customer does the steps.
-     */}
+    <section class="split">
+      <h2>Cara kerjanya</h2>
     <ol>
-      <li data-reveal data-reveal-y="16">Pilih paket sesuai jumlah orang dan durasi yang kamu mau.</li>
-      <li data-reveal data-reveal-y="16" style="--reveal-delay: 0.07s">
+      <li>Pilih paket sesuai jumlah orang dan durasi yang kamu mau.</li>
+      <li>
         <a href="/booking">Pilih jam lewat halaman booking</a> — langsung terkonfirmasi,
         tanpa DP. Mau tanya dulu? Chat admin lewat WhatsApp.
       </li>
-      <li data-reveal data-reveal-y="16" style="--reveal-delay: 0.14s">
+      <li>
         Datang ke studio, masuk ruang yang sudah siap dengan lighting.
       </li>
-      <li data-reveal data-reveal-y="16" style="--reveal-delay: 0.21s">
+      <li>
         Potret sendiri pakai remote shutter selama durasi paketmu.
       </li>
-      <li data-reveal data-reveal-y="16" style="--reveal-delay: 0.28s">
+      <li>
         Pilih foto terbaik untuk dicetak sebelum pulang.
       </li>
     </ol>
-  </section>
+    </section>
 
-  <InstagramPosts vertical={vertical} />
+    <section class="split" id="faq">
+      <h2>Pertanyaan umum</h2>
+      <div>
+        {vertical.faqs.map(f => {
+          const answer = valueOf(f.answer);
+          return answer !== undefined && (
+            <details><summary>{f.question}</summary><p>{answer}</p></details>
+          );
+        })}
+      </div>
+    </section>
 
-  <TiktokVideos vertical={vertical} />
-
-  <Faq vertical={vertical} />
+    <section class="split">
+      <h2>Kabar studio</h2>
+      <div class="social">
+        {ig && <div id="instagram-posts">
+          <a href={instagramUrl(ig)} rel="me">Instagram @{ig}</a>
+          {posts.map(post => <a href={postUrl(post)}>{post.caption}</a>)}
+        </div>}
+        {tt && <div id="tiktok-videos">
+          <a href={tiktokUrl(tt)} rel="me">TikTok @{tt}</a>
+          {videos.map(video => <a href={videoUrl(tt,video)}>{video.caption}</a>)}
+        </div>}
+      </div>
+    </section>
+  </div>
 </BaseLayout>
 
+<style is:global>
+  body:has(.studio-home) {
+    --ground: #FAF8F4;
+    --text: #181614;
+    --accent: #8C2D2D;
+    --line: #d7d1c9;
+  }
+  body:has(.studio-home) :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 4px;
+    scroll-margin-block: 90px;
+  }
+  .studio-home > section {margin-bottom: clamp(64px,8vw,108px); scroll-margin-top: 80px}
+  .studio-home h2 {font-size:clamp(34px,4vw,52px); line-height:1.06; letter-spacing:-.03em; margin:0 0 28px}
+  @media (prefers-reduced-motion: reduce) {
+    body:has(.studio-home) * {animation:none !important; transition:none !important}
+    html:has(.studio-home) {scroll-behavior:auto}
+  }
+</style>
+
 <style>
-  .hero {
-    margin-block: var(--space-12) var(--space-section);
+  .hero {display:grid; grid-template-columns:1.16fr 1fr; gap:5%; align-items:center; padding-top:clamp(32px,4vw,60px)}
+  h1 {font-size:min(7.35vw,90px); line-height:.98; letter-spacing:-.035em; font-weight:600; margin:0}
+  .hero p {max-width:43ch; font-size:clamp(17px,1.5vw,20px); margin:24px 0 30px}
+  .actions {display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center}
+  a {text-underline-offset:4px}
+  .actions a {display:inline-flex; align-items:center; min-height:48px; font-weight:600}
+  .actions a:first-child {background:var(--accent); color:white; padding:0 20px; text-decoration:none; border-radius:4px}
+  .actions a:first-child:hover {background:var(--text)}
+  img {display:block; width:100%; padding:3% 3% 5%; background:white; box-shadow:0 2px 4px #18161412,0 14px 30px -10px #372a1c35}
+  .photos div {display:grid; grid-template-columns:repeat(6,1fr); gap:clamp(14px,2vw,32px); align-items:center}
+  .photos img {grid-column:span 2}
+  .photos img:nth-child(-n+2) {grid-column:span 3}
+  .split {display:grid; grid-template-columns: 2fr 3fr; gap:4%; border-top:1px solid; padding-top:28px}
+  ol {margin:0; padding-left:2rem}
+  li,summary {padding:14px 0; font-size:18px}
+  li::marker, summary::marker {color:var(--accent); font-weight:600}
+  li,details,.social div {border-bottom:1px solid var(--line)}
+  summary {font-weight:600; cursor:pointer}
+  details p {margin:0 0 18px}
+  .social div {display:flex; flex-wrap:wrap; gap:0 18px; padding-block:12px}
+  .social a {padding-block:10px}
+  .social a:first-child {font-weight:600; margin-right:auto}
+  @media(max-width:760px) {
+    .hero,.split {grid-template-columns:1fr; gap:0}
+    h1 {font-size:min(15vw,88px)}
+    .hero p {margin:18px 0}
+    .hero img {margin-top:26px}
+    .photos div {grid-template-columns:1fr 1fr}
+    .photos div img:nth-child(n) {grid-column:span 1}
+    .photos div img:first-child {grid-column:span 2}
+    .social a:first-child {width:100%}
   }
-
-  .lede {
-    font-size: 18px;
-    color: var(--muted);
-  }
-
-  /*
-   * The same filled shape /booking uses for its primary action, not a third
-   * button style. The two pages are one flow and a customer crosses between
-   * them mid-decision; arriving at a differently-shaped button reads as
-   * arriving somewhere else.
-   */
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: var(--tap);
-    padding-inline: var(--space-6);
-    border-radius: var(--radius);
-    background: var(--text);
-    color: var(--surface);
-    text-decoration: none;
-  }
-
-
-  ol {
-    max-width: var(--measure);
-    margin: 0;
-    padding-left: 1.25rem;
-  }
-
-  li {
-    margin-bottom: var(--space-2);
+  @media(max-width:450px) {
+    .actions {font-size:14px; gap:12px; letter-spacing:-.04em}
+    .actions a:first-child {padding-inline:10px}
   }
 </style>

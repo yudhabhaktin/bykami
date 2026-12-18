@@ -1,0 +1,160 @@
+---
+import { valueOf, type Vertical } from "@bykami/content";
+
+interface Props { vertical: Vertical }
+const { vertical } = Astro.props;
+const whatsapp = vertical.nap && valueOf(vertical.nap.whatsapp);
+
+// Match shared PriceList formatting and fallback descriptions.
+const idr = new Intl.NumberFormat("id-ID", {
+  style: "currency",
+  currency: "IDR",
+  maximumFractionDigits: 0,
+});
+
+function roleFor(max: number): string {
+  if (max <= 1) return "Untuk sendiri";
+  if (max <= 2) return "Untuk berdua";
+  if (max <= 4) return "Untuk grup kecil";
+  if (max <= 6) return "Untuk grup";
+  return "Untuk rombongan";
+}
+
+const rows = vertical.offerings
+  .slice()
+  .sort((a, b) => a.orderIndex - b.orderIndex)
+  .map((o) => {
+    const price = valueOf(o.priceIDR);
+    const duration = o.durationMinutes ? valueOf(o.durationMinutes) : undefined;
+    const heads = o.headcount ? valueOf(o.headcount) : undefined;
+    const prints = o.printsIncluded ? valueOf(o.printsIncluded) : undefined;
+
+    const specs: { label: string; value: string }[] = [];
+    if (duration !== undefined) specs.push({ label: "Durasi", value: `${duration} menit` });
+    if (heads !== undefined) {
+      specs.push({
+        label: "Kapasitas",
+        value: heads.min === heads.max ? `${heads.max} orang` : `${heads.min}–${heads.max} orang`,
+      });
+    }
+    if (prints !== undefined) specs.push({ label: "Cetak", value: `${prints} cetak` });
+
+    const blurb = o.description ?? (heads !== undefined ? roleFor(heads.max) : undefined);
+
+    return {
+      id: o.id,
+      line: o.serviceLine,
+      name: o.name,
+      blurb,
+      price: price === undefined ? null : idr.format(price),
+      specs,
+    };
+  });
+
+const groups = [
+  { id: "self-photo", title: "Self Photo", lines: ["self-photo"] },
+  { id: "photobox", title: "Photobox", lines: ["photobox"] },
+  { id: "pas-foto", title: "Pas Foto", lines: ["pas-foto"] },
+  { id: "outdoor", title: "Foto & Video", lines: ["outdoor-photographer", "videographer"] },
+];
+---
+
+<section id="harga">
+  <h2>Paket & harga</h2>
+  <div class="tabs" aria-label="Jenis layanan">
+    {groups.map(g => <a id={`tab-${g.id}`} href={`#${g.id}`}>{g.title}</a>)}
+  </div>
+  {groups.map(g => (
+    <section data-group id={g.id}>
+      <h3>{g.title}</h3>
+      {g.id === "outdoor" && <p>Untuk sesi outdoor, tanyakan harga sesuai kebutuhanmu lewat WhatsApp.</p>}
+      {(g.id === "self-photo" ? ["Basic", "Motif"] : [""]).map(kind => (
+        <Fragment>
+          {kind && <h4>{kind}</h4>}
+          <ul>
+            {rows.filter(r => g.lines.includes(r.line ?? "") &&
+              (!kind || r.id.startsWith("motif-") === (kind === "Motif"))).map(r => (
+              <li data-offering={r.id}>
+                <strong>{r.name}</strong>
+                <p>{r.blurb}</p>
+                {g.id === "outdoor" ? (
+                  <a class="quote" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Halo, boleh tanya harga " + r.name + "?")}`}>Tanya harga via WhatsApp</a>
+                ) : (
+                  <div class="offer">
+                    <div class="rate">{r.price}<small>
+                      {g.id === "photobox" || r.id === "pas-foto" ? " per orang" : g.id === "pas-foto" ? " per 2 orang" : ""}
+                    </small></div>
+                    <a class="book" href="/booking">Pilih jadwal</a>
+                  </div>
+                )}
+                {!!r.specs.length && <dl>{r.specs.map(s => (
+                  <Fragment><dt>{s.label}</dt><dd>{s.value}</dd></Fragment>
+                ))}</dl>}
+              </li>
+            ))}
+          </ul>
+        </Fragment>
+      ))}
+    </section>
+  ))}
+</section>
+
+<script>
+  const list = document.querySelector<HTMLElement>("#harga .tabs")!;
+  const tabs = Array.from(list.querySelectorAll("a"));
+  const panels = tabs.map(tab => document.querySelector<HTMLElement>(tab.hash)!);
+  function select(index: number) {
+    tabs.forEach((tab, i) => {
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      panels[i]!.hidden = i !== index;
+    });
+  }
+  list.setAttribute("role", "tablist");
+  tabs.forEach((tab, i) => {
+    const panel = panels[i]!;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+    panel.tabIndex = 0;
+    tab.addEventListener("click", event => {
+      event.preventDefault();
+      select(i);
+    });
+    tab.addEventListener("keydown", event => {
+      const keys: Record<string, number> = {
+        ArrowRight: (i + 1) % tabs.length,
+        ArrowLeft: (i + tabs.length - 1) % tabs.length,
+        Home: 0, End: tabs.length - 1, " ": i, Enter: i,
+      };
+      const next = keys[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      select(next);
+      tabs[next]!.focus();
+    });
+  });
+  select(Math.max(0, tabs.findIndex(tab => tab.hash === location.hash)));
+</script>
+
+<style>
+  .tabs {display:flex; flex-wrap:wrap; border-bottom:1px solid var(--line); margin-bottom:28px}
+  .tabs a {padding:12px 22px; text-decoration:none; font-weight:600; text-align:center}
+  .tabs a:hover, .tabs [aria-selected=true] {color:var(--accent); box-shadow:inset 0 -3px}
+  [role=tabpanel] h3 {display:none}
+  h4 {font-size:22px; margin:28px 0 12px}
+  ul {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:16px; list-style:none; padding:0}
+  li {display:flex; flex-direction:column; padding:20px; background:white; border-top:2px solid var(--text)}
+  strong {font-size:18px}
+  p {color:var(--muted); margin:6px 0 20px}
+  .offer {margin-top:auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 14px}
+  .quote {margin-top:auto; color:var(--accent); font-weight:600; min-height:44px; display:inline-flex; align-items:center}
+  .rate {font-size:26px; letter-spacing:-.04em; color:var(--text); font-weight:600}
+  .book {display:inline-flex; align-items:center; min-height:44px; padding-inline:14px; background:var(--accent); color:white; font-weight:600; text-decoration:none; border-radius:4px}
+  .book:hover {background:var(--text)}
+  small {font-size:14px; letter-spacing:normal; font-weight:400}
+  dl {display:grid; grid-template-columns:auto auto; border-top:1px solid var(--line); padding-top:12px; margin-bottom:0; font-size:15px}
+  dd {text-align:right; margin:0}
+  @media(max-width:640px){.tabs a {width:50%; padding-inline:0}}
+</style>
