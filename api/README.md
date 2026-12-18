@@ -439,3 +439,54 @@ actor column and an anonymous adjustment cannot be defended later.
 - **No per-booth identity.** One shared secret admits every booth, so a single
   booth cannot be revoked without rotating all of them. Worth fixing when there
   is a second outlet, not before.
+
+## Attendance PWA — `absensi.bykami.id`
+
+`internal/attendance` is the outlet staff attendance module: Google sign-in, a
+geofenced check-in with a mandatory live camera photo, permanent attendance
+rows in the same `bykami.db`, and photos in a private Cloudflare R2 bucket
+purged after 7 days. The React/Vite PWA in `apps/attendance` is built into
+`internal/attendance/dist` and embedded in this binary.
+
+- **Host split** — `cmd/bykami/host.go` sends the `absensi.bykami.id` name to
+  the attendance handler, which serves the PWA and `/api/v1/*`.
+- **Sign-in** — Go-native Google OAuth 2.0 / OIDC (authorization code + PKCE;
+  ID token verified against Google's JWKS). No Firebase. New Google accounts
+  land `PENDING` until an admin approves them; addresses listed in
+  `BYKAMI_ATTENDANCE_ADMIN_EMAILS` become `ADMIN`/`ACTIVE` on first sign-in.
+  `employee_code` is an admin-assigned profile field, not a login.
+- **Sessions** — opaque token in a `__Host-bykami-attendance` cookie (HttpOnly,
+  Secure, SameSite=Lax), DB-backed, 12 h for staff and 8 h for admins. Every
+  mutating request needs `X-Requested-With`.
+- **Check-in** — `POST /api/v1/attendance/check-in` multipart: `outlet_id`,
+  `latitude`, `longitude`, `accuracy_meters`, `camera_facing`, optional
+  `client_captured_at`, `photo` (≤ 512 KB). The server re-validates in the
+  spec's order on its own clock: outlet + assignment, GPS, accuracy gate,
+  Haversine radius gate, photo decode / re-encode (`image/jpeg`, max edge 1024,
+  quality 75, strips EXIF), shift window, duplicate, then log + outbox in one
+  transaction. `suspicious_flags` are informational only.
+- **7-day retention** — `photo_expires_at = server_now + 7 days`, fixed for all
+  outlets. The scheduler purges at 19:15 UTC (02:15 WIB); admins can trigger or
+  dry-run it at `POST /api/v1/admin/cleanup/run`. The R2 bucket also carries a
+  7-day lifecycle rule. Attendance rows are never deleted.
+- **Notifications** — an outbox row is written in the check-in transaction and
+  dispatched asynchronously (webhook when `BYKAMI_ATTENDANCE_WEBHOOK_URL` is
+  set, Telegram otherwise), retried with backoff up to five attempts. Never
+  includes the photo.
+- **Routes** — `/api/v1/auth/google/start|callback`, `POST /api/v1/auth/logout`,
+  `GET /api/v1/auth/me`, `GET /api/v1/staff/today`, `GET /api/v1/staff/history`,
+  `POST /api/v1/attendance/check-in|check-out`,
+  `GET /api/v1/attendance/{id}/photo`, and admin:
+  `GET /api/v1/admin/dashboard/today`, `/api/v1/admin/attendance` (plus
+  `/export`, `/{id}`, `/{id}/photo`), `/api/v1/admin/outlets`,
+  `/api/v1/admin/users`, `/api/v1/admin/cleanup/run|runs`,
+  `/api/v1/admin/outbox`.
+- **Config** — all `BYKAMI_ATTENDANCE_*` variables live in `/etc/bykami.env`
+  (see `ansible/roles/app/defaults/main.yml`). An empty Google client id/secret
+  leaves sign-in at 503. `BYKAMI_ATTENDANCE_INSECURE_COOKIES=1` is for local
+  HTTP development only.
+
+```bash
+bykami -db /var/lib/bykami/bykami.db attendance admin yudha.bhakti.n@gmail.com
+bykami -db /var/lib/bykami/bykami.db attendance seed   # 2 sample outlets, 3 sample staff
+```

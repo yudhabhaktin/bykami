@@ -285,6 +285,7 @@ it.
 | `packages/content` | The catalogue as typed data. Every publishable fact carries its provenance |
 | `packages/ui` | Shared layout and headers, including the indexing gate |
 | `apps/kiosk` | The booth's React UI. Built into a bundle the agent embeds |
+| `apps/attendance` | The attendance PWA (staff check-in + admin pages). Built into a bundle the API embeds |
 | `api/` | The cloud monolith — identity, loyalty, frames and booking at `app.bykami.id`, the operator console at `admin.bykami.id` |
 | `agent/` | The booth binary — capture, compose, print, delivery, retention |
 | `ansible/` | What is inside the VPS: base hardening, `cloudflared`, the app, the test booth |

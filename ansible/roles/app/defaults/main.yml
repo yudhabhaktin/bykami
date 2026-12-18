@@ -17,10 +17,10 @@ app_data_dir: /var/lib/bykami
 # public IP and make the security group load-bearing again.
 app_listen_addr: 127.0.0.1:8080
 
-# ~1.4 GiB per the memory budget. Sized against the OS and cloudflared's ~210 MB
-# rather than against the box total: a limit set at capacity is not a limit,
-# because the OOM killer arrives before the GC does.
-app_gomemlimit: 1400MiB
+# A soft GC target, sized for the 1 GiB box the API runs on (ecs.e-c2m1.large)
+# rather than the old 2 GiB trial instance: leave the OS, cloudflared and the
+# attendance photo decoder room, and never set a limit at capacity.
+app_gomemlimit: 700MiB
 
 # How one-time codes are delivered. Empty means the auth routes and the operator
 # console's login both answer 503 — which is the correct deployed state until
@@ -156,3 +156,38 @@ app_update_oncalendar: "*:03/10"
 # manual deploy after every PR. Set false per host to go back to pushing a
 # binary by hand — see the "Pull-based deploy" section in ansible/README.md.
 app_update_enabled: true
+
+# --- Attendance PWA (absensi.bykami.id) -------------------------------------
+#
+# The Google OAuth web client. Authorized redirect URI must be exactly:
+#   https://absensi.bykami.id/api/v1/auth/google/callback
+# Both empty leaves /api/v1/auth/google/* answering 503 (the attendance host
+# still serves the PWA and /api/v1/health).
+app_attendance_google_client_id: ""
+app_attendance_google_client_secret: ""
+
+# Google addresses admitted as ADMIN on first sign-in, comma-separated. This is
+# the bootstrap credential — there is no seeded password.
+app_attendance_admin_emails: "yudha.bhakti.n@gmail.com"
+app_attendance_public_url: "https://absensi.bykami.id"
+
+# Photos live in a private R2 bucket (free tier) and are purged after 7 days.
+# All four values set enables R2; otherwise the module falls back to a local
+# directory under the data dir. Existing backups R2 credentials are for other
+# buckets — mint an R2 token scoped to bykami-attendance.
+app_attendance_r2_endpoint: ""
+app_attendance_r2_bucket: ""
+app_attendance_r2_access_key_id: ""
+app_attendance_r2_secret_access_key: ""
+
+# Arrival notifications. Setting the webhook URL turns the webhook provider on;
+# its secret signs the body (X-Bykami-Signature: sha256=...). Telegram is used
+# only when the webhook URL is empty and both Telegram values are set. The
+# photo is never attached to either.
+app_attendance_webhook_url: ""
+app_attendance_webhook_secret: ""
+app_attendance_telegram_bot_token: ""
+app_attendance_telegram_chat_id: ""
+
+# Daily photo purge, HH:MM UTC. 19:15 UTC = 02:15 WIB.
+app_attendance_cleanup_utc: "19:15"

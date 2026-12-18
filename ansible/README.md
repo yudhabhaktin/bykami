@@ -351,6 +351,37 @@ and it opened with the real schema — `users`, `sessions`, `otp_challenges`,
 `loyalty_entries`, `schema_migrations`. A backup nobody has opened is a
 hypothesis.
 
+## `attendance` — the outlet check-in PWA
+
+The attendance module is part of the API binary (`api/internal/attendance`) and
+answers on `absensi.bykami.id`. The tunnel ingress rule and DNS record are
+Terraform resources in `infra/cloudflare/tunnel.tf`; apply that stack rather
+than editing the connector's config by hand.
+
+Configuration is written into `/etc/bykami.env` by this role and comes from
+`roles/app/defaults/main.yml` under `app_attendance_*`. Pass real values in the
+same vars file as the other app secrets (`-e @booth.vars.yml`):
+
+- `app_attendance_google_client_id` / `app_attendance_google_client_secret` —
+  Google OAuth **web** client; the authorized redirect URI must be exactly
+  `https://absensi.bykami.id/api/v1/auth/google/callback`.
+- `app_attendance_admin_emails` — comma-separated Google addresses admitted as
+  `ADMIN` on first sign-in (this is the bootstrap credential; there is no
+  seeded password).
+- `app_attendance_r2_endpoint`, `_r2_bucket`, `_r2_access_key_id`,
+  `_r2_secret_access_key` — the private `bykami-attendance` bucket for photos.
+  Mint an R2 token scoped to that bucket; the existing backup credentials are
+  for other buckets. With these empty the module stores photos under the data
+  directory instead.
+- `app_attendance_webhook_url` / `_webhook_secret` — arrival notifications.
+  Empty URL means no outbox rows are written; Telegram is used only if the
+  webhook URL is empty and the Telegram pair is set.
+- `app_attendance_cleanup_utc` — daily photo purge, default `19:15` UTC
+  (02:15 WIB).
+
+The bucket and its 7-day lifecycle rule live in Cloudflare and are not created
+by this playbook; the bucket must stay private (no public `r2.dev` hostname).
+
 ## `booth` — a test deployment, and it should not outlive the test
 
 Puts the **booth agent** on this box behind `booth-test.bykami.id`. The agent is
