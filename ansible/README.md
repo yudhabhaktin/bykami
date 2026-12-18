@@ -363,24 +363,53 @@ Configuration is written into `/etc/bykami.env` by this role and comes from
 same vars file as the other app secrets (`-e @booth.vars.yml`):
 
 - `app_attendance_google_client_id` / `app_attendance_google_client_secret` —
-  Google OAuth **web** client; the authorized redirect URI must be exactly
-  `https://absensi.bykami.id/api/v1/auth/google/callback`.
+  Google Auth Platform → External → Web application. Leave JavaScript origins
+  empty. Set `app_attendance_public_url` to `https://absensi.bykami.id` without
+  a trailing slash. Register exactly
+  `https://absensi.bykami.id/api/v1/auth/google/callback`. With only
+  `openid email profile`, [Google Testing](https://support.google.com/cloud/answer/15549945?hl=en)
+  does not restrict sign-in to test users. Check the email before approving staff.
 - `app_attendance_admin_emails` — comma-separated Google addresses admitted as
   `ADMIN` on first sign-in (this is the bootstrap credential; there is no
   seeded password).
 - `app_attendance_r2_endpoint`, `_r2_bucket`, `_r2_access_key_id`,
   `_r2_secret_access_key` — the private `bykami-attendance` bucket for photos.
-  Mint an R2 token scoped to that bucket; the existing backup credentials are
-  for other buckets. With these empty the module stores photos under the data
-  directory instead.
+  Use the account endpoint without a bucket path and credentials that can
+  PUT, GET and DELETE objects there. Any missing value selects local disk.
 - `app_attendance_webhook_url` / `_webhook_secret` — arrival notifications.
-  Empty URL means no outbox rows are written; Telegram is used only if the
-  webhook URL is empty and the Telegram pair is set.
+  With the URL empty, both `app_attendance_telegram_bot_token` and
+  `app_attendance_telegram_chat_id` enable Telegram. With neither channel
+  configured, check-ins succeed without creating outbox rows.
 - `app_attendance_cleanup_utc` — daily photo purge, default `19:15` UTC
   (02:15 WIB).
 
-The bucket and its 7-day lifecycle rule live in Cloudflare and are not created
-by this playbook; the bucket must stay private (no public `r2.dev` hostname).
+Keep the bucket private with a 7-day lifecycle rule on `attendance/` in Cloudflare.
+
+**On a pull-updated host with R2 backups**, set the existing `app_binary_src`
+to `""` in `booth.vars.yml` to keep the installed release. Preserve all other
+live app settings, including `app_r2_enabled: true` and the separate backup
+bucket and credentials [above](#off-box-copies-to-r2-and-the-storage-cap).
+The role rewrites the entire environment file and backup script. Omitting
+the backup settings disables off-box uploads. Quote single-line YAML secrets
+and avoid backslashes, leading quotes and surrounding whitespace in their
+values because systemd parses the rendered assignments.
+
+From the operator workstation with `BYKAMI_VPS_HOST` set to the current ECS
+host and all settings in the same private vars file, run
+
+```bash
+cd ansible && ansible-playbook site.yml --tags app -e @booth.vars.yml
+base=https://absensi.bykami.id/api/v1
+curl -fsS "$base/health"               # status ok
+curl -fsS "$base/auth/config"          # google_oauth true, dev_login false
+curl -sS -o /dev/null -w '%{http_code}\n' "$base/auth/google/start"  # 302
+```
+
+The redirect alone cannot validate the client secret. Sign in as the
+allowlisted admin, add an active **Outlet**, then have a staff member sign
+in. In **Staf**, select their outlet and **Setujui & Aktifkan**. Have them
+sign in again and check in on site during the shift window. Verify the
+receipt and open the photo in **Kehadiran**.
 
 ## `booth` — a test deployment, and it should not outlive the test
 
