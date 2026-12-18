@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
-import { api, type User } from "./api";
+import { ApiError, api, type User } from "./api";
 import { LoginPage } from "./pages/Login";
 import { StaffHome } from "./pages/StaffHome";
 import { HistoryPage } from "./pages/History";
@@ -25,6 +25,7 @@ const ADMIN_LINKS = [
 export default function App() {
   const [me, setMe] = useState<User | null | "loading">("loading");
   const [path, setPath] = useState(window.location.pathname);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   useEffect(() => {
     const onPop = () => setPath(window.location.pathname);
@@ -49,10 +50,16 @@ export default function App() {
   }, []);
 
   const logout = async () => {
+    setLogoutError(null);
     try {
       await api<void>("/api/v1/auth/logout", { method: "POST" });
-    } catch {
-      /* already signed out */
+    } catch (e) {
+      // Only an already-dead session counts as logged out. On any other
+      // failure the HttpOnly cookie is still live on this shared device.
+      if (!(e instanceof ApiError) || e.status !== 401) {
+        setLogoutError("Keluar gagal — sesi mungkin masih aktif. Periksa koneksi lalu coba lagi.");
+        return;
+      }
     }
     setMe(null);
     navigate("/");
@@ -61,7 +68,7 @@ export default function App() {
   if (me === "loading") return <div className="app-loading">Memuat…</div>;
 
   const statusParam = new URLSearchParams(window.location.search).get("status");
-  if (me === null) return <LoginPage status={statusParam} />;
+  if (me === null) return <LoginPage status={statusParam} next={loginNext()} />;
 
   const isAdmin = me.role === "ADMIN";
   const links = isAdmin ? [...STAFF_LINKS, ...ADMIN_LINKS] : STAFF_LINKS;
@@ -133,11 +140,25 @@ export default function App() {
         </nav>
       </header>
       <main className="container">
+        {logoutError && (
+          <div className="notice bad" role="alert">
+            {logoutError}
+          </div>
+        )}
         {page}
         <InstallHint />
       </main>
     </div>
   );
+}
+
+/** Same-origin path (minus the ?status flag) to come back to after Google sign-in. */
+function loginNext(): string {
+  const params = new URLSearchParams(window.location.search);
+  params.delete("status");
+  const qs = params.toString();
+  const here = window.location.pathname + (qs ? `?${qs}` : "");
+  return here === "/" ? "" : here;
 }
 
 /** Subtle iOS Safari "Add to Home Screen" hint; dismissible and never shown in standalone mode. */

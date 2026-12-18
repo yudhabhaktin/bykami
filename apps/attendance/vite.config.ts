@@ -72,7 +72,10 @@ export default defineConfig({
     emptyOutDir: true,
     assetsInlineLimit: 0,
   },
-  base: "./",
+  // This app owns the whole hostname (absensi.bykami.id), so assets are
+  // root-absolute. A relative base breaks deep links like /admin/attendance:
+  // the browser would resolve ./assets/... under /admin/ and get index.html.
+  base: "/",
   server: {
     proxy: {
       "/api": {

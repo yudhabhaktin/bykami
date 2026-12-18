@@ -55,6 +55,7 @@ type logRecord struct {
 	LateMinutes      int
 	CameraFacing     string
 	PhotoStorageKey  string
+	PhotoStorage     string
 	PhotoMime        string
 	PhotoSize        int
 	PhotoSHA256      string
@@ -72,12 +73,15 @@ type logRecord struct {
 	OutletTimezone   string
 }
 
+// logColumns is the shared SELECT list. l.photo_storage records which backend
+// owns l.photo_storage_key ("local" or "r2") so cleanup and reads never target
+// the wrong backend after an operator switches storage configuration.
 const logColumns = `l.id, l.user_id, l.outlet_id, l.attendance_date, l.check_type, l.server_timestamp_utc,
-	l.client_captured_at_utc, l.latitude, l.longitude, l.gps_accuracy_meters, l.distance_meters,
-	l.scheduled_shift_start, l.grace_minutes_snapshot, l.is_late, l.late_minutes, l.camera_facing,
-	l.photo_storage_key, l.photo_mime, l.photo_size_bytes, l.photo_sha256, l.photo_status, l.photo_expires_at,
-	l.photo_deleted_at, l.suspicious_flags, l.user_agent, l.ip_address,
-	u.full_name, u.employee_code, u.email, o.name, o.code, o.timezone`
+l.client_captured_at_utc, l.latitude, l.longitude, l.gps_accuracy_meters, l.distance_meters,
+l.scheduled_shift_start, l.grace_minutes_snapshot, l.is_late, l.late_minutes, l.camera_facing,
+l.photo_storage_key, l.photo_storage, l.photo_mime, l.photo_size_bytes, l.photo_sha256, l.photo_status, l.photo_expires_at,
+l.photo_deleted_at, l.suspicious_flags, l.user_agent, l.ip_address,
+u.full_name, u.employee_code, u.email, o.name, o.code, o.timezone`
 
 const logFrom = ` FROM attendance_logs l
 	JOIN attendance_users u ON u.id = l.user_id
@@ -85,18 +89,19 @@ const logFrom = ` FROM attendance_logs l
 
 func scanLog(r scanner) (logRecord, error) {
 	var (
-		rec                                  logRecord
-		clientAt, deletedAt                  sql.NullInt64
-		photoKey, photoMime, photoSHA, flags sql.NullString
-		photoSize                            sql.NullInt64
-		code, ua, ip                         sql.NullString
-		serverTS, expiresAt                  int64
-		isLate                               int
+		rec                             logRecord
+		clientAt, deletedAt             sql.NullInt64
+		photoKey, photoStore, photoMime sql.NullString
+		photoSHA, flags                 sql.NullString
+		photoSize                       sql.NullInt64
+		code, ua, ip                    sql.NullString
+		serverTS, expiresAt             int64
+		isLate                          int
 	)
 	if err := r.Scan(&rec.ID, &rec.UserID, &rec.OutletID, &rec.AttendanceDate, &rec.CheckType, &serverTS,
 		&clientAt, &rec.Latitude, &rec.Longitude, &rec.AccuracyMeters, &rec.DistanceMeters,
 		&rec.ShiftStart, &rec.GraceMinutes, &isLate, &rec.LateMinutes, &rec.CameraFacing,
-		&photoKey, &photoMime, &photoSize, &photoSHA, &rec.PhotoStatus, &expiresAt,
+		&photoKey, &photoStore, &photoMime, &photoSize, &photoSHA, &rec.PhotoStatus, &expiresAt,
 		&deletedAt, &flags, &ua, &ip,
 		&rec.StaffName, &code, &rec.Email, &rec.OutletName, &rec.OutletCode, &rec.OutletTimezone); err != nil {
 		return logRecord{}, err
@@ -113,6 +118,7 @@ func scanLog(r scanner) (logRecord, error) {
 		rec.PhotoDeletedAt = &t
 	}
 	rec.PhotoStorageKey = photoKey.String
+	rec.PhotoStorage = photoStore.String
 	rec.PhotoMime = photoMime.String
 	rec.PhotoSize = int(photoSize.Int64)
 	rec.PhotoSHA256 = photoSHA.String
@@ -214,8 +220,12 @@ func (f logFilter) where() whereBuilder {
 	}
 	switch strings.ToUpper(f.Status) {
 	case "LATE":
+		// is_late is only computed for arrivals; checkouts are always 0 and
+		// must not show up under an "on time" filter.
+		w.add("l.check_type = 'CHECK_IN'")
 		w.add("l.is_late = 1")
 	case "ON_TIME":
+		w.add("l.check_type = 'CHECK_IN'")
 		w.add("l.is_late = 0")
 	}
 	if f.HasFlags != nil {

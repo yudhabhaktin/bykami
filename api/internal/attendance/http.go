@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/subtle"
 	"embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -220,9 +222,11 @@ func (s *Service) authStart(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, err)
 		return
 	}
+	next := safeNext(r.URL.Query().Get("next"))
+	cookieValue := state + "|" + verifier + "|" + base64.RawURLEncoding.EncodeToString([]byte(next))
 	http.SetCookie(w, &http.Cookie{
 		Name:     oauthCookieName,
-		Value:    state + "|" + verifier,
+		Value:    cookieValue,
 		Path:     "/api/v1/auth/google",
 		HttpOnly: true,
 		Secure:   s.secure,
@@ -231,6 +235,24 @@ func (s *Service) authStart(w http.ResponseWriter, r *http.Request) {
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, s.oauth.AuthURL(state, verifier), http.StatusFound)
+}
+
+// safeNext accepts only a same-origin absolute path to return to after sign-in.
+// It rejects absolute URLs, scheme-relative paths, backslashes and control
+// characters, so `next` cannot be turned into an open redirect.
+func safeNext(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 512 {
+		return ""
+	}
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "\\\r\n	") {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return ""
+	}
+	return raw
 }
 
 func (s *Service) authCallback(w http.ResponseWriter, r *http.Request) {
@@ -260,8 +282,8 @@ func (s *Service) authCallback(w http.ResponseWriter, r *http.Request) {
 		fail("error")
 		return
 	}
-	parts := strings.SplitN(ck.Value, "|", 2)
-	if len(parts) != 2 || subtle.ConstantTimeCompare([]byte(parts[0]), []byte(state)) != 1 {
+	parts := strings.SplitN(ck.Value, "|", 3)
+	if len(parts) != 3 || subtle.ConstantTimeCompare([]byte(parts[0]), []byte(state)) != 1 {
 		fail("error")
 		return
 	}
@@ -271,6 +293,8 @@ func (s *Service) authCallback(w http.ResponseWriter, r *http.Request) {
 		fail("error")
 		return
 	}
+	nextBytes, _ := base64.RawURLEncoding.DecodeString(parts[2])
+	returnTo := safeNext(string(nextBytes))
 	user, err := s.SignInOrRegister(r.Context(), ident)
 	if err != nil {
 		s.log.Error("attendance: sign-in upsert failed", "err", err)
@@ -311,7 +335,11 @@ func (s *Service) authCallback(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   maxAge,
 	})
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, "/", http.StatusFound)
+	destination := "/"
+	if returnTo != "" {
+		destination = returnTo
+	}
+	http.Redirect(w, r, destination, http.StatusFound)
 }
 
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {

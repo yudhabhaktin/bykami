@@ -4,16 +4,20 @@ import { ApiError, distanceMeters, errMessage, type Outlet, type Receipt } from 
 type Mode = "check_in" | "check_out";
 type Facing = "user" | "environment";
 
+/** A GPS fix and a photo are evidence for the submission, not for the whole visit. */
+const MAX_EVIDENCE_AGE_MS = 120_000;
+
 type GpsState =
   | { status: "idle" }
   | { status: "locating" }
-  | { status: "ok"; lat: number; lng: number; accuracy: number }
+  | { status: "ok"; lat: number; lng: number; accuracy: number; obtainedAt: number }
   | { status: "error"; message: string };
 
 interface PhotoState {
   blob: Blob;
   url: string;
   sizeBytes: number;
+  capturedAt: number;
 }
 
 interface Props {
@@ -76,34 +80,51 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
   const [photo, setPhoto] = useState<PhotoState | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const epochRef = useRef(0);
   const photoRef = useRef<PhotoState | null>(null);
   photoRef.current = photo;
 
-  const stopCamera = useCallback(() => {
+  // Keeps evidence freshness visible without waiting for a user interaction.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const stopStream = useCallback(() => {
+    // Bumping the epoch makes any in-flight getUserMedia result stop its
+    // tracks and return instead of reviving a camera the user left behind.
+    epochRef.current += 1;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
   }, []);
 
+  const releaseCamera = useCallback(() => {
+    stopStream();
+    setCamera((c) => (c === "live" || c === "starting" ? "off" : c));
+  }, [stopStream]);
+
   // Release the camera on unmount, page hide and tab switch. The indicator
-  // light must go off the moment the photo is captured or the screen leaves.
+  // light must go off the moment the screen leaves; state returns to "off" so
+  // coming back shows the activate button instead of dead capture controls.
   useEffect(() => {
-    const onPageHide = () => stopCamera();
+    const onPageHide = () => releaseCamera();
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") stopCamera();
+      if (document.visibilityState === "hidden") releaseCamera();
     };
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
-      stopCamera();
+      stopStream();
       if (photoRef.current) URL.revokeObjectURL(photoRef.current.url);
     };
-  }, [stopCamera]);
+  }, [releaseCamera, stopStream]);
 
   const locate = () => {
     if (!("geolocation" in navigator)) {
@@ -113,7 +134,15 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
     setGps({ status: "locating" });
     navigator.geolocation.getCurrentPosition(
       (p) => {
-        setGps({ status: "ok", lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy });
+        const at = Date.now();
+        setNowMs(at);
+        setGps({
+          status: "ok",
+          lat: p.coords.latitude,
+          lng: p.coords.longitude,
+          accuracy: p.coords.accuracy,
+          obtainedAt: at,
+        });
       },
       (err) => {
         setGps({ status: "error", message: geolocationErrorText(err) });
@@ -123,7 +152,8 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
   };
 
   const startCamera = async (nextFacing: Facing) => {
-    stopCamera();
+    stopStream();
+    const epoch = epochRef.current;
     setCameraError(null);
     setCamera("starting");
     try {
@@ -134,6 +164,12 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
         video: { facingMode: { ideal: nextFacing }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       });
+      if (epoch !== epochRef.current) {
+        // The screen was hidden, the component unmounted, or another start
+        // superseded this one while permission was pending.
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -143,11 +179,17 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
           /* autoplay may need the user gesture that started this call */
         }
       }
+      if (epoch !== epochRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       setCamera("live");
     } catch (e) {
-      stopCamera();
-      setCamera("error");
-      setCameraError(cameraErrorText(e));
+      if (epoch === epochRef.current) {
+        stopStream();
+        setCamera("error");
+        setCameraError(cameraErrorText(e));
+      }
     }
   };
 
@@ -176,14 +218,16 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
     }
     ctx.drawImage(video, 0, 0, w, h);
     const blob = await encodeJpeg(canvas);
-    stopCamera();
+    stopStream();
     if (!blob) {
       setCamera("error");
       setCameraError("Foto terlalu besar setelah kompresi. Coba ambil ulang dengan pencahayaan lebih baik.");
       return;
     }
+    const capturedAt = Date.now();
     const url = URL.createObjectURL(blob);
-    setPhoto({ blob, url, sizeBytes: blob.size });
+    setNowMs(capturedAt);
+    setPhoto({ blob, url, sizeBytes: blob.size, capturedAt });
     setCamera("captured");
   };
 
@@ -195,21 +239,29 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
   };
 
   const gpsFix = gps.status === "ok" ? gps : null;
+  const gpsFresh = gpsFix !== null && nowMs - gpsFix.obtainedAt <= MAX_EVIDENCE_AGE_MS;
   const distance = gpsFix ? distanceMeters(gpsFix.lat, gpsFix.lng, outlet.latitude, outlet.longitude) : null;
   const withinRadius = gpsFix !== null && distance !== null && distance <= outlet.radius_meters;
   const accuracyOk = gpsFix !== null && gpsFix.accuracy <= outlet.max_accuracy_meters;
-  const gpsReady = gpsFix !== null && withinRadius && accuracyOk;
+  const gpsReady = gpsFix !== null && gpsFresh && withinRadius && accuracyOk;
+  const photoFresh = photo !== null && nowMs - photo.capturedAt <= MAX_EVIDENCE_AGE_MS;
 
   let disabledReason: string | null = null;
   if (gpsFix === null) disabledReason = "Ambil lokasi GPS terlebih dahulu.";
+  else if (!gpsFresh) disabledReason = "Lokasi sudah kedaluwarsa (lebih dari 2 menit) — ketuk Perbarui GPS.";
   else if (distance !== null && !withinRadius) disabledReason = `Di luar radius: ${distance.toFixed(0)} m dari outlet (maks ${outlet.radius_meters} m).`;
   else if (!accuracyOk) disabledReason = `Akurasi GPS lemah: ±${gpsFix.accuracy.toFixed(0)} m (maks ${outlet.max_accuracy_meters} m). Coba Perbarui GPS di area terbuka.`;
   else if (photo === null) disabledReason = "Ambil foto langsung terlebih dahulu.";
+  else if (!photoFresh) disabledReason = "Foto sudah lebih dari 2 menit — ambil ulang foto sebelum mengirim.";
 
-  const canSubmit = gpsReady && photo !== null && !submitting;
+  const canSubmit = gpsReady && photoFresh && !submitting;
 
   const submit = async () => {
     if (!gpsFix || !photo) return;
+    if (Date.now() - gpsFix.obtainedAt > MAX_EVIDENCE_AGE_MS || Date.now() - photo.capturedAt > MAX_EVIDENCE_AGE_MS) {
+      setSubmitError("Lokasi atau foto sudah kedaluwarsa. Perbarui GPS dan ambil ulang foto.");
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -219,7 +271,9 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
       fd.append("longitude", String(gpsFix.lng));
       fd.append("accuracy_meters", String(gpsFix.accuracy));
       fd.append("camera_facing", facing);
-      fd.append("client_captured_at", new Date().toISOString());
+      // The actual shutter time, not the submit time, so a delayed submission
+      // still shows up honestly to the server's drift heuristic.
+      fd.append("client_captured_at", new Date(photo.capturedAt).toISOString());
       fd.append("photo", photo.blob, "photo.jpg");
       const path = mode === "check_in" ? "/api/v1/attendance/check-in" : "/api/v1/attendance/check-out";
       const res = await fetch(path, {
@@ -274,8 +328,14 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
               <strong>{distance?.toFixed(1)} m</strong>
             </div>
             <div className="row gap wrap">
-              <span className={`badge ${withinRadius ? "ok" : "bad"}`}>{withinRadius ? "Dalam radius" : "Di luar radius"}</span>
-              {!accuracyOk && <span className="badge warn">Sinyal lemah</span>}
+              {!gpsFresh ? (
+                <span className="badge warn">Lokasi kedaluwarsa</span>
+              ) : (
+                <span className={`badge ${withinRadius ? "ok" : "bad"}`}>
+                  {withinRadius ? "Dalam radius" : "Di luar radius"}
+                </span>
+              )}
+              {gpsFresh && !accuracyOk && <span className="badge warn">Sinyal lemah</span>}
             </div>
           </div>
         ) : gps.status === "locating" ? (
@@ -300,7 +360,10 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
           <div className="photo-preview">
             <img src={photo.url} alt="Pratinjau foto absensi" />
             <div className="row between">
-              <span className="muted small">{Math.round(photo.sizeBytes / 1024)} KB · JPEG</span>
+              <span className="muted small">
+                {Math.round(photo.sizeBytes / 1024)} KB · JPEG
+                {!photoFresh && <span className="badge warn">Foto kedaluwarsa — ambil ulang</span>}
+              </span>
               <button type="button" className="btn ghost" onClick={retake}>
                 Ambil Ulang
               </button>
@@ -349,7 +412,7 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
         </div>
         <p className="hint small">
           Kompresi di perangkat: sisi terpanjang ≤ 1024 px, target ≤ 120 KB, batas keras 300 KB. Galeri/file tidak pernah
-          diterima.
+          diterima. Lokasi dan foto berlaku 2 menit sejak diambil.
         </p>
       </section>
 

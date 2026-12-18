@@ -86,6 +86,9 @@ CREATE TABLE attendance_logs (
   late_minutes              INTEGER NOT NULL DEFAULT 0,
   camera_facing             TEXT    NOT NULL DEFAULT 'unknown' CHECK (camera_facing IN ('user', 'environment', 'unknown')),
   photo_storage_key         TEXT,
+  -- Which Storage backend holds the key ("local" or "r2"). Kept per row so a
+  -- later backend switch cannot look for or purge a photo in the wrong place.
+  photo_storage             TEXT    NOT NULL DEFAULT '',
   photo_mime                TEXT,
   photo_size_bytes          INTEGER,
   photo_sha256              TEXT,

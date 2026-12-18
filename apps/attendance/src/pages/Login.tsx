@@ -18,8 +18,9 @@ function statusMessage(status: string | null): { tone: "warn" | "bad" | "info"; 
   }
 }
 
-export function LoginPage({ status }: { status: string | null }) {
+export function LoginPage({ status, next }: { status: string | null; next: string }) {
   const message = statusMessage(status);
+  const startHref = next ? `/api/v1/auth/google/start?next=${encodeURIComponent(next)}` : "/api/v1/auth/google/start";
   return (
     <main className="login-wrap">
       <div className="login-card">
@@ -30,7 +31,7 @@ export function LoginPage({ status }: { status: string | null }) {
           Masuk dengan akun Google Anda. Absensi memerlukan lokasi GPS dan foto langsung dari kamera di outlet.
         </p>
         {message && <p className={`notice ${message.tone}`}>{message.text}</p>}
-        <a className="btn primary block google" href="/api/v1/auth/google/start">
+        <a className="btn primary block google" href={startHref}>
           Masuk dengan Google
         </a>
         <p className="hint small">

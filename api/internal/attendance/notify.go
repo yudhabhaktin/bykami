@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -274,7 +275,25 @@ func (s *Service) dispatchOutbox(ctx context.Context, id string) {
 		}
 		return
 	}
-	s.failOutbox(ctx, id, attempt, sendErr.Error())
+	s.failOutbox(ctx, id, attempt, sanitizeDeliveryError(sendErr))
+}
+
+// sanitizeDeliveryError keeps only the transport operation and its underlying
+// cause. Go's *url.Error embeds the full request URL, and notification URLs
+// carry credentials (Telegram's bot token in the path, webhook query secrets),
+// so raw send errors must never be persisted to attendance_outbox.last_error.
+func sanitizeDeliveryError(err error) string {
+	if err == nil {
+		return ""
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		if ue.Err == nil {
+			return ue.Op + ": delivery failed"
+		}
+		return ue.Op + ": " + sanitizeDeliveryError(ue.Err)
+	}
+	return err.Error()
 }
 
 func (s *Service) failOutbox(ctx context.Context, id string, attempt int, msg string) {

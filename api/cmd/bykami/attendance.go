@@ -62,6 +62,7 @@ func newAttendanceService(db *sql.DB, dsn string, log *slog.Logger) *attendance.
 		PublicURL:        publicURL,
 		SecureCookies:    secureCookies,
 		CleanupAtUTC:     strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_CLEANUP_UTC")),
+		StorageDriver:    storageKind,
 		WebhookURL:       strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_WEBHOOK_URL")),
 		WebhookSecret:    strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_WEBHOOK_SECRET")),
 		TelegramBotToken: strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_TELEGRAM_BOT_TOKEN")),

@@ -134,11 +134,16 @@ func (r *R2Storage) clock() time.Time {
 	return time.Now().UTC()
 }
 
+// defaultR2HTTPClient bounds every R2 call. Without an overall timeout a
+// stalled response would hold up the daily purge loop (which runs on the
+// process context) and prevent every later run from being scheduled.
+var defaultR2HTTPClient = &http.Client{Timeout: 20 * time.Second}
+
 func (r *R2Storage) client() *http.Client {
 	if r.HTTP != nil {
 		return r.HTTP
 	}
-	return http.DefaultClient
+	return defaultR2HTTPClient
 }
 
 func (r *R2Storage) objectURL(key string) (string, error) {

@@ -23,8 +23,9 @@ type CleanupResult struct {
 }
 
 type expiryRow struct {
-	id  string
-	key string
+	id      string
+	key     string
+	storage string
 }
 
 // Cleanup deletes photo objects whose retention has passed and marks the rows
@@ -38,7 +39,7 @@ func (s *Service) Cleanup(ctx context.Context, trigger string, dryRun bool) (Cle
 	nowUnix := start.Unix()
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, COALESCE(photo_storage_key, '')
+		SELECT id, COALESCE(photo_storage_key, ''), COALESCE(photo_storage, '')
 		  FROM attendance_logs
 		 WHERE photo_status = 'AVAILABLE' AND photo_expires_at <= ?
 		 ORDER BY photo_expires_at ASC, id ASC`, nowUnix)
@@ -48,7 +49,7 @@ func (s *Service) Cleanup(ctx context.Context, trigger string, dryRun bool) (Cle
 	var due []expiryRow
 	for rows.Next() {
 		var r expiryRow
-		if err := rows.Scan(&r.id, &r.key); err != nil {
+		if err := rows.Scan(&r.id, &r.key, &r.storage); err != nil {
 			rows.Close()
 			return CleanupResult{}, err
 		}
@@ -70,6 +71,16 @@ func (s *Service) Cleanup(ctx context.Context, trigger string, dryRun bool) (Cle
 	if !dryRun {
 		var errSamples []string
 		for _, r := range due {
+			// A photo written while a different backend was configured must
+			// not be deleted (or stamped DELETED) against this backend: the
+			// delete would be a no-op and the old object would be orphaned.
+			if r.storage != "" && r.storage != s.storageDriver {
+				res.Failed++
+				if len(errSamples) < 3 {
+					errSamples = append(errSamples, fmt.Sprintf("row %s is on %q storage, configured %q", r.id, r.storage, s.storageDriver))
+				}
+				continue
+			}
 			if r.key != "" {
 				if err := s.store.Delete(ctx, r.key); err != nil && !errors.Is(err, ErrNotFound) {
 					res.Failed++

@@ -47,7 +47,10 @@ type Receipt struct {
 	SuspiciousFlags    []string `json:"suspicious_flags,omitempty"`
 }
 
-var errAccountInactive = apiErr(403, "ACCOUNT_INACTIVE", "Your account is not active.")
+var (
+	errAccountInactive  = apiErr(403, "ACCOUNT_INACTIVE", "Your account is not active.")
+	errIdentityMismatch = apiErr(403, "AUTH_IDENTITY_MISMATCH", "This email is already linked to a different Google account.")
+)
 
 // CheckIn accepts a geofenced check-in with a mandatory photo.
 func (s *Service) CheckIn(ctx context.Context, userID string, p CheckInParams) (Receipt, error) {
@@ -148,8 +151,10 @@ func (s *Service) submit(ctx context.Context, userID, checkType string, p CheckI
 		return Receipt{}, err
 	}
 
-	// 10. Shift window.
-	if !sw.InWindow {
+	// 10. Shift window, for arrivals only. A check-out is gated by its
+	// check-in on the same attendance date and may happen after the arrival
+	// window has closed (e.g. a later shift end).
+	if checkType == CheckIn && !sw.InWindow {
 		return Receipt{}, apiErrDetails(422, "SHIFT_WINDOW_CLOSED",
 			fmt.Sprintf("The shift window is closed. It opens %s and closes %s (local).",
 				sw.WindowOpen.In(loc).Format("15:04"), sw.WindowClose.In(loc).Format("15:04")),
@@ -241,13 +246,17 @@ func (s *Service) submit(ctx context.Context, userID, checkType string, p CheckI
 		INSERT INTO attendance_logs (
 			id, user_id, outlet_id, attendance_date, check_type, server_timestamp_utc, client_captured_at_utc,
 			latitude, longitude, gps_accuracy_meters, distance_meters, scheduled_shift_start, grace_minutes_snapshot,
-			is_late, late_minutes, camera_facing, photo_storage_key, photo_mime, photo_size_bytes, photo_sha256,
+			is_late, late_minutes, camera_facing, photo_storage_key, photo_storage, photo_mime, photo_size_bytes, photo_sha256,
 			photo_status, photo_expires_at, suspicious_flags, user_agent, ip_address, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', ?, ?, ?, ?, ?)`,
 		id, userID, outletID, sw.AttendanceDate, checkType, serverNow.Unix(), clientAtArg,
 		lat, lng, acc, distance, outlet.ShiftStartTime, outlet.GraceMinutes,
-		boolInt(isLate), lateMinutes, cameraFacing, photoKey, "image/jpeg", len(jpeg), sha256Hex(jpeg),
+		boolInt(isLate), lateMinutes, cameraFacing, photoKey, s.storageDriver, "image/jpeg", len(jpeg), sha256Hex(jpeg),
 		expires.Unix(), flagsArg, nullableText(p.UserAgent, 512), nullableText(p.IP, 64), serverNow.Unix()); err != nil {
+		// Roll back before the network call: store.Open gives the whole
+		// monolith a single SQLite connection, so holding the transaction
+		// open while deleting from R2 would stall every other request.
+		_ = tx.Rollback()
 		cleanupPhoto()
 		if store.IsConstraint(err) {
 			if checkType == CheckIn {
@@ -265,6 +274,7 @@ func (s *Service) submit(ctx context.Context, userID, checkType string, p CheckI
 			INSERT INTO attendance_outbox (id, attendance_log_id, channel, status, attempt_count, next_retry_at, created_at)
 			VALUES (?, ?, ?, 'PENDING', 0, ?, ?)`,
 			outboxID, id, channel, serverNow.Unix(), serverNow.Unix()); err != nil {
+			_ = tx.Rollback()
 			cleanupPhoto()
 			return Receipt{}, fmt.Errorf("attendance: insert outbox: %w", err)
 		}
@@ -402,6 +412,16 @@ func (s *Service) GetPhoto(ctx context.Context, requester User, logID string) ([
 	}
 	if rec.PhotoStatus == PhotoDeleted || rec.PhotoStorageKey == "" {
 		return nil, "", errPhotoExpired
+	}
+	// Expiry is enforced on read, not left to the daily purge: a photo is
+	// gone at photo_expires_at even if the cleanup job has not run yet.
+	if !s.now().Before(rec.PhotoExpiresAt) {
+		return nil, "", errPhotoExpired
+	}
+	// The storage backend is part of the photo's identity; never try to read
+	// (or let cleanup purge) a key against a backend that does not own it.
+	if rec.PhotoStorage != "" && rec.PhotoStorage != s.storageDriver {
+		return nil, "", apiErr(404, "PHOTO_NOT_FOUND", "The photo is stored on a different storage backend than the one configured now.")
 	}
 	data, err := s.store.Get(ctx, rec.PhotoStorageKey)
 	if errors.Is(err, ErrNotFound) {

@@ -148,6 +148,21 @@ func (s *Service) DashboardToday(ctx context.Context) (Dashboard, error) {
 	return out, nil
 }
 
+// csvText neutralizes a cell a spreadsheet application would treat as a
+// formula. Staff names and emails come from Google profiles and admin edits;
+// CSV quoting alone does not stop Excel/LibreOffice evaluating a leading
+// =, +, - or @.
+func csvText(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
+}
+
 // ExportCSV streams the filtered attendance log as Excel-friendly UTF-8 CSV
 // (with a BOM). It never includes storage paths, hashes, tokens or user agents.
 func (s *Service) ExportCSV(ctx context.Context, f logFilter, w io.Writer) error {
@@ -175,17 +190,17 @@ func (s *Service) ExportCSV(ctx context.Context, f logFilter, w io.Writer) error
 		rec := []string{
 			it.AttendanceDate,
 			it.CheckType,
-			it.StaffName,
-			it.EmployeeCode,
-			it.Email,
-			it.OutletCode,
-			it.OutletName,
+			csvText(it.StaffName),
+			csvText(it.EmployeeCode),
+			csvText(it.Email),
+			csvText(it.OutletCode),
+			csvText(it.OutletName),
 			it.LocalTimeDisplay,
 			status,
 			fmt.Sprintf("%d", it.LateMinutes),
 			fmt.Sprintf("%.1f", it.DistanceMeters),
 			fmt.Sprintf("%.1f", it.GPSAccuracyMeters),
-			strings.Join(it.Flags, "|"),
+			csvText(strings.Join(it.Flags, "|")),
 			it.PhotoStatus,
 			it.PhotoExpiresAt,
 		}

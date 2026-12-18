@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -682,15 +683,29 @@ func TestCheckOutFlow(t *testing.T) {
 		t.Fatalf("check-in = %+v", in)
 	}
 
-	// Check-out later the same day, deliberately past the grace deadline; it
-	// still records no lateness.
-	e.setClock(time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)) // 16:00 WIB
+	// 18:30 WIB — past the 17:00 arrival-window close. A check-out is gated by
+	// the day's check-in, not by the arrival window, and still records no
+	// lateness.
+	e.setClock(time.Date(2026, 12, 18, 11, 30, 0, 0, time.UTC))
 	out := decodeReceipt(t, e.postMultipart("/api/v1/attendance/check-out", staffSess, outFields, photo, testMobileUA))
 	if out.CheckType != CheckOut || out.IsLate || out.LateMinutes != 0 {
 		t.Fatalf("check-out = %+v", out)
 	}
 	dup := e.postMultipart("/api/v1/attendance/check-out", staffSess, outFields, photo, testMobileUA)
 	expectError(t, dup, 409, "ALREADY_CHECKED_OUT")
+
+	// The ON_TIME filter only selects CHECK_IN rows; the checkout above is
+	// not "on time", it simply has no lateness.
+	adminSess := e.mustLogin(bossIdent())
+	var onTime struct {
+		Items []LogItem `json:"items"`
+		Total int       `json:"total"`
+	}
+	rec = e.get("/api/v1/admin/attendance?status=ON_TIME", adminSess)
+	_ = json.Unmarshal(rec.Body.Bytes(), &onTime)
+	if onTime.Total != 1 || len(onTime.Items) != 1 || onTime.Items[0].CheckType != CheckIn {
+		t.Fatalf("ON_TIME filter = %+v, want only the CHECK_IN row", onTime)
+	}
 
 	// History shows both.
 	var hist struct {
@@ -1042,4 +1057,224 @@ func TestAdminAttendanceListAndCSVExport(t *testing.T) {
 		t.Fatalf("dashboard = %+v", dash)
 	}
 	_ = ctx
+}
+
+// ---- review regressions ----
+
+// Expiry is enforced on the read path, not left to the daily purge job.
+func TestPhotoExpiryEnforcedWithoutCleanup(t *testing.T) {
+	e := newTestEnv(t, nil)
+	_, staffSess, outlet, _ := e.setup(false)
+	t0 := e.clock
+	receipt := decodeReceipt(t, e.checkIn(staffSess, outlet, testOutletLat, testOutletLng, 20, testJPEG(t, 400, 400), nil))
+
+	e.setClock(t0.Add(PhotoRetention + time.Second))
+	staffSess = e.mustLogin(GoogleIdentity{Sub: "sub-staff", Email: "staff@example.com", Name: "Staf Satu", EmailVerified: true})
+	expectError(t, e.get("/api/v1/attendance/"+receipt.ID+"/photo", staffSess), 410, "PHOTO_EXPIRED")
+	var status string
+	if err := e.db.QueryRow(`SELECT photo_status FROM attendance_logs WHERE id = ?`, receipt.ID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != PhotoAvailable {
+		t.Fatalf("row status = %s before cleanup, want AVAILABLE", status)
+	}
+}
+
+// A row written while another storage backend was configured is never purged
+// (or read) against the currently configured backend.
+func TestStorageBackendMismatchIsProtected(t *testing.T) {
+	e := newTestEnv(t, nil)
+	ctx := context.Background()
+	adminSess, staffSess, outlet, _ := e.setup(false)
+	t0 := e.clock
+	receipt := decodeReceipt(t, e.checkIn(staffSess, outlet, testOutletLat, testOutletLng, 20, testJPEG(t, 400, 400), nil))
+
+	var key string
+	if err := e.db.QueryRow(`SELECT photo_storage_key FROM attendance_logs WHERE id = ?`, receipt.ID).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(`UPDATE attendance_logs SET photo_storage = 'r2' WHERE id = ?`, receipt.ID); err != nil {
+		t.Fatal(err)
+	}
+	// While the photo is still live, a backend mismatch means "not readable
+	// here", not "expired".
+	expectError(t, e.get("/api/v1/attendance/"+receipt.ID+"/photo", staffSess), 404, "PHOTO_NOT_FOUND")
+
+	e.setClock(t0.Add(PhotoRetention + time.Minute))
+	adminSess = e.mustLogin(bossIdent())
+	rec := e.doJSON(http.MethodPost, "/api/v1/admin/cleanup/run", adminSess, map[string]any{"dryRun": false})
+	if rec.Code != 200 {
+		t.Fatalf("cleanup: %d %s", rec.Code, rec.Body.String())
+	}
+	var res CleanupResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &res)
+	if res.Scanned != 1 || res.Deleted != 0 || res.Failed != 1 {
+		t.Fatalf("cleanup with backend mismatch = %+v", res)
+	}
+	if _, err := e.storage.Get(ctx, key); err != nil {
+		t.Fatalf("mismatched-backend file was deleted: %v", err)
+	}
+
+	// Put the row back on the configured backend; cleanup now succeeds.
+	if _, err := e.db.Exec(`UPDATE attendance_logs SET photo_storage = 'local' WHERE id = ?`, receipt.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec = e.doJSON(http.MethodPost, "/api/v1/admin/cleanup/run", adminSess, map[string]any{"dryRun": false})
+	_ = json.Unmarshal(rec.Body.Bytes(), &res)
+	if res.Deleted != 1 || res.Failed != 0 {
+		t.Fatalf("cleanup after restoring backend = %+v", res)
+	}
+	if _, err := e.storage.Get(ctx, key); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("file still present after cleanup: %v", err)
+	}
+}
+
+func TestSignInIdentityAndBootstrapRules(t *testing.T) {
+	e := newTestEnv(t, nil)
+	ctx := context.Background()
+	bossSess := e.mustLogin(bossIdent())
+	if bossSess == "" {
+		t.Fatal("boss login failed")
+	}
+
+	// A pre-registered email binds to its first Google subject ...
+	user, ident := e.registerStaff("emp@example.com", "Emp", "E1")
+	if sess := e.mustLogin(ident); sess == "" {
+		t.Fatal("first sign-in failed")
+	}
+	var boundSub string
+	if err := e.db.QueryRow(`SELECT google_sub FROM attendance_users WHERE id = ?`, user.ID).Scan(&boundSub); err != nil {
+		t.Fatal(err)
+	}
+	if boundSub != ident.Sub {
+		t.Fatalf("google_sub = %q, want %q", boundSub, ident.Sub)
+	}
+	// ... and a different Google subject claiming the same email is refused.
+	other := GoogleIdentity{Sub: "sub-someone-else", Email: "emp@example.com", Name: "Other", EmailVerified: true}
+	if sess, loc := e.login(other); sess != "" || loc != "/?status=error" {
+		t.Fatalf("mismatched subject login: sess=%v loc=%q", sess != "", loc)
+	}
+	if err := e.db.QueryRow(`SELECT google_sub FROM attendance_users WHERE id = ?`, user.ID).Scan(&boundSub); err != nil {
+		t.Fatal(err)
+	}
+	if boundSub != ident.Sub {
+		t.Fatalf("google_sub overwritten to %q", boundSub)
+	}
+
+	// Demoting the allowlisted bootstrap admin is not undone by signing in again.
+	var bossID string
+	if err := e.db.QueryRow(`SELECT id FROM attendance_users WHERE email = 'boss@example.com'`).Scan(&bossID); err != nil {
+		t.Fatal(err)
+	}
+	staffRole := RoleStaff
+	if _, err := e.svc.UpdateUser(ctx, "", bossID, UserInput{Role: &staffRole}); err != nil {
+		t.Fatal(err)
+	}
+	// A role change drops existing sessions.
+	expectError(t, e.get("/api/v1/auth/me", bossSess), 401, "UNAUTHENTICATED")
+
+	bossSess = e.mustLogin(bossIdent())
+	me := e.get("/api/v1/auth/me", bossSess)
+	var boss User
+	_ = json.Unmarshal(me.Body.Bytes(), &boss)
+	if boss.Role != RoleStaff {
+		t.Fatalf("demoted bootstrap admin role = %s, want STAFF", boss.Role)
+	}
+
+	// Disabling an allowlisted account is not undone by signing in again.
+	disabled := StatusDisabled
+	if _, err := e.svc.UpdateUser(ctx, "", bossID, UserInput{Status: &disabled}); err != nil {
+		t.Fatal(err)
+	}
+	if sess, loc := e.login(bossIdent()); sess != "" || loc != "/?status=disabled" {
+		t.Fatalf("disabled admin login: sess=%v loc=%q", sess != "", loc)
+	}
+	active := StatusActive
+	if _, err := e.svc.UpdateUser(ctx, "", bossID, UserInput{Status: &active}); err != nil {
+		t.Fatal(err)
+	}
+	bossSess = e.mustLogin(bossIdent())
+	me = e.get("/api/v1/auth/me", bossSess)
+	boss = User{}
+	_ = json.Unmarshal(me.Body.Bytes(), &boss)
+	if boss.Role != RoleStaff || boss.Status != StatusActive {
+		t.Fatalf("re-enabled account = %+v, want STAFF/ACTIVE", boss)
+	}
+}
+
+func TestAuthReturnPathPreservedAndBounded(t *testing.T) {
+	cases := map[string]string{
+		"/admin/attendance?open=abc": "/admin/attendance?open=abc",
+		"":                           "",
+		"//evil.example/x":           "",
+		"https://evil.example/x":     "",
+		`/\evil.example`:             "",
+		"/ok\r\nSet-Cookie: x=1":     "",
+	}
+	for in, want := range cases {
+		if got := safeNext(in); got != want {
+			t.Errorf("safeNext(%q) = %q, want %q", in, got, want)
+		}
+	}
+
+	e := newTestEnv(t, nil)
+	ident := GoogleIdentity{Sub: "sub-next", Email: "next@example.com", Name: "Next", EmailVerified: true}
+	email, full := ident.Email, ident.Name
+	if _, err := e.svc.CreateUser(context.Background(), "", UserInput{Email: &email, FullName: &full}); err != nil {
+		t.Fatal(err)
+	}
+	e.oauth.ident = ident
+
+	start := e.get("/api/v1/auth/google/start?next="+url.QueryEscape("/admin/attendance?open=abc"), "")
+	if start.Code != http.StatusFound {
+		t.Fatalf("start status = %d", start.Code)
+	}
+	loc, _ := url.Parse(start.Header().Get("Location"))
+	var oauthCookie *http.Cookie
+	for _, c := range start.Result().Cookies() {
+		if c.Name == oauthCookieName {
+			oauthCookie = c
+		}
+	}
+	if oauthCookie == nil {
+		t.Fatal("no oauth state cookie")
+	}
+	cbReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/auth/google/callback?state="+url.QueryEscape(loc.Query().Get("state"))+"&code=test-code", nil)
+	cbReq.AddCookie(oauthCookie)
+	cb := httptest.NewRecorder()
+	e.h.ServeHTTP(cb, cbReq)
+	if got := cb.Header().Get("Location"); got != "/admin/attendance?open=abc" {
+		t.Fatalf("callback redirect = %q, want the preserved return path", got)
+	}
+}
+
+func TestDeliveryErrorRedactsURLCredentials(t *testing.T) {
+	err := fmt.Errorf("attendance: webhook: %w", &url.Error{
+		Op:  "Post",
+		URL: "https://hooks.example/secret-token-123",
+		Err: errors.New("dial tcp: connection refused"),
+	})
+	got := sanitizeDeliveryError(err)
+	if strings.Contains(got, "secret-token-123") || strings.Contains(got, "hooks.example") {
+		t.Fatalf("sanitized error leaks URL: %q", got)
+	}
+	if !strings.Contains(got, "connection refused") {
+		t.Fatalf("sanitized error lost the cause: %q", got)
+	}
+}
+
+func TestCSVTextNeutralizesFormulaPrefixes(t *testing.T) {
+	for in, want := range map[string]string{
+		"=1+1":      "'=1+1",
+		"+62 812":   "'+62 812",
+		"-1":        "'-1",
+		"@SUM(A1)":  "'@SUM(A1)",
+		"Staf Satu": "Staf Satu",
+		"":          "",
+	} {
+		if got := csvText(in); got != want {
+			t.Errorf("csvText(%q) = %q, want %q", in, got, want)
+		}
+	}
 }

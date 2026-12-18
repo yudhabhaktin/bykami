@@ -60,6 +60,10 @@ const (
 type Config struct {
 	DB      *sql.DB
 	Storage Storage
+	// StorageDriver names the backend Storage talks to ("local" or "r2").
+	// It is recorded on each row so a later backend switch cannot silently
+	// look for — or purge — an old photo in the wrong place.
+	StorageDriver string
 	// Now is injectable for tests; production leaves it nil (time.Now).
 	Now func() time.Time
 	Log *slog.Logger
@@ -103,7 +107,8 @@ type Service struct {
 	public string
 	secure bool
 
-	cleanupAtUTC string
+	cleanupAtUTC  string
+	storageDriver string
 
 	notifier *notifier
 
@@ -135,17 +140,22 @@ func New(cfg Config) *Service {
 	if cleanupAt == "" {
 		cleanupAt = "19:15"
 	}
+	driver := strings.ToLower(strings.TrimSpace(cfg.StorageDriver))
+	if driver == "" {
+		driver = "local"
+	}
 	svc := &Service{
-		db:           cfg.DB,
-		store:        cfg.Storage,
-		nowFn:        nowFn,
-		log:          log,
-		admins:       admins,
-		oauth:        cfg.OAuth,
-		public:       public,
-		secure:       cfg.SecureCookies,
-		cleanupAtUTC: cleanupAt,
-		notifier:     newNotifier(cfg.WebhookURL, cfg.WebhookSecret, cfg.TelegramBotToken, cfg.TelegramChatID, cfg.HTTPClient),
+		db:            cfg.DB,
+		store:         cfg.Storage,
+		nowFn:         nowFn,
+		log:           log,
+		admins:        admins,
+		oauth:         cfg.OAuth,
+		public:        public,
+		secure:        cfg.SecureCookies,
+		cleanupAtUTC:  cleanupAt,
+		storageDriver: driver,
+		notifier:      newNotifier(cfg.WebhookURL, cfg.WebhookSecret, cfg.TelegramBotToken, cfg.TelegramChatID, cfg.HTTPClient),
 	}
 	return svc
 }
@@ -261,10 +271,13 @@ func (s *Service) UserByID(ctx context.Context, id string) (User, error) {
 
 // SignInOrRegister turns a verified Google identity into an attendance user.
 //
-// A known google_sub (or a known email, which binds the Google account on first
-// sign-in) keeps its row. An unknown email becomes PENDING STAFF unless it is in
-// the configured admin allowlist, in which case it is created ACTIVE ADMIN —
-// that is what bootstraps the first administrator without a seed password.
+// A known google_sub keeps its row. A pre-registered (unbound) email is bound
+// to this subject on first sign-in. A row whose email is already bound to a
+// different Google subject is refused: a reassigned Workspace address must not
+// inherit the previous employee's account. An unknown email becomes PENDING
+// STAFF unless it is in the configured admin allowlist, in which case it is
+// created ACTIVE ADMIN — that is what bootstraps the first administrator
+// without a seed password.
 func (s *Service) SignInOrRegister(ctx context.Context, ident GoogleIdentity) (User, error) {
 	email := strings.ToLower(strings.TrimSpace(ident.Email))
 	if ident.Sub == "" || email == "" || !ident.EmailVerified {
@@ -278,6 +291,9 @@ func (s *Service) SignInOrRegister(ctx context.Context, ident GoogleIdentity) (U
 	if errors.Is(err, sql.ErrNoRows) {
 		u, err = scanUser(s.db.QueryRowContext(ctx,
 			`SELECT `+userColumns+` FROM attendance_users WHERE email = ?`, email))
+		if err == nil && u.GoogleSub != "" && u.GoogleSub != ident.Sub {
+			return User{}, errIdentityMismatch
+		}
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return User{}, err
@@ -302,51 +318,79 @@ func (s *Service) SignInOrRegister(ctx context.Context, ident GoogleIdentity) (U
 			u.ID, u.GoogleSub, u.Email, u.FullName, u.Role, u.Status, now, now, nullableUnix(u.Status == StatusActive, now))
 		if err != nil {
 			if store.IsConstraint(err) {
-				// A concurrent first sign-in won the insert; read it back.
-				u, err = scanUser(s.db.QueryRowContext(ctx,
-					`SELECT `+userColumns+` FROM attendance_users WHERE email = ?`, email))
-				if err != nil {
-					return User{}, err
-				}
-				return s.withOutlets(ctx, u)
+				// A concurrent first sign-in won the insert; read it back under
+				// the same identity rules instead of trusting the race.
+				return s.resolveSignInRace(ctx, ident, email)
 			}
 			return User{}, fmt.Errorf("attendance: insert user: %w", err)
 		}
 		return s.withOutlets(ctx, u)
 	}
 
-	// Existing user: bind the Google subject if this was a pre-registered email,
-	// refresh the display name, and admit an allowlisted email as admin even if
-	// it had been sitting PENDING.
-	newSub := u.GoogleSub
-	if newSub == "" {
-		newSub = ident.Sub
+	// Existing user found by email. Its google_sub is either empty (bind it
+	// now) or already equal to this subject; anything else was rejected above.
+	if u.GoogleSub != "" && u.GoogleSub != ident.Sub {
+		return User{}, errIdentityMismatch
 	}
 	newName := u.FullName
 	if ident.Name != "" {
 		newName = ident.Name
 	}
-	role, status := u.Role, u.Status
-	approvedAt := nullableUnix(u.ApprovedAt != nil, unixOrNow(u.ApprovedAt, now))
-	if s.admins[email] && (status == StatusPending || role != RoleAdmin) {
-		role, status = RoleAdmin, StatusActive
-		if approvedAt == nil {
-			approvedAt = &now
+
+	// The allowlist is a first-sign-in bootstrap only: a PENDING account is
+	// admitted as ACTIVE ADMIN, but an explicit demotion or disable is never
+	// undone by signing in again. Profile-only updates never write role or
+	// status, so an admin's concurrent change is not overwritten by a login.
+	if s.admins[email] && u.Status == StatusPending {
+		if _, err := s.db.ExecContext(ctx, `
+			UPDATE attendance_users
+			   SET google_sub = COALESCE(NULLIF(google_sub, ''), ?), email = ?, full_name = ?,
+			       role = ?, status = ?, approved_at = COALESCE(approved_at, ?), updated_at = ?
+			 WHERE id = ? AND status = ? AND (google_sub IS NULL OR google_sub = '' OR google_sub = ?)`,
+			ident.Sub, email, newName, RoleAdmin, StatusActive, now, now, u.ID, StatusPending, ident.Sub); err != nil {
+			return User{}, fmt.Errorf("attendance: promote admin on sign-in: %w", err)
 		}
+	} else if _, err := s.db.ExecContext(ctx, `
+		UPDATE attendance_users
+		   SET google_sub = COALESCE(NULLIF(google_sub, ''), ?), email = ?, full_name = ?, updated_at = ?
+		 WHERE id = ? AND (google_sub IS NULL OR google_sub = '' OR google_sub = ?)`,
+		ident.Sub, email, newName, now, u.ID, ident.Sub); err != nil {
+		return User{}, fmt.Errorf("attendance: update user on sign-in: %w", err)
+	}
+
+	// Reload the row: an admin may have changed role/status while this request
+	// was in flight, and the fresh row is what the callback must authorize on.
+	fresh, err := s.UserByID(ctx, u.ID)
+	if err != nil {
+		return User{}, err
+	}
+	return fresh, nil
+}
+
+// resolveSignInRace reads the row that won a concurrent first sign-in insert
+// and applies the same identity-mismatch rule before refreshing its profile.
+func (s *Service) resolveSignInRace(ctx context.Context, ident GoogleIdentity, email string) (User, error) {
+	u, err := scanUser(s.db.QueryRowContext(ctx,
+		`SELECT `+userColumns+` FROM attendance_users WHERE email = ?`, email))
+	if err != nil {
+		return User{}, err
+	}
+	if u.GoogleSub != "" && u.GoogleSub != ident.Sub {
+		return User{}, errIdentityMismatch
+	}
+	now := s.now().Unix()
+	newName := u.FullName
+	if ident.Name != "" {
+		newName = ident.Name
 	}
 	if _, err := s.db.ExecContext(ctx, `
 		UPDATE attendance_users
-		   SET google_sub = ?, email = ?, full_name = ?, role = ?, status = ?, approved_at = ?, updated_at = ?
-		 WHERE id = ?`,
-		newSub, email, newName, role, status, approvedAt, now, u.ID); err != nil {
-		return User{}, fmt.Errorf("attendance: update user on sign-in: %w", err)
+		   SET google_sub = COALESCE(NULLIF(google_sub, ''), ?), full_name = ?, updated_at = ?
+		 WHERE id = ? AND (google_sub IS NULL OR google_sub = '' OR google_sub = ?)`,
+		ident.Sub, newName, now, u.ID, ident.Sub); err != nil {
+		return User{}, err
 	}
-	u.GoogleSub, u.Email, u.FullName, u.Role, u.Status = newSub, email, newName, role, status
-	if approvedAt != nil {
-		t := time.Unix(*approvedAt, 0).UTC()
-		u.ApprovedAt = &t
-	}
-	return s.withOutlets(ctx, u)
+	return s.UserByID(ctx, u.ID)
 }
 
 func nullableUnix(ok bool, v int64) *int64 {
@@ -354,13 +398,6 @@ func nullableUnix(ok bool, v int64) *int64 {
 		return nil
 	}
 	return &v
-}
-
-func unixOrNow(t *time.Time, fallback int64) int64 {
-	if t == nil {
-		return fallback
-	}
-	return t.Unix()
 }
 
 var (
@@ -463,6 +500,7 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID string, in Use
 	if err != nil {
 		return User{}, err
 	}
+	oldRole, oldStatus := u.Role, u.Status
 	if in.Email != nil {
 		email := strings.ToLower(strings.TrimSpace(*in.Email))
 		if !emailPattern.MatchString(email) {
@@ -529,6 +567,14 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID string, in Use
 			return User{}, apiErr(409, "EMAIL_TAKEN", "A user with that email or employee code already exists.")
 		}
 		return User{}, fmt.Errorf("attendance: update user: %w", err)
+	}
+	if u.Role != oldRole || u.Status != oldStatus {
+		// A role or active-state change ends every existing session: a
+		// promotion must not upgrade an old staff cookie to admin, and a
+		// disable-then-re-enable must not revive old cookies.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM attendance_sessions WHERE user_id = ?`, u.ID); err != nil {
+			return User{}, err
+		}
 	}
 	if in.OutletIDs != nil {
 		if err := replaceAssignments(ctx, tx, u.ID, outlets); err != nil {
