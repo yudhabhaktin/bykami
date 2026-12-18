@@ -54,10 +54,13 @@ it("retains six unique prints, both hero links, five steps and nine native answe
   expect(main).not.toMatch(/embed\.js|<iframe|<blockquote/);
 });
 
-it("links the Studio address to Google Maps directions in a new tab", () => {
+it("uses the owner-supplied Google Maps link in the simplified footer", () => {
+  expect(html).toContain('class="studio-footer"');
   expect(html).toMatch(
-    /<a[^>]*href="https:\/\/www\.google\.com\/maps\/dir\/\?api=1&amp;destination=[^"]+"[^>]*target="_blank"[^>]*>[\s\S]*?Petunjuk arah/,
+    /<a[^>]*href="https:\/\/maps\.app\.goo\.gl\/w4JVKKR2VUjhZdBM7\?g_st=ic"[^>]*target="_blank"/,
   );
+  expect(html).toContain("Petunjuk arah");
+  expect(html).not.toContain('class="footer"');
 });
 
 it("uses one local inline icon family and a drawn photostrip ornament", () => {
@@ -75,4 +78,6 @@ it("uses one local inline icon family and a drawn photostrip ornament", () => {
   for (const cls of ["bg-lens", "bg-frame", "bg-contact"]) {
     expect(main).toMatch(new RegExp(`<svg class="bg-vector ${cls}"[^>]*aria-hidden="true"`));
   }
+  expect(main).toMatch(/<svg class="bg-reel"[^>]*aria-hidden="true"/);
+  expect(html).toContain("sf-vector");
 });

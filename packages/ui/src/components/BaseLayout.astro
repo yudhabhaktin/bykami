@@ -98,7 +98,7 @@ const blocks = pageLd(vertical, trail);
     <main>
       <slot />
     </main>
-    <Footer vertical={vertical} />
+    {Astro.slots.has("footer") ? <slot name="footer" /> : <Footer vertical={vertical} />}
     <StickyBar vertical={vertical} path={path} />
 
     {/*

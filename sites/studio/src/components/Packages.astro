@@ -63,6 +63,22 @@ const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as c
 ---
 
 <section id="harga">
+  <svg class="bg-reel" viewBox="0 0 420 150" aria-hidden="true" focusable="false">
+    <rect x="1" y="1" width="418" height="148" rx="9" />
+    <g>
+      <rect x="22" y="30" width="84" height="90" rx="3" /><rect x="118" y="30" width="84" height="90" rx="3" /><rect x="214" y="30" width="84" height="90" rx="3" /><rect x="310" y="30" width="84" height="90" rx="3" />
+    </g>
+    <g>
+      <circle cx="30" cy="14" r="3" /><circle cx="66" cy="14" r="3" /><circle cx="114" cy="14" r="3" /><circle cx="150" cy="14" r="3" /><circle cx="210" cy="14" r="3" /><circle cx="246" cy="14" r="3" /><circle cx="306" cy="14" r="3" /><circle cx="342" cy="14" r="3" />
+      <circle cx="30" cy="136" r="3" /><circle cx="66" cy="136" r="3" /><circle cx="114" cy="136" r="3" /><circle cx="150" cy="136" r="3" /><circle cx="210" cy="136" r="3" /><circle cx="246" cy="136" r="3" /><circle cx="306" cy="136" r="3" /><circle cx="342" cy="136" r="3" />
+    </g>
+    <g>
+      <circle cx="64" cy="58" r="9" /><path d="M48 98c4-10 30-10 34 0" />
+      <circle cx="160" cy="56" r="8" /><circle cx="178" cy="59" r="7" /><path d="M145 98c4-9 20-9 24 0M162 98c4-8 17-8 21 0" />
+      <circle cx="256" cy="58" r="9" /><path d="M240 98c4-10 30-10 34 0" />
+      <circle cx="352" cy="56" r="8" /><path d="M338 98c4-9 24-9 28 0" />
+    </g>
+  </svg>
   <h2>Paket & harga</h2>
   <div class="tabs" aria-label="Jenis layanan">
     {groups.map(g => <a id={`tab-${g.id}`} href={`#${g.id}`}><Icon name={g.icon} size={18} />{g.title}</a>)}
@@ -142,6 +158,10 @@ const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as c
 </script>
 
 <style>
+  #harga {position:relative; isolation:isolate}
+  .bg-reel {position:absolute; z-index:-1; right:0; top:-28px; width:360px; max-width:42%; height:auto; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; color:var(--accent); opacity:.22; pointer-events:none}
+  .bg-reel * {vector-effect:non-scaling-stroke}
+  @media(max-width:760px){.bg-reel {right:-8px; top:0; width:150px; max-width:none; opacity:.13}}
   .tabs {display:flex; flex-wrap:wrap; border-bottom:1px solid var(--line); margin-bottom:28px}
   .tabs a {display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:12px 22px; text-decoration:none; font-weight:600; text-align:center}
   .tabs a .ic {flex:none}

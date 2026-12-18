@@ -1,0 +1,265 @@
+---
+import {
+  instagramUrl,
+  openingHoursText,
+  tiktokUrl,
+  valueOf,
+  verticals,
+  type Vertical,
+} from "@bykami/content";
+import Mark from "@bykami/ui/Mark.astro";
+import Icon from "./Icon.astro";
+
+interface Props {
+  vertical: Vertical;
+}
+
+const { vertical } = Astro.props;
+const others = verticals.filter((v) => v.id !== vertical.id);
+const address = vertical.nap ? valueOf(vertical.nap.address) : undefined;
+const hours = vertical.nap ? valueOf(vertical.nap.openingHours) : undefined;
+const maps = vertical.nap?.mapsUrl ? valueOf(vertical.nap.mapsUrl) : undefined;
+const instagram = vertical.social?.instagram ? valueOf(vertical.social.instagram) : undefined;
+const tiktok = vertical.social?.tiktok ? valueOf(vertical.social.tiktok) : undefined;
+const addressLine = address
+  ? [address.streetAddress, address.addressLocality, address.addressRegion].filter(Boolean).join(", ")
+  : undefined;
+---
+
+<footer class="studio-footer">
+  <svg class="sf-vector" viewBox="0 0 520 400" aria-hidden="true" focusable="false">
+    <circle cx="350" cy="200" r="185" stroke-dasharray="3 12" />
+    <g transform="translate(170 20) scale(15)">
+      <circle cx="12" cy="12" r="10" />
+      <path d="m14.31 8l5.74 9.94M9.69 8h11.48M7.38 12l5.74-9.94M9.69 16L3.95 6.06M14.31 16H2.83m13.79-4l-5.74 9.94" />
+    </g>
+  </svg>
+
+  <div class="wrap">
+    <div class="sf-top">
+      <a class="sf-brand" href="/">
+        <Mark size={28} />
+        {vertical.displayName}
+      </a>
+      <div class="sf-social">
+        {instagram && (
+          <a href={instagramUrl(instagram)} rel="me noopener" aria-label={`Instagram @${instagram}`}>
+            <Icon name="instagram" size={17} />
+          </a>
+        )}
+        {tiktok && (
+          <a href={tiktokUrl(tiktok)} rel="me noopener" aria-label={`TikTok @${tiktok}`}>
+            <Icon name="tiktok" size={17} />
+          </a>
+        )}
+      </div>
+    </div>
+
+    <div class="sf-info">
+      {address && (
+        <a
+          class="sf-place"
+          href={maps}
+          target={maps ? "_blank" : undefined}
+          rel={maps ? "noopener noreferrer" : undefined}
+        >
+          <span class="sf-ico"><Icon name="map-pin" size={17} /></span>
+          <span class="sf-fact"><span class="sf-label">Lokasi</span>{addressLine}</span>
+          {maps && <span class="sf-dir">Petunjuk arah <Icon name="arrow-up-right" size={13} /></span>}
+        </a>
+      )}
+      {hours && (
+        <p class="sf-hours">
+          <span class="sf-ico"><Icon name="clock" size={17} /></span>
+          <span class="sf-fact"><span class="sf-label">Jam buka</span>{openingHoursText(hours)}</span>
+        </p>
+      )}
+    </div>
+
+    <div class="sf-base">
+      <span>© {new Date().getFullYear()} by KAMI · Banyuwangi, Jawa Timur</span>
+      <nav class="sf-nav" aria-label="by KAMI">
+        {others.map((v) => <a href={`https://${v.hostname}`}>{v.displayName}</a>)}
+      </nav>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .studio-footer {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    margin-top: var(--space-8);
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .sf-vector {
+    position: absolute;
+    z-index: -1;
+    top: -110px;
+    right: -140px;
+    width: 430px;
+    max-width: 60vw;
+    height: auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--accent);
+    opacity: .12;
+    pointer-events: none;
+  }
+
+  .sf-vector * { vector-effect: non-scaling-stroke; }
+
+  .sf-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding-block: var(--space-6) 18px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .sf-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    line-height: 1.15;
+    text-decoration: none;
+  }
+
+  .sf-social { display: flex; gap: var(--space-2); }
+
+  .sf-social a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .sf-social a:hover,
+  .sf-social a:focus-visible {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .sf-info {
+    display: grid;
+    gap: var(--space-3);
+    padding-block: 20px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .sf-place,
+  .sf-hours {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-3);
+    margin: 0;
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .sf-place { text-decoration: none; }
+
+  .sf-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--accent);
+    background: var(--surface);
+  }
+
+  .sf-fact { display: block; }
+  .sf-place:hover .sf-fact { color: var(--text); }
+
+  .sf-label {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    line-height: 1.3;
+    text-transform: uppercase;
+  }
+
+  .sf-dir {
+    grid-column: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    justify-self: start;
+    margin-top: 2px;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .sf-place:hover .sf-dir,
+  .sf-place:focus-visible .sf-dir {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .sf-base {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px var(--space-4);
+    padding-top: var(--space-2);
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .sf-nav { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+
+  .sf-nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .sf-nav a:hover,
+  .sf-nav a:focus-visible { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
+  @media (min-width: 768px) {
+    .sf-info {
+      grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+      align-items: start;
+      gap: var(--space-8);
+    }
+
+    .sf-info { padding-right: 160px; }
+    .sf-base { padding-right: 160px; }
+  }
+
+  @media (max-width: 760px) {
+    .sf-vector { top: -80px; right: -180px; width: 330px; opacity: .1; }
+  }
+</style>

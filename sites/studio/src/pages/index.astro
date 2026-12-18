@@ -3,6 +3,7 @@ import { byId, instagramUrl, postUrl, tiktokUrl, valueOf, videoUrl } from "@byka
 import BaseLayout from "@bykami/ui/BaseLayout.astro";
 import Packages from "../components/Packages.astro";
 import Icon from "../components/Icon.astro";
+import StudioFooter from "../components/StudioFooter.astro";
 
 const vertical = byId("studio");
 const social = vertical.social!;
@@ -186,6 +187,7 @@ const [hero, ...prints] = gallery;
       </div>
     </section>
   </div>
+  <Fragment slot="footer"><StudioFooter vertical={vertical} /></Fragment>
 </BaseLayout>
 
 <style is:global>
@@ -247,9 +249,9 @@ const [hero, ...prints] = gallery;
   .split {position:relative; isolation:isolate; display:grid; grid-template-columns: 2fr 3fr; gap:4%; border-top:1px solid var(--line); padding-top:28px}
   .bg-vector {position:absolute; z-index:-1; pointer-events:none; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; color:var(--accent)}
   .bg-vector * {vector-effect:non-scaling-stroke}
-  .bg-lens {left:-18px; top:112px; width:360px; max-width:38%; height:auto; opacity:.13}
-  .bg-frame {left:0; top:112px; width:270px; max-width:32%; height:auto; opacity:.14}
-  .bg-contact {left:0; top:112px; width:300px; max-width:36%; height:auto; opacity:.12; transform:rotate(-2deg)}
+  .bg-lens {left:-18px; top:112px; width:360px; max-width:38%; height:auto; opacity:.23}
+  .bg-frame {left:0; top:112px; width:270px; max-width:32%; height:auto; opacity:.23}
+  .bg-contact {left:0; top:112px; width:300px; max-width:36%; height:auto; opacity:.21; transform:rotate(-2deg)}
   li,summary {padding:14px 0; font-size:18px}
   li {border-bottom:1px solid var(--line)}
   details {border-bottom:1px solid var(--line)}
@@ -264,13 +266,15 @@ const [hero, ...prints] = gallery;
   details[open] .faq-chevron {color:var(--accent); transform:rotate(180deg)}
   details p {margin:0 0 18px}
   .social div {display:flex; flex-wrap:wrap; gap:0 18px; padding-block:12px; border-bottom:1px solid var(--line)}
-  .social a {display:inline-flex; align-items:center; gap:7px; padding-block:10px}
+  .social a {display:inline-block; padding-block:10px; line-height:1.5}
   .social a:first-child {font-weight:600; margin-right:auto}
-  .social-profile .ic {color:var(--accent)}
-  .social-post .ic {color:var(--muted); opacity:.65}
+  .social-profile .ic {margin-right:7px; vertical-align:-.18em; color:var(--accent)}
+  .social-post .ic {margin-left:5px; vertical-align:-.12em; color:var(--muted); opacity:.65}
   .social-post:hover .ic {color:var(--accent); opacity:1}
   @media(max-width:760px) {
-    .bg-vector {display:none}
+    .bg-lens {left:auto; right:-14px; top:8px; width:150px; max-width:none; opacity:.14}
+    .bg-frame {left:auto; right:-8px; top:14px; width:112px; max-width:none; opacity:.15}
+    .bg-contact {left:auto; right:-8px; top:16px; width:140px; max-width:none; opacity:.14}
     .hero,.split {grid-template-columns:1fr; gap:0}
     h1 {font-size:min(15vw,88px)}
     .hero p {margin:18px 0}
