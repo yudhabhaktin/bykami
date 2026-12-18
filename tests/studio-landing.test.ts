@@ -72,4 +72,7 @@ it("uses one local inline icon family and a drawn photostrip ornament", () => {
     expect(main).toContain(`data-icon="${name}"`);
   }
   expect(main).not.toMatch(/data-icon="[^"]+"[^>]*role="img"/);
+  for (const cls of ["bg-lens", "bg-frame", "bg-contact"]) {
+    expect(main).toMatch(new RegExp(`<svg class="bg-vector ${cls}"[^>]*aria-hidden="true"`));
+  }
 });

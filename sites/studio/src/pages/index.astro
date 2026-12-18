@@ -106,6 +106,13 @@ const [hero, ...prints] = gallery;
     </section>
 
     <section class="split">
+      <svg class="bg-vector bg-lens" viewBox="0 0 360 360" aria-hidden="true" focusable="false">
+        <circle cx="180" cy="180" r="172" stroke-dasharray="3 10" />
+        <g transform="scale(14)">
+          <circle cx="12" cy="12" r="10" />
+          <path d="m14.31 8l5.74 9.94M9.69 8h11.48M7.38 12l5.74-9.94M9.69 16L3.95 6.06M14.31 16H2.83m13.79-4l-5.74 9.94" />
+        </g>
+      </svg>
       <h2>Cara kerjanya</h2>
       <ol class="steps">
         <li>
@@ -132,6 +139,13 @@ const [hero, ...prints] = gallery;
     </section>
 
     <section class="split" id="faq">
+      <svg class="bg-vector bg-frame" viewBox="0 0 300 420" aria-hidden="true" focusable="false">
+        <path d="M2 72V2h72M226 2h72v72M298 348v72h-72M74 420H2v-72" />
+        <rect x="38" y="70" width="224" height="280" rx="3" />
+        <path d="M38 163h224M38 257h224M113 70v280M187 70v280" stroke-dasharray="2 7" />
+        <circle cx="150" cy="210" r="16" />
+        <path d="M150 182v56M122 210h56" />
+      </svg>
       <h2>Pertanyaan umum</h2>
       <div>
         {vertical.faqs.map(f => {
@@ -144,6 +158,21 @@ const [hero, ...prints] = gallery;
     </section>
 
     <section class="split">
+      <svg class="bg-vector bg-contact" viewBox="0 0 320 250" aria-hidden="true" focusable="false">
+        <rect x="1" y="1" width="318" height="248" rx="8" />
+        <g>
+          <rect x="22" y="22" width="84" height="92" rx="2" /><rect x="118" y="22" width="84" height="92" rx="2" /><rect x="214" y="22" width="84" height="92" rx="2" />
+          <rect x="22" y="132" width="84" height="92" rx="2" /><rect x="118" y="132" width="84" height="92" rx="2" /><rect x="214" y="132" width="84" height="92" rx="2" />
+        </g>
+        <g>
+          <circle cx="64" cy="54" r="10" /><path d="M45 94c4-12 34-12 38 0" />
+          <circle cx="148" cy="52" r="8" /><circle cx="170" cy="56" r="7" /><path d="M132 94c4-10 20-10 24 0M154 94c4-9 17-9 21 0" />
+          <circle cx="262" cy="56" r="10" /><path d="M243 94c4-12 34-12 38 0" />
+          <circle cx="48" cy="164" r="9" /><circle cx="70" cy="166" r="8" /><path d="M33 206c4-11 21-11 25 0M56 206c4-10 18-10 22 0" />
+          <circle cx="160" cy="168" r="10" /><path d="M141 206c4-12 34-12 38 0" />
+          <circle cx="244" cy="164" r="8" /><circle cx="268" cy="168" r="9" /><path d="M229 206c4-10 18-10 22 0M253 206c4-11 20-11 24 0" />
+        </g>
+      </svg>
       <h2>Kabar studio</h2>
       <div class="social">
         {ig && <div id="instagram-posts">
@@ -215,7 +244,12 @@ const [hero, ...prints] = gallery;
   .photos div {display:grid; grid-template-columns:repeat(6,1fr); gap:clamp(14px,2vw,32px); align-items:center}
   .photos img {grid-column:span 2}
   .photos img:nth-child(-n+2) {grid-column:span 3}
-  .split {display:grid; grid-template-columns: 2fr 3fr; gap:4%; border-top:1px solid var(--line); padding-top:28px}
+  .split {position:relative; isolation:isolate; display:grid; grid-template-columns: 2fr 3fr; gap:4%; border-top:1px solid var(--line); padding-top:28px}
+  .bg-vector {position:absolute; z-index:-1; pointer-events:none; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; color:var(--accent)}
+  .bg-vector * {vector-effect:non-scaling-stroke}
+  .bg-lens {left:-18px; top:112px; width:360px; max-width:38%; height:auto; opacity:.13}
+  .bg-frame {left:0; top:112px; width:270px; max-width:32%; height:auto; opacity:.14}
+  .bg-contact {left:0; top:112px; width:300px; max-width:36%; height:auto; opacity:.12; transform:rotate(-2deg)}
   li,summary {padding:14px 0; font-size:18px}
   li {border-bottom:1px solid var(--line)}
   details {border-bottom:1px solid var(--line)}
@@ -236,6 +270,7 @@ const [hero, ...prints] = gallery;
   .social-post .ic {color:var(--muted); opacity:.65}
   .social-post:hover .ic {color:var(--accent); opacity:1}
   @media(max-width:760px) {
+    .bg-vector {display:none}
     .hero,.split {grid-template-columns:1fr; gap:0}
     h1 {font-size:min(15vw,88px)}
     .hero p {margin:18px 0}
