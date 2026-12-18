@@ -93,7 +93,7 @@ const [hero, ...prints] = gallery;
             <circle cx="121" cy="30" r="2.4" /><circle cx="121" cy="60" r="2.4" /><circle cx="121" cy="90" r="2.4" /><circle cx="121" cy="120" r="2.4" /><circle cx="121" cy="150" r="2.4" /><circle cx="121" cy="180" r="2.4" /><circle cx="121" cy="210" r="2.4" /><circle cx="121" cy="240" r="2.4" /><circle cx="121" cy="270" r="2.4" /><circle cx="121" cy="300" r="2.4" />
           </g>
         </svg>
-        <img {...hero} width="900" height="1125" fetchpriority="high" />
+        <img {...hero} srcset="/img/studio-01-480.jpg 480w, /img/studio-01.jpg 900w" sizes="(max-width: 760px) calc(100vw - 40px), 472px" width="900" height="1125" fetchpriority="high" />
       </div>
     </section>
 
@@ -102,7 +102,13 @@ const [hero, ...prints] = gallery;
     <section class="photos">
       <h2>Hasil di studio</h2>
       <div>
-        {prints.map(photo => <img {...photo} width="900" height="1125" loading="lazy" />)}
+        {prints.map((photo, i) => {
+          const base = photo.src.replace(/\.jpg$/, "");
+          const sizes = i < 2
+            ? "(max-width: 760px) 90vw, (max-width: 1024px) 46vw, 520px"
+            : "(max-width: 760px) 48vw, (max-width: 1024px) 30vw, 338px";
+          return <img {...photo} srcset={`${base}-360.jpg 360w, ${base}-600.jpg 600w, ${photo.src} 900w`} sizes={sizes} width="900" height="1125" loading="lazy" />;
+        })}
       </div>
     </section>
 
@@ -234,7 +240,7 @@ const [hero, ...prints] = gallery;
   .hero-facts li {display:inline-flex; align-items:center; gap:7px; margin:0; padding:0; border:0; color:var(--muted); font-size:13px; font-weight:500}
   .hero-facts .ic {color:var(--accent); vertical-align:middle}
   .hero-art {position:relative; isolation:isolate}
-  .hero-strip {position:absolute; z-index:0; top:-34px; right:-4px; width:112px; height:auto; color:var(--accent); opacity:.3; pointer-events:none; transform:rotate(5deg)}
+  .hero-strip {position:absolute; z-index:0; top:-30px; right:-4px; width:112px; height:auto; color:var(--accent); opacity:.3; pointer-events:none}
   .hero-strip > rect {fill:var(--ground); stroke:currentColor; stroke-width:1.4}
   .hero-strip .frames rect, .hero-strip .figures {fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round}
   .hero-strip .perfs {fill:currentColor}
@@ -246,12 +252,14 @@ const [hero, ...prints] = gallery;
   .photos div {display:grid; grid-template-columns:repeat(6,1fr); gap:clamp(14px,2vw,32px); align-items:center}
   .photos img {grid-column:span 2}
   .photos img:nth-child(-n+2) {grid-column:span 3}
-  .split {position:relative; isolation:isolate; display:grid; grid-template-columns: 2fr 3fr; gap:4%; border-top:1px solid var(--line); padding-top:28px}
+  .split {position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); column-gap:24px; align-items:start; border-top:1px solid var(--line); padding-top:28px}
+  .split > h2 {grid-column:1 / span 5}
+  .split > :not(h2):not(.bg-vector) {grid-column:6 / -1}
   .bg-vector {position:absolute; z-index:-1; pointer-events:none; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; color:var(--accent)}
   .bg-vector * {vector-effect:non-scaling-stroke}
-  .bg-lens {left:-18px; top:112px; width:360px; max-width:38%; height:auto; opacity:.23}
+  .bg-lens {left:0; top:112px; width:360px; max-width:38%; height:auto; opacity:.23}
   .bg-frame {left:0; top:112px; width:270px; max-width:32%; height:auto; opacity:.23}
-  .bg-contact {left:0; top:112px; width:300px; max-width:36%; height:auto; opacity:.21; transform:rotate(-2deg)}
+  .bg-contact {left:0; top:112px; width:300px; max-width:36%; height:auto; opacity:.21}
   li,summary {padding:14px 0; font-size:18px}
   li {border-bottom:1px solid var(--line)}
   details {border-bottom:1px solid var(--line)}
@@ -272,10 +280,11 @@ const [hero, ...prints] = gallery;
   .social-post .ic {margin-left:5px; vertical-align:-.12em; color:var(--muted); opacity:.65}
   .social-post:hover .ic {color:var(--accent); opacity:1}
   @media(max-width:760px) {
-    .bg-lens {left:auto; right:-14px; top:8px; width:150px; max-width:none; opacity:.14}
-    .bg-frame {left:auto; right:-8px; top:14px; width:112px; max-width:none; opacity:.15}
-    .bg-contact {left:auto; right:-8px; top:16px; width:140px; max-width:none; opacity:.14}
+    .bg-lens {left:auto; right:0; top:8px; width:150px; max-width:none; opacity:.14}
+    .bg-frame {left:auto; right:0; top:14px; width:112px; max-width:none; opacity:.15}
+    .bg-contact {left:auto; right:0; top:16px; width:140px; max-width:none; opacity:.14}
     .hero,.split {grid-template-columns:1fr; gap:0}
+    .split > h2, .split > :not(h2):not(.bg-vector) {grid-column:1}
     h1 {font-size:min(15vw,88px)}
     .hero p {margin:18px 0}
     .hero-facts {margin-top:18px; gap:4px 16px}
