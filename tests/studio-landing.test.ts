@@ -83,3 +83,16 @@ it("uses one local inline icon family and a drawn photostrip ornament", () => {
   expect(main).toMatch(/<svg class="bg-reel"[^>]*aria-hidden="true"/);
   expect(html).toContain("sf-vector");
 });
+
+it("renders the Studio header consistent with the footer", () => {
+  expect(html).toContain('class="studio-header"');
+  expect(html).not.toMatch(/<header class="nav"/);
+  expect(html).toMatch(/<a class="sh-brand"[^>]*href="\/"[^>]*>.*?<span class="sh-full"[^>]*>studio by KAMI<\/span>/s);
+  expect(html).toContain('aria-label="Vertikal lain"');
+  for (const href of ["https://bykami.id", "https://booth.bykami.id", "https://dimsamcong.bykami.id"]) {
+    expect(html).toContain(`href="${href}"`);
+  }
+  expect(html).toContain('aria-label="Instagram @studiobykami"');
+  expect(html).toContain('aria-label="TikTok @studiobykami"');
+  expect(html).toMatch(/<svg class="sh-vector"[^>]*aria-hidden="true"/);
+});

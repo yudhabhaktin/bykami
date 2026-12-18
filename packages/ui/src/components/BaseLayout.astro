@@ -94,7 +94,7 @@ const blocks = pageLd(vertical, trail);
   </head>
 
   <body>
-    <Nav current={vertical.id} />
+    {Astro.slots.has("header") ? <slot name="header" /> : <Nav current={vertical.id} />}
     <main>
       <slot />
     </main>
