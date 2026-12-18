@@ -51,8 +51,10 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /api/v1/health", s.health)
 
+	mux.HandleFunc("GET /api/v1/auth/config", s.authConfig)
 	mux.HandleFunc("GET /api/v1/auth/google/start", s.authStart)
 	mux.HandleFunc("GET /api/v1/auth/google/callback", s.authCallback)
+	mux.HandleFunc("POST /api/v1/auth/dev-login", s.devLogin)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/auth/me", s.authed(s.me))
 
@@ -314,11 +316,25 @@ func (s *Service) authCallback(w http.ResponseWriter, r *http.Request) {
 		fail("error")
 		return
 	}
-	token, expires, err := s.CreateSession(r.Context(), user)
-	if err != nil {
+	if err := s.issueSession(w, r, user); err != nil {
 		s.log.Error("attendance: create session", "err", err)
 		fail("error")
 		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	destination := "/"
+	if returnTo != "" {
+		destination = returnTo
+	}
+	http.Redirect(w, r, destination, http.StatusFound)
+}
+
+// issueSession creates a session row for the user and sets the HttpOnly
+// session cookie. Shared by the Google callback and the dev sign-in.
+func (s *Service) issueSession(w http.ResponseWriter, r *http.Request, user User) error {
+	token, expires, err := s.CreateSession(r.Context(), user)
+	if err != nil {
+		return err
 	}
 	maxAge := int(expires.Sub(s.now()).Seconds())
 	if maxAge < 1 {
@@ -334,12 +350,77 @@ func (s *Service) authCallback(w http.ResponseWriter, r *http.Request) {
 		Expires:  expires,
 		MaxAge:   maxAge,
 	})
-	w.Header().Set("Cache-Control", "no-store")
-	destination := "/"
-	if returnTo != "" {
-		destination = returnTo
+	return nil
+}
+
+// authConfig is public: the login page asks which sign-in methods this server
+// offers. dev_login is true only when BYKAMI_ATTENDANCE_DEV_LOGIN=1 was set on
+// a local run; it is never enabled by the deployed defaults.
+func (s *Service) authConfig(w http.ResponseWriter, r *http.Request) {
+	s.writeJSON(w, http.StatusOK, map[string]bool{
+		"google_oauth": s.oauth != nil,
+		"dev_login":    s.devLoginOn,
+	})
+}
+
+type devLoginRequest struct {
+	Email    string `json:"email"`
+	FullName string `json:"full_name"`
+}
+
+// devLogin is a local-validation-only sign-in for running the PWA without a
+// Google OAuth client. It is absent (404) unless the server was started with
+// BYKAMI_ATTENDANCE_DEV_LOGIN=1. It still goes through SignInOrRegister, so
+// the PENDING / ACTIVE / DISABLED rules, the admin allowlist and the identity
+// binding rules behave exactly as they do with Google sign-in.
+func (s *Service) devLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.devLoginOn {
+		s.writeErr(w, apiErr(404, "NOT_FOUND", "No such API route."))
+		return
 	}
-	http.Redirect(w, r, destination, http.StatusFound)
+	if e := s.requireMutation(r); e != nil {
+		s.writeErr(w, e)
+		return
+	}
+	var in devLoginRequest
+	if err := decodeJSON(w, r, &in); err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(in.Email))
+	if !emailPattern.MatchString(email) {
+		s.writeErr(w, apiErr(400, "EMAIL_INVALID", "That is not a valid email address."))
+		return
+	}
+	name := strings.TrimSpace(in.FullName)
+	if name == "" {
+		name = email[:strings.IndexByte(email, '@')]
+	}
+	user, err := s.SignInOrRegister(r.Context(), GoogleIdentity{
+		Sub:           "dev:" + email,
+		Email:         email,
+		Name:          name,
+		EmailVerified: true,
+	})
+	if err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	switch user.Status {
+	case StatusPending:
+		s.writeErr(w, apiErr(403, "ACCOUNT_PENDING", "Your account is waiting for admin approval."))
+		return
+	case StatusActive:
+	default:
+		s.writeErr(w, errAccountInactive)
+		return
+	}
+	if err := s.issueSession(w, r, user); err != nil {
+		s.log.Error("attendance: dev login session", "err", err)
+		s.writeErr(w, apiErr(500, "INTERNAL_ERROR", "Could not start a session."))
+		return
+	}
+	s.writeJSON(w, http.StatusOK, user)
 }
 
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {

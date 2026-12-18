@@ -13,6 +13,11 @@ export interface User {
   updated_at?: string;
 }
 
+export interface AuthConfig {
+  google_oauth: boolean;
+  dev_login: boolean;
+}
+
 export interface Outlet {
   id: string;
   code: string;

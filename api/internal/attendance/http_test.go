@@ -1278,3 +1278,67 @@ func TestCSVTextNeutralizesFormulaPrefixes(t *testing.T) {
 		}
 	}
 }
+
+// Dev sign-in is absent unless BYKAMI_ATTENDANCE_DEV_LOGIN=1 was set; when it
+// is on it goes through the same account rules as Google sign-in.
+func TestDevLoginIsOptInAndUsesSignInRules(t *testing.T) {
+	e := newTestEnv(t, nil)
+	rec := e.get("/api/v1/auth/config", "")
+	if rec.Code != 200 {
+		t.Fatalf("auth/config: %d", rec.Code)
+	}
+	var cfg map[string]bool
+	_ = json.Unmarshal(rec.Body.Bytes(), &cfg)
+	if cfg["dev_login"] {
+		t.Fatalf("default config = %v, want dev_login false", cfg)
+	}
+	rec = e.doJSON(http.MethodPost, "/api/v1/auth/dev-login", "", map[string]string{"email": "boss@example.com"})
+	expectError(t, rec, 404, "NOT_FOUND")
+
+	e2 := newTestEnv(t, func(c *Config) { c.DevLogin = true })
+	rec = e2.get("/api/v1/auth/config", "")
+	cfg = nil
+	_ = json.Unmarshal(rec.Body.Bytes(), &cfg)
+	if !cfg["dev_login"] {
+		t.Fatalf("dev config = %v, want dev_login true", cfg)
+	}
+
+	// Allowlisted address bootstraps as ADMIN/ACTIVE and gets a working cookie.
+	rec = e2.doJSON(http.MethodPost, "/api/v1/auth/dev-login", "", map[string]string{"email": "boss@example.com"})
+	if rec.Code != 200 {
+		t.Fatalf("dev-login boss: %d %s", rec.Code, rec.Body.String())
+	}
+	var boss User
+	_ = json.Unmarshal(rec.Body.Bytes(), &boss)
+	if boss.Role != RoleAdmin || boss.Status != StatusActive {
+		t.Fatalf("dev-login boss = %+v", boss)
+	}
+	var sess string
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "bykami-attendance" && c.Value != "" {
+			sess = c.Value
+		}
+	}
+	if sess == "" {
+		t.Fatal("dev-login did not set a session cookie")
+	}
+	if me := e2.get("/api/v1/auth/me", sess); me.Code != 200 {
+		t.Fatalf("auth/me after dev-login: %d %s", me.Code, me.Body.String())
+	}
+
+	// A pre-registered staff email signs in as that STAFF account.
+	staff, _ := e2.registerStaff("staff9@example.com", "Dev Staff", "DEV1")
+	rec = e2.doJSON(http.MethodPost, "/api/v1/auth/dev-login", "", map[string]string{"email": "staff9@example.com"})
+	if rec.Code != 200 {
+		t.Fatalf("dev-login staff: %d %s", rec.Code, rec.Body.String())
+	}
+	var su User
+	_ = json.Unmarshal(rec.Body.Bytes(), &su)
+	if su.ID != staff.ID || su.Role != RoleStaff {
+		t.Fatalf("dev-login staff user = %+v", su)
+	}
+
+	// Unknown email still lands PENDING and cannot sign in.
+	rec = e2.doJSON(http.MethodPost, "/api/v1/auth/dev-login", "", map[string]string{"email": "stranger@example.com"})
+	expectError(t, rec, 403, "ACCOUNT_PENDING")
+}

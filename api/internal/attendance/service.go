@@ -82,6 +82,10 @@ type Config struct {
 	// SecureCookies sets the Secure attribute and the __Host- cookie prefix.
 	// Always true in production; tests and local http development set false.
 	SecureCookies bool
+	// DevLogin enables the local-validation dev sign-in route
+	// (POST /api/v1/auth/dev-login). Off unless BYKAMI_ATTENDANCE_DEV_LOGIN=1
+	// is set explicitly for a local run — never in the deployed defaults.
+	DevLogin bool
 
 	// CleanupAtUTC is the daily photo purge time, HH:MM UTC. Default 19:15
 	// (02:15 WIB), matching the spec's CLEANUP_CRON.
@@ -109,6 +113,7 @@ type Service struct {
 
 	cleanupAtUTC  string
 	storageDriver string
+	devLoginOn    bool
 
 	notifier *notifier
 
@@ -155,6 +160,7 @@ func New(cfg Config) *Service {
 		secure:        cfg.SecureCookies,
 		cleanupAtUTC:  cleanupAt,
 		storageDriver: driver,
+		devLoginOn:    cfg.DevLogin,
 		notifier:      newNotifier(cfg.WebhookURL, cfg.WebhookSecret, cfg.TelegramBotToken, cfg.TelegramChatID, cfg.HTTPClient),
 	}
 	return svc

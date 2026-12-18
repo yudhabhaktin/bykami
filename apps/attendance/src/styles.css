@@ -918,6 +918,17 @@ label.check input {
   margin-top: 12px;
 }
 
+.dev-login {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.dev-login .notice {
+  margin: 0;
+}
+
 .login-foot {
   font-size: 0.78rem;
   color: var(--ink-soft);

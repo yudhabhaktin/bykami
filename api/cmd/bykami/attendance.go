@@ -61,6 +61,7 @@ func newAttendanceService(db *sql.DB, dsn string, log *slog.Logger) *attendance.
 		OAuth:            oauth,
 		PublicURL:        publicURL,
 		SecureCookies:    secureCookies,
+		DevLogin:         strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_DEV_LOGIN")) == "1",
 		CleanupAtUTC:     strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_CLEANUP_UTC")),
 		StorageDriver:    storageKind,
 		WebhookURL:       strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_WEBHOOK_URL")),

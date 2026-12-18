@@ -486,6 +486,23 @@ purged after 7 days. The React/Vite PWA in `apps/attendance` is built into
   leaves sign-in at 503. `BYKAMI_ATTENDANCE_INSECURE_COOKIES=1` is for local
   HTTP development only.
 
+### Local validation without a Google OAuth client
+
+`BYKAMI_ATTENDANCE_DEV_LOGIN=1` turns on `POST /api/v1/auth/dev-login`
+(`{"email": "..."}`, plus the usual `X-Requested-With` header) and makes the
+login page offer an email box. It exists for local runs only, is off unless
+that env var is set, and still goes through the same rules as Google sign-in
+(the allowlisted admin email bootstraps ADMIN, pre-registered staff sign in as
+STAFF, an unknown email stays PENDING and is refused). Never set it on the
+deployed box.
+
+```bash
+export BYKAMI_ATTENDANCE_DEV_LOGIN=1 BYKAMI_ATTENDANCE_INSECURE_COOKIES=1
+go run ./cmd/bykami -db /tmp/bykami-local.db
+go run ./cmd/bykami -db /tmp/bykami-local.db attendance admin yudha.bhakti.n@gmail.com
+go run ./cmd/bykami -db /tmp/bykami-local.db attendance seed
+```
+
 ```bash
 bykami -db /var/lib/bykami/bykami.db attendance admin yudha.bhakti.n@gmail.com
 bykami -db /var/lib/bykami/bykami.db attendance seed   # 2 sample outlets, 3 sample staff
