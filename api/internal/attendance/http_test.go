@@ -1342,3 +1342,25 @@ func TestDevLoginIsOptInAndUsesSignInRules(t *testing.T) {
 	rec = e2.doJSON(http.MethodPost, "/api/v1/auth/dev-login", "", map[string]string{"email": "stranger@example.com"})
 	expectError(t, rec, 403, "ACCOUNT_PENDING")
 }
+
+// The install manifest must go out with its media type; a plain text/plain
+// makes browsers that check the Content-Type ignore the manifest.
+func TestManifestIsServedWithItsMediaType(t *testing.T) {
+	e := newTestEnv(t, nil)
+	rec := e.get("/manifest.webmanifest", "")
+	if rec.Code == 500 && strings.Contains(rec.Body.String(), "not built") {
+		t.Skip("PWA bundle not built in this checkout")
+	}
+	if rec.Code != 200 {
+		t.Fatalf("manifest: %d %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/manifest+json" {
+		t.Errorf("manifest Content-Type = %q, want application/manifest+json", ct)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("manifest Cache-Control = %q, want no-cache", cc)
+	}
+	if !strings.Contains(rec.Body.String(), "\"display\"") {
+		t.Errorf("manifest body does not look like the PWA manifest: %.80q", rec.Body.String())
+	}
+}

@@ -808,6 +808,11 @@ func (s *Service) uiHandler() http.Handler {
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 		}
+		// Go's MIME table has no entry for .webmanifest, so the file server would
+		// sniff it as text/plain. Installability checks expect the real type.
+		if name == "manifest.webmanifest" {
+			w.Header().Set("Content-Type", "application/manifest+json")
+		}
 		files.ServeHTTP(w, r)
 	})
 }
