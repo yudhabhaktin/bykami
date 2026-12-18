@@ -72,12 +72,6 @@ const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as c
       <circle cx="30" cy="14" r="3" /><circle cx="66" cy="14" r="3" /><circle cx="114" cy="14" r="3" /><circle cx="150" cy="14" r="3" /><circle cx="210" cy="14" r="3" /><circle cx="246" cy="14" r="3" /><circle cx="306" cy="14" r="3" /><circle cx="342" cy="14" r="3" />
       <circle cx="30" cy="136" r="3" /><circle cx="66" cy="136" r="3" /><circle cx="114" cy="136" r="3" /><circle cx="150" cy="136" r="3" /><circle cx="210" cy="136" r="3" /><circle cx="246" cy="136" r="3" /><circle cx="306" cy="136" r="3" /><circle cx="342" cy="136" r="3" />
     </g>
-    <g>
-      <circle cx="64" cy="58" r="9" /><path d="M48 98c4-10 30-10 34 0" />
-      <circle cx="160" cy="56" r="8" /><circle cx="178" cy="59" r="7" /><path d="M145 98c4-9 20-9 24 0M162 98c4-8 17-8 21 0" />
-      <circle cx="256" cy="58" r="9" /><path d="M240 98c4-10 30-10 34 0" />
-      <circle cx="352" cy="56" r="8" /><path d="M338 98c4-9 24-9 28 0" />
-    </g>
   </svg>
   <h2>Paket & harga</h2>
   <div class="tabs" aria-label="Jenis layanan">
@@ -159,12 +153,12 @@ const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as c
 
 <style>
   #harga {position:relative; isolation:isolate}
-  .bg-reel {position:absolute; z-index:-1; right:0; top:-28px; width:360px; max-width:42%; height:auto; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; color:var(--accent); opacity:.22; pointer-events:none}
+  .bg-reel {position:absolute; z-index:-1; right:0; top:-28px; width:360px; max-width:42%; height:auto; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; color:var(--text); opacity:.16; pointer-events:none}
   .bg-reel * {vector-effect:non-scaling-stroke}
-  @media(max-width:760px){.bg-reel {right:0; top:0; width:150px; max-width:none; opacity:.13}}
+  @media(max-width:760px){.bg-reel {display:none}}
   .tabs {display:flex; flex-wrap:wrap; border-bottom:1px solid var(--line); margin-bottom:28px}
-  .tabs a {display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:12px 22px; text-decoration:none; font-weight:600; text-align:center}
-  .tabs a .ic {flex:none}
+  .tabs a {display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:12px 22px; text-decoration:none; font-weight:600; text-align:center; transition:color 160ms cubic-bezier(.2,0,0,1), box-shadow 160ms cubic-bezier(.2,0,0,1)}
+  .tabs a :global(.ic) {flex:none}
   .tabs a:hover, .tabs [aria-selected=true] {color:var(--accent); box-shadow:inset 0 -3px}
   [role=tabpanel] h3 {position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0}
   h4 {font-size:22px; margin:28px 0 12px}
@@ -173,14 +167,17 @@ const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as c
   strong {font-size:18px}
   p {color:var(--muted); margin:6px 0 20px}
   .offer {margin-top:auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 14px}
-  .quote {margin-top:auto; color:var(--accent); font-weight:600; min-height:44px; display:inline-flex; align-items:center; gap:7px}
+  .quote {margin-top:auto; color:var(--accent); font-weight:600; min-height:44px; display:inline-flex; align-items:center; gap:7px; transition:color 160ms cubic-bezier(.2,0,0,1)}
   .rate {font-size:26px; letter-spacing:-.04em; color:var(--text); font-weight:600}
-  .book {display:inline-flex; align-items:center; min-height:44px; padding-inline:16px; background:var(--accent); color:white; font-weight:600; text-decoration:none; border-radius:999px}
+  .book {display:inline-flex; align-items:center; min-height:44px; padding-inline:16px; background:var(--accent); color:white; font-weight:600; text-decoration:none; border-radius:999px; transition:background-color 160ms cubic-bezier(.2,0,0,1), transform 80ms cubic-bezier(.2,0,0,1)}
   .book:hover {background:#7E1F22}
+  .book:active {transform:translateY(1px)}
   small {font-size:14px; letter-spacing:normal; font-weight:400}
   dl {display:grid; grid-template-columns:auto auto; row-gap:4px; padding-top:12px; margin-bottom:0; font-size:15px}
   dt {display:inline-flex; align-items:center; gap:7px; color:var(--muted)}
-  dt .ic {color:var(--accent); opacity:.9; flex:none}
+  dt :global(.ic) {color:var(--accent); opacity:.9; flex:none}
   dd {text-align:right; margin:0}
+  @keyframes panel-in {from {opacity:0; transform:translateY(4px)}}
+  @media (prefers-reduced-motion:no-preference) { [role=tabpanel]:not([hidden]) {animation:panel-in 220ms var(--ease-reveal)} }
   @media(max-width:640px){.tabs a {width:50%; padding-inline:0}}
 </style>

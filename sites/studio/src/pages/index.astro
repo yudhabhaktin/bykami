@@ -64,29 +64,13 @@ const [hero, ...prints] = gallery;
         </ul>
       </div>
       <div class="hero-art">
-        <svg class="hero-strip" viewBox="0 0 130 332" aria-hidden="true" focusable="false">
+        <svg class="hero-strip enter" viewBox="0 0 130 332" aria-hidden="true" focusable="false" style="--enter-delay: var(--stagger-3)">
           <rect x="2" y="2" width="126" height="328" rx="12" />
           <g class="frames">
             <rect x="17" y="22" width="96" height="64" rx="3" />
             <rect x="17" y="98" width="96" height="64" rx="3" />
             <rect x="17" y="174" width="96" height="64" rx="3" />
             <rect x="17" y="250" width="96" height="64" rx="3" />
-          </g>
-          <g class="figures">
-            <circle cx="65" cy="47" r="9" />
-            <path d="M48 78c4-10 30-10 34 0" />
-            <circle cx="55" cy="123" r="8" />
-            <circle cx="78" cy="125" r="7" />
-            <path d="M42 152c4-9 20-9 24 0" />
-            <path d="M67 152c4-8 17-8 21 0" />
-            <circle cx="72" cy="199" r="9" />
-            <path d="M53 230c5-9 33-9 38 0" />
-            <circle cx="46" cy="274" r="8" />
-            <circle cx="69" cy="273" r="9" />
-            <circle cx="91" cy="275" r="8" />
-            <path d="M34 304c4-9 20-9 24 0" />
-            <path d="M57 304c4-9 21-9 25 0" />
-            <path d="M80 304c4-9 19-9 23 0" />
           </g>
           <g class="perfs">
             <circle cx="9" cy="30" r="2.4" /><circle cx="9" cy="60" r="2.4" /><circle cx="9" cy="90" r="2.4" /><circle cx="9" cy="120" r="2.4" /><circle cx="9" cy="150" r="2.4" /><circle cx="9" cy="180" r="2.4" /><circle cx="9" cy="210" r="2.4" /><circle cx="9" cy="240" r="2.4" /><circle cx="9" cy="270" r="2.4" /><circle cx="9" cy="300" r="2.4" />
@@ -107,45 +91,12 @@ const [hero, ...prints] = gallery;
           const sizes = i < 2
             ? "(max-width: 760px) 90vw, (max-width: 1024px) 46vw, 520px"
             : "(max-width: 760px) 48vw, (max-width: 1024px) 30vw, 338px";
-          return <img {...photo} srcset={`${base}-360.jpg 360w, ${base}-600.jpg 600w, ${photo.src} 900w`} sizes={sizes} width="900" height="1125" loading="lazy" />;
+          return <img {...photo} srcset={`${base}-360.jpg 360w, ${base}-600.jpg 600w, ${photo.src} 900w`} sizes={sizes} width="900" height="1125" loading="lazy" data-reveal data-reveal-y="16" style={`--reveal-delay:var(--stagger-${(i % 3) + 1})`} />;
         })}
       </div>
     </section>
 
     <section class="split">
-      <svg class="bg-vector bg-lens" viewBox="0 0 360 360" aria-hidden="true" focusable="false">
-        <circle cx="180" cy="180" r="172" stroke-dasharray="3 10" />
-        <g transform="scale(14)">
-          <circle cx="12" cy="12" r="10" />
-          <path d="m14.31 8l5.74 9.94M9.69 8h11.48M7.38 12l5.74-9.94M9.69 16L3.95 6.06M14.31 16H2.83m13.79-4l-5.74 9.94" />
-        </g>
-      </svg>
-      <h2>Cara kerjanya</h2>
-      <ol class="steps">
-        <li>
-          <span class="step-icon"><Icon name="list-checks" size={20} /></span>
-          <span class="step-copy"><span class="step-num">01</span>Pilih paket sesuai jumlah orang dan durasi yang kamu mau.</span>
-        </li>
-        <li>
-          <span class="step-icon"><Icon name="calendar-clock" size={20} /></span>
-          <span class="step-copy"><span class="step-num">02</span><a href="/booking">Pilih jam lewat halaman booking</a> — langsung terkonfirmasi, tanpa DP. Mau tanya dulu? Chat admin lewat WhatsApp.</span>
-        </li>
-        <li>
-          <span class="step-icon"><Icon name="map-pin" size={20} /></span>
-          <span class="step-copy"><span class="step-num">03</span>Datang ke studio, masuk ruang yang sudah siap dengan lighting.</span>
-        </li>
-        <li>
-          <span class="step-icon"><Icon name="aperture" size={20} /></span>
-          <span class="step-copy"><span class="step-num">04</span>Potret sendiri pakai remote shutter selama durasi paketmu.</span>
-        </li>
-        <li>
-          <span class="step-icon"><Icon name="printer" size={20} /></span>
-          <span class="step-copy"><span class="step-num">05</span>Pilih foto terbaik untuk dicetak sebelum pulang.</span>
-        </li>
-      </ol>
-    </section>
-
-    <section class="split" id="faq">
       <svg class="bg-vector bg-frame" viewBox="0 0 300 420" aria-hidden="true" focusable="false">
         <path d="M2 72V2h72M226 2h72v72M298 348v72h-72M74 420H2v-72" />
         <rect x="38" y="70" width="224" height="280" rx="3" />
@@ -153,6 +104,32 @@ const [hero, ...prints] = gallery;
         <circle cx="150" cy="210" r="16" />
         <path d="M150 182v56M122 210h56" />
       </svg>
+      <h2>Cara kerjanya</h2>
+      <ol class="steps">
+        <li data-reveal data-reveal-y="16" style="--reveal-delay:var(--stagger-1)">
+          <span class="step-icon"><Icon name="list-checks" size={20} /></span>
+          <span class="step-copy"><span class="step-num">01</span>Pilih paket sesuai jumlah orang dan durasi yang kamu mau.</span>
+        </li>
+        <li data-reveal data-reveal-y="16" style="--reveal-delay:var(--stagger-2)">
+          <span class="step-icon"><Icon name="calendar-clock" size={20} /></span>
+          <span class="step-copy"><span class="step-num">02</span><a href="/booking">Pilih jam lewat halaman booking</a> — langsung terkonfirmasi, tanpa DP. Mau tanya dulu? Chat admin lewat WhatsApp.</span>
+        </li>
+        <li data-reveal data-reveal-y="16" style="--reveal-delay:var(--stagger-3)">
+          <span class="step-icon"><Icon name="map-pin" size={20} /></span>
+          <span class="step-copy"><span class="step-num">03</span>Datang ke studio, masuk ruang yang sudah siap dengan lighting.</span>
+        </li>
+        <li data-reveal data-reveal-y="16" style="--reveal-delay:var(--stagger-1)">
+          <span class="step-icon"><Icon name="aperture" size={20} /></span>
+          <span class="step-copy"><span class="step-num">04</span>Potret sendiri pakai remote shutter selama durasi paketmu.</span>
+        </li>
+        <li data-reveal data-reveal-y="16" style="--reveal-delay:var(--stagger-2)">
+          <span class="step-icon"><Icon name="printer" size={20} /></span>
+          <span class="step-copy"><span class="step-num">05</span>Pilih foto terbaik untuk dicetak sebelum pulang.</span>
+        </li>
+      </ol>
+    </section>
+
+    <section class="split" id="faq">
       <h2>Pertanyaan umum</h2>
       <div>
         {vertical.faqs.map(f => {
@@ -170,14 +147,6 @@ const [hero, ...prints] = gallery;
         <g>
           <rect x="22" y="22" width="84" height="92" rx="2" /><rect x="118" y="22" width="84" height="92" rx="2" /><rect x="214" y="22" width="84" height="92" rx="2" />
           <rect x="22" y="132" width="84" height="92" rx="2" /><rect x="118" y="132" width="84" height="92" rx="2" /><rect x="214" y="132" width="84" height="92" rx="2" />
-        </g>
-        <g>
-          <circle cx="64" cy="54" r="10" /><path d="M45 94c4-12 34-12 38 0" />
-          <circle cx="148" cy="52" r="8" /><circle cx="170" cy="56" r="7" /><path d="M132 94c4-10 20-10 24 0M154 94c4-9 17-9 21 0" />
-          <circle cx="262" cy="56" r="10" /><path d="M243 94c4-12 34-12 38 0" />
-          <circle cx="48" cy="164" r="9" /><circle cx="70" cy="166" r="8" /><path d="M33 206c4-11 21-11 25 0M56 206c4-10 18-10 22 0" />
-          <circle cx="160" cy="168" r="10" /><path d="M141 206c4-12 34-12 38 0" />
-          <circle cx="244" cy="164" r="8" /><circle cx="268" cy="168" r="9" /><path d="M229 206c4-10 18-10 22 0M253 206c4-11 20-11 24 0" />
         </g>
       </svg>
       <h2>Kabar studio</h2>
@@ -226,23 +195,24 @@ const [hero, ...prints] = gallery;
 </style>
 
 <style>
-  .ic {display:inline-block; flex:none; vertical-align:-0.16em}
+  :global(.ic) {display:inline-block; flex:none; vertical-align:-0.16em}
   .hero {display:grid; grid-template-columns:1.16fr 1fr; gap:5%; align-items:center; padding-top:clamp(32px,4vw,60px)}
   h1 {font-size:min(7.35vw,90px); line-height:.98; letter-spacing:-.035em; font-weight:600; margin:0}
   .hero p {max-width:43ch; font-size:clamp(17px,1.5vw,20px); margin:24px 0 30px}
   .actions {display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center}
   a {text-underline-offset:4px}
-  .actions a {display:inline-flex; align-items:center; gap:8px; min-height:48px; font-weight:600}
+  .actions a {display:inline-flex; align-items:center; gap:8px; min-height:48px; font-weight:600; transition:color 160ms cubic-bezier(.2,0,0,1), background-color 160ms cubic-bezier(.2,0,0,1), transform 80ms cubic-bezier(.2,0,0,1)}
+  .actions a:active {transform:translateY(1px)}
   .actions a:first-child {background:var(--accent); color:white; padding-inline:22px; text-decoration:none; border-radius:999px}
   .actions a:first-child:hover {background:#7E1F22}
-  .action-down {color:var(--accent)}
+  :global(.action-down) {color:var(--accent)}
   .hero-facts {display:flex; flex-wrap:wrap; gap:6px 20px; margin:24px 0 0; padding:0; list-style:none}
   .hero-facts li {display:inline-flex; align-items:center; gap:7px; margin:0; padding:0; border:0; color:var(--muted); font-size:13px; font-weight:500}
-  .hero-facts .ic {color:var(--accent); vertical-align:middle}
+  .hero-facts :global(.ic) {color:var(--accent); vertical-align:middle}
   .hero-art {position:relative; isolation:isolate}
-  .hero-strip {position:absolute; z-index:0; top:-30px; right:-4px; width:112px; height:auto; color:var(--accent); opacity:.3; pointer-events:none}
+  .hero-strip {position:absolute; z-index:0; top:-30px; right:-4px; width:112px; height:auto; color:var(--text); opacity:.24; pointer-events:none}
   .hero-strip > rect {fill:var(--ground); stroke:currentColor; stroke-width:1.4}
-  .hero-strip .frames rect, .hero-strip .figures {fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round}
+  .hero-strip .frames rect {fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round}
   .hero-strip .perfs {fill:currentColor}
   .hero-art > img {position:relative; z-index:1}
   @media (min-width: 1250px) {
@@ -255,11 +225,10 @@ const [hero, ...prints] = gallery;
   .split {position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); column-gap:24px; align-items:start; border-top:1px solid var(--line); padding-top:28px}
   .split > h2 {grid-column:1 / span 5}
   .split > :not(h2):not(.bg-vector) {grid-column:6 / -1}
-  .bg-vector {position:absolute; z-index:-1; pointer-events:none; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; color:var(--accent)}
+  .bg-vector {position:absolute; z-index:-1; pointer-events:none; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; color:var(--text)}
   .bg-vector * {vector-effect:non-scaling-stroke}
-  .bg-lens {left:0; top:112px; width:360px; max-width:38%; height:auto; opacity:.23}
-  .bg-frame {left:0; top:112px; width:270px; max-width:32%; height:auto; opacity:.23}
-  .bg-contact {left:0; top:112px; width:300px; max-width:36%; height:auto; opacity:.21}
+  .bg-frame {left:0; top:112px; width:270px; max-width:32%; height:auto; opacity:.17}
+  .bg-contact {left:0; top:112px; width:300px; max-width:36%; height:auto; opacity:.15}
   li,summary {padding:14px 0; font-size:18px}
   li {border-bottom:1px solid var(--line)}
   details {border-bottom:1px solid var(--line)}
@@ -270,26 +239,25 @@ const [hero, ...prints] = gallery;
   .step-num {display:block; margin-bottom:2px; color:var(--accent); font-size:13px; font-weight:600; letter-spacing:.06em}
   summary {display:flex; align-items:center; justify-content:space-between; gap:16px; list-style:none; font-weight:600; cursor:pointer}
   summary::-webkit-details-marker {display:none}
-  .faq-chevron {color:var(--muted); transition:transform 180ms ease, color 180ms ease}
-  details[open] .faq-chevron {color:var(--accent); transform:rotate(180deg)}
+  :global(.faq-chevron) {color:var(--muted); transition:transform 180ms var(--ease-reveal), color 180ms linear}
+  details[open] :global(.faq-chevron) {color:var(--accent); transform:rotate(180deg)}
   details p {margin:0 0 18px}
+  @keyframes faq-in {from {opacity:0; transform:translateY(-4px)}}
+  @media (prefers-reduced-motion:no-preference) { details[open] p {animation:faq-in 200ms var(--ease-reveal)} }
   .social div {display:flex; flex-wrap:wrap; gap:0 18px; padding-block:12px; border-bottom:1px solid var(--line)}
   .social a {display:inline-block; padding-block:10px; line-height:1.5}
   .social a:first-child {font-weight:600; margin-right:auto}
-  .social-profile .ic {margin-right:7px; vertical-align:-.18em; color:var(--accent)}
-  .social-post .ic {margin-left:5px; vertical-align:-.12em; color:var(--muted); opacity:.65}
-  .social-post:hover .ic {color:var(--accent); opacity:1}
+  .social-profile :global(.ic) {margin-right:7px; vertical-align:-.18em; color:var(--accent)}
+  .social-post :global(.ic) {margin-left:5px; vertical-align:-.12em; color:var(--muted); opacity:.65}
+  .social-post:hover :global(.ic) {color:var(--accent); opacity:1}
   @media(max-width:760px) {
-    .bg-lens {left:auto; right:0; top:8px; width:150px; max-width:none; opacity:.14}
-    .bg-frame {left:auto; right:0; top:14px; width:112px; max-width:none; opacity:.15}
-    .bg-contact {left:auto; right:0; top:16px; width:140px; max-width:none; opacity:.14}
+    .hero-strip, .bg-vector {display:none}
     .hero,.split {grid-template-columns:1fr; gap:0}
     .split > h2, .split > :not(h2):not(.bg-vector) {grid-column:1}
     h1 {font-size:min(15vw,88px)}
     .hero p {margin:18px 0}
     .hero-facts {margin-top:18px; gap:4px 16px}
     .hero-art {margin-top:26px}
-    .hero-strip {top:-24px; right:-6px; width:78px; opacity:.26}
     .photos div {grid-template-columns:1fr 1fr}
     .photos div img:nth-child(n) {grid-column:span 1}
     .photos div img:first-child {grid-column:span 2}

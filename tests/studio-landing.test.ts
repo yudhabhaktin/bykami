@@ -65,7 +65,7 @@ it("uses the owner-supplied Google Maps link in the simplified footer", () => {
 
 it("uses one local inline icon family and a drawn photostrip ornament", () => {
   const main = html.match(/<main\b[^>]*>(.*?)<\/main>/s)![1]!;
-  expect(main).toContain('class="hero-strip"');
+  expect(main).toMatch(/<svg class="hero-strip enter"[^>]*aria-hidden="true"/);
   expect(main).not.toMatch(/<img[^>]+src="[^"]*icons\//);
   for (const name of [
     "clock", "users", "printer", "smile", "camera", "contact", "video",
@@ -75,9 +75,11 @@ it("uses one local inline icon family and a drawn photostrip ornament", () => {
     expect(main).toContain(`data-icon="${name}"`);
   }
   expect(main).not.toMatch(/data-icon="[^"]+"[^>]*role="img"/);
-  for (const cls of ["bg-lens", "bg-frame", "bg-contact"]) {
+  for (const cls of ["bg-frame", "bg-contact"]) {
     expect(main).toMatch(new RegExp(`<svg class="bg-vector ${cls}"[^>]*aria-hidden="true"`));
   }
+  expect(main).not.toContain("bg-lens");
+  expect(main).not.toContain('class="figures"');
   expect(main).toMatch(/<svg class="bg-reel"[^>]*aria-hidden="true"/);
   expect(html).toContain("sf-vector");
 });
