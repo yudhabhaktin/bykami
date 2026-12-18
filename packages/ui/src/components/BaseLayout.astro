@@ -94,11 +94,11 @@ const blocks = pageLd(vertical, trail);
   </head>
 
   <body>
-    <Nav current={vertical.id} />
-    <main>
+    {Astro.slots.has("header") ? <slot name="header" /> : <Nav current={vertical.id} />}
+    <main id="main">
       <slot />
     </main>
-    <Footer vertical={vertical} />
+    {Astro.slots.has("footer") ? <slot name="footer" /> : <Footer vertical={vertical} />}
     <StickyBar vertical={vertical} path={path} />
 
     {/*

@@ -1,0 +1,165 @@
+/*
+ * Shared marketing-home primitives.
+ * Loaded only by marketing homepages (root, booth, dimsamcong); the Studio page
+ * keeps its own local stylesheet. Everything reads the same semantic tokens the
+ * rest of the system uses, so the warm palette is a scoped override and never
+ * leaks into booking, loyalty, attendance or admin surfaces.
+ */
+body:has(.marketing-home) :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+  scroll-margin-block: 90px;
+}
+
+.marketing-home > section {
+  margin-bottom: clamp(64px, 8vw, 108px);
+  scroll-margin-top: 80px;
+}
+
+.marketing-home > section:last-child { margin-bottom: 0; }
+
+.marketing-home h2 {
+  margin: 0 0 28px;
+  font-size: clamp(34px, 4vw, 52px);
+  line-height: 1.06;
+  letter-spacing: -.03em;
+}
+
+.mk-hero {
+  display: grid;
+  grid-template-columns: 1.16fr 1fr;
+  gap: 5%;
+  align-items: center;
+  padding-top: clamp(28px, 3.5vw, 52px);
+}
+
+.mk-hero h1 {
+  margin: 0;
+  font-size: clamp(42px, 6.4vw, 84px);
+  font-weight: 600;
+  line-height: .99;
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+
+.mk-hero .lede {
+  max-width: 44ch;
+  margin: 24px 0 30px;
+  font-size: clamp(17px, 1.5vw, 20px);
+}
+
+.mk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: center;
+}
+
+.mk-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  font-weight: 600;
+  text-underline-offset: 4px;
+  transition: color 160ms cubic-bezier(.2, 0, 0, 1), background-color 160ms cubic-bezier(.2, 0, 0, 1), transform 80ms cubic-bezier(.2, 0, 0, 1);
+}
+
+.mk-actions a:active { transform: translateY(1px); }
+
+.mk-actions a.primary {
+  padding-inline: 22px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  text-decoration: none;
+}
+
+.mk-actions a.primary:hover { background: var(--accent-hover, var(--accent)); }
+.mk-actions a:not(.primary) .ic { color: var(--accent); }
+
+.mk-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mk-facts li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.mk-facts .ic { color: var(--accent); vertical-align: middle; }
+
+.mk-art {
+  position: relative;
+  isolation: isolate;
+}
+
+.mk-art > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--text);
+  opacity: .4;
+}
+
+.mk-art > svg * { vector-effect: non-scaling-stroke; }
+
+.mk-split {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: 24px;
+  align-items: start;
+  border-top: 1px solid var(--line);
+  padding-top: 28px;
+}
+
+.mk-split > h2 { grid-column: 1 / span 5; }
+
+.mk-split > :not(h2):not(.mk-vector) { grid-column: 6 / -1; }
+
+.mk-vector {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--text);
+}
+
+.mk-vector * { vector-effect: non-scaling-stroke; }
+
+@media (max-width: 760px) {
+  .mk-hero { grid-template-columns: 1fr; gap: 0; padding-top: 18px; }
+  .mk-hero .lede { margin: 18px 0; }
+  .mk-facts { margin-top: 18px; gap: 4px 16px; }
+  .mk-art { display: none; }
+  .mk-split { grid-template-columns: 1fr; gap: 0; }
+  .mk-split > h2,
+  .mk-split > :not(h2):not(.mk-vector) { grid-column: 1; }
+  .mk-vector { display: none; }
+  .marketing-home h2 { margin-bottom: 22px; }
+  .mk-actions { gap: 12px; font-size: 14px; letter-spacing: -.03em; }
+  .mk-actions a.primary { padding-inline: 16px; }
+}

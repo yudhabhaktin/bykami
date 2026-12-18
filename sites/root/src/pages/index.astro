@@ -1,78 +1,23 @@
 ---
 import { byId, valueOf, verticals, type Post } from "@bykami/content";
 import BaseLayout from "@bykami/ui/BaseLayout.astro";
-import Faq from "@bykami/ui/Faq.astro";
-import InstagramPosts from "@bykami/ui/InstagramPosts.astro";
-import SectionHeader from "@bykami/ui/SectionHeader.astro";
-import TextReveal from "@bykami/ui/TextReveal.astro";
+import Icon from "@bykami/ui/Icon.astro";
+import SiteFooter from "@bykami/ui/SiteFooter.astro";
+import SiteHeader from "@bykami/ui/SiteHeader.astro";
+import SocialProof from "@bykami/ui/SocialProof.astro";
+import "@bykami/ui/marketing.css";
 
 const vertical = byId("root");
 const others = verticals.filter((v) => v.id !== "root");
 
 /**
- * The account these reels belong to.
- *
  * bykami.id has no Instagram of its own — the owner confirmed there is no group
- * account on 2026-08-09, which matches what is registered: `@bykami.id` exists
- * with nothing posted to it, and `@bykami` belongs to somebody else. So the
- * handle is read off the studio, where it is owner-confirmed, rather than
- * written here as a second copy that could drift from it. Everything below is
- * credited to that account on the page, because a group root showing a
- * vertical's feed unlabelled is a small lie about who made the work.
+ * account. These three team outings are posted by studio by KAMI, so the handle
+ * is read from the studio rather than copied here.
  */
 const studio = byId("studio");
 const studioHandle = studio.social?.instagram ? valueOf(studio.social.instagram) : undefined;
 
-/**
- * The team's own outings, from studio by KAMI's Instagram.
- *
- * Owner-supplied, 2026-08-09, as nine permalinks. Six were on `@studiobykami`
- * and three on staff's personal accounts — `@bahtyarsfyn_`, `@ddnappn`,
- * `@rama_bareng29` — and the personal three are deliberately not here. An embed
- * is a live window into someone else's account: if that person deletes the post
- * or goes private, this page grows a dead box, and nobody on the team should
- * have to keep a holiday photo public because the company homepage depends on
- * it. The owner chose the company account only.
- *
- * Three of the remaining six, which is the count the studio page settled on for
- * both Instagram and TikTok: enough to show the account is alive, few enough
- * that the script and its iframes stay off the critical path.
- *
- * Of the three left out — `DX6WZo8POuM` is the still above, and running the reel
- * as well would show one beach twice; `DNf-TNfP0dN` is already on
- * studio.bykami.id as a TikTok, and its caption still gives the address as
- * Wringinagung, the village the owner corrected to Jajag; `DV58w1Sj7pv` is a
- * Lebaran package promo, which is selling, and selling belongs on the vertical
- * that does the work.
- *
- * `kind` is "reel" for all three and that is not cosmetic — Instagram serves
- * these under /reel/ and a /p/ permalink is the wrong URL for the embed. The
- * owner sent /p/ links, which is what the share sheet copies; each was resolved
- * against its canonical og:url before being written down.
- *
- * Captions are each post's own first sentence, trimmed of the hashtag block the
- * way the studio's are — a fallback line is read by crawlers and by anyone the
- * embed never loads for, and a wall of tags tells them nothing.
- *
- * Two of the three do not play in the page, and that is Instagram's decision
- * rather than a fault here. Its embed comes in two variants: `DX3tMwUP4Co` gets
- * a real <video>, while `DZAFszjvvb6` and `DXw0p3OP--A` get a cover image and a
- * "Watch on Instagram" link that leaves for instagram.com. Checked 2026-08-10 by
- * loading each `/embed/captioned/` three times — identical every load, so this
- * is a per-post property and not the intermittent failure the TikTok section
- * defends against. `DZAFszjvvb6` says why in its own header: it runs licensed
- * music (Bruno Mars), and music rights do not extend to third-party embeds.
- * `DXw0p3OP--A` declares "Original audio" and is restricted anyway, for a reason
- * the embed does not state — so don't go looking for one in the caption or the
- * markup. Nothing here can override either; the variant is chosen server-side,
- * before embed.js hands us anything.
- *
- * The only lever is which reels are picked, and it costs something: of the three
- * left out above, `DX6WZo8POuM` and `DNf-TNfP0dN` both do play — but the reasons
- * they were dropped still hold, so buying inline playback means spending one of
- * them. A cover with its caption and like count is honest social proof either
- * way, which is why this is recorded rather than fixed.
- */
 const teamPosts: Post[] = [
   {
     kind: "reel",
@@ -90,6 +35,23 @@ const teamPosts: Post[] = [
     caption: "Terima kasih untuk kerja kerasnya, Team — Holiday Edition Part II.",
   },
 ];
+
+const routes = [
+  {
+    href: "https://studio.bykami.id/booking",
+    label: "Booking studio",
+    icon: "calendar-check",
+    primary: true,
+  },
+  { href: "https://booth.bykami.id/", label: "Sewa photobooth", icon: "camera", primary: false },
+  { href: "https://dimsamcong.bykami.id/", label: "Dimsamcong Jajag", icon: "utensils", primary: false },
+] as const;
+
+const tileIcon: Record<string, "camera" | "video" | "utensils"> = {
+  studio: "camera",
+  booth: "video",
+  dimsamcong: "utensils",
+};
 ---
 
 <BaseLayout
@@ -97,76 +59,64 @@ const teamPosts: Post[] = [
   title="by KAMI — studio foto, photobooth, dan kuliner di Banyuwangi"
   description="by KAMI menaungi studio by KAMI dan booth by KAMI, serta menjalankan outlet Dimsamcong di Banyuwangi, Jawa Timur."
 >
-  {/*
-   * The wordmark used to be the whole h1, at a size that clamps to 76px — a
-   * logo, set in the one slot on the page that tells a search engine what this
-   * site is for. It is already in the nav and in the footer. The heading now
-   * carries the tagline instead, so the largest words on the page say what the
-   * company does rather than repeat its name a third time.
-   */}
-  {/* `.enter` is the CSS half of the reveal system — see tokens.css. */}
-  <section class="wrap hero">
-    <h1 class="enter" style="--enter-y: 32px">{vertical.tagline}</h1>
-    <p class="lede enter" style="--enter-delay: 0.1s">{vertical.description}</p>
-  </section>
+  <Fragment slot="header"><SiteHeader vertical={vertical} /></Fragment>
+  <div class="wrap marketing-home root-home">
+    <section class="mk-hero">
+      <div class="mk-copy">
+        <h1>{vertical.tagline}</h1>
+        <p class="lede">{vertical.description}</p>
+        <div class="mk-actions">
+          {routes.map((r) => (
+            <a class={r.primary ? "primary" : undefined} href={r.href}>
+              <Icon name={r.icon} size={18} />
+              {r.label}
+            </a>
+          ))}
+        </div>
+        <ul class="mk-facts">
+          <li><Icon name="store" size={16} />Studio · Photobooth · Kuliner</li>
+          <li><Icon name="map-pin" size={16} />Banyuwangi, Jawa Timur</li>
+        </ul>
+      </div>
+      <div class="mk-art root-triptych" aria-hidden="true">
+        <svg viewBox="0 0 420 340" aria-hidden="true" focusable="false">
+          <rect x="16" y="46" width="116" height="240" rx="4" />
+          <rect x="152" y="46" width="116" height="240" rx="4" />
+          <rect x="288" y="46" width="116" height="240" rx="4" />
+          <g>
+            <circle cx="74" cy="142" r="34" />
+            <circle cx="74" cy="142" r="17" />
+            <path d="M74 108v14M74 162v14M40 142h14M94 142h14M50 118l10 10M98 166l-10-10M98 118l-10 10M50 166l10-10" />
+            <path d="M52 224h44M60 236h28" />
+          </g>
+          <g>
+            <rect x="180" y="78" width="60" height="146" rx="4" />
+            <rect x="190" y="90" width="40" height="32" rx="2" />
+            <rect x="190" y="128" width="40" height="32" rx="2" />
+            <rect x="190" y="166" width="40" height="32" rx="2" />
+            <path d="M210 54v12M204 60h12M282 78v-10M277 73h10M282 236v10M277 241h10" />
+            <path d="M54 262h344" stroke-dasharray="2 8" />
+          </g>
+          <g>
+            <ellipse cx="346" cy="196" rx="42" ry="15" />
+            <path d="M304 196v10c0 8 19 15 42 15s42-7 42-15v-10" />
+            <ellipse cx="346" cy="162" rx="38" ry="12" />
+            <path d="M308 162c0-20 17-34 38-34s38 14 38 34" />
+            <path d="M334 116h24" />
+            <path d="M330 96c-6-10 6-16 0-26M362 96c-6-10 6-16 0-26" />
+            <path d="M330 224h32M338 236h16" />
+          </g>
+        </svg>
+      </div>
+    </section>
 
-  {/*
-   * People before packages, which is the owner's call and is right for this
-   * page specifically: bykami.id sells nothing itself. Three tiles handing off
-   * to three sites is a switchboard, and a switchboard is not a reason to
-   * remember a brand. The verticals below do the selling, and the nav has
-   * carried links to all three since the first build, so nothing is buried by
-   * putting the people first.
-   */}
-  <section class="wrap section">
-    <SectionHeader heading="Orang-orang di balik by KAMI" label="Tim" />
-
-    {/*
-     * Both frames were cut out of collages.
-     *
-     * The album these came from is twenty scrapbook layouts — handwriting,
-     * polaroid borders, torn paper — and as whole frames they are unusable on a
-     * page built on restraint. But several of them are a clean photograph with
-     * decoration arranged around it, and the photograph can be lifted back out.
-     * Cropped in a browser at exact pixel bounds rather than by eye, so what is
-     * here is the photographer's frame with the scrapbook removed, not a
-     * screenshot of someone's layout.
-     *
-     * This is why the reel cover that used to sit here is gone. It was sharper —
-     * 2305 × 4096 against 1354 — but its subject was a printed holiday banner
-     * held up to the camera, which announces "our staff went on a trip" rather
-     * than showing who they are. These two are photographs of the same people
-     * with no marketing type in them at all.
-     */}
-    {/*
-     * The drift, but still no media reveal, and the line between the two is the
-     * LCP measurement rather than taste. This is the largest thing above the
-     * fold on a phone, and `data-reveal-media` starts its target at
-     * `opacity: 0.5` — that half-opacity start is the directly measurable
-     * regression on the metric this whole stack is tuned for. The drift is
-     * transform-only: the image paints at full opacity on the first frame and
-     * only its position changes afterwards, so there is nothing here for LCP to
-     * wait for. The strip further down carries both.
-     *
-     * On a wrapper rather than on the figure, and not for the reason the strip
-     * uses one. `[data-parallax]` reserves its own travel as `margin-block`,
-     * and `.plate` sets `margin: 0` — which Astro scopes to `.plate.astro-*`,
-     * one class-weight component above a bare attribute selector. Put the
-     * attribute on the figure and the shorthand wins, the reservation is
-     * cancelled, and the drift runs into its neighbours: exactly the failure
-     * tokens.css records as having made the fix "do nothing at all".
-     *
-     * `.drift` then re-reserves that travel as padding, because on this element
-     * the margin version reserves nothing — see the rule for the measurement.
-     */}
-    <div class="drift" data-parallax>
-      <figure class="plate">
-        {/*
-         * Eager and high priority: on a phone this is the largest thing above
-         * the fold and therefore the LCP element.
-         */}
+    <section class="root-team">
+      <h2>Orang-orang di balik by KAMI</h2>
+      <figure class="mk-print team-main">
         <img
           src="/img/tim-01.jpg"
+          srcset="/img/tim-01-480.jpg 480w, /img/tim-01-900.jpg 900w, /img/tim-01.jpg 1354w"
+          sizes="(max-width: 760px) calc(100vw - 40px), 1072px"
           alt="Sebelas orang tim studio by KAMI berpose di bawah papan kayu bertuliskan Tabuhan Island Banyuwangi, di pantai berpasir putih"
           width="1354"
           height="1026"
@@ -176,307 +126,178 @@ const teamPosts: Post[] = [
         />
         <figcaption class="muted">Libur tim di Pulau Tabuhan, 2026.</figcaption>
       </figure>
-    </div>
+      <div class="team-story">
+        <blockquote class="pull">
+          <p>Biasanya sibuk bikin momen indah buat orang lain, kali ini giliran memori kami sendiri yang diabadikan.</p>
+          <cite class="muted">studio by KAMI, di Instagram</cite>
+        </blockquote>
+        <figure class="mk-print team-strip">
+          <img
+            src="/img/tim-02.jpg"
+            srcset="/img/tim-02-480.jpg 480w, /img/tim-02-900.jpg 900w, /img/tim-02.jpg 1440w"
+            sizes="(max-width: 760px) calc(100vw - 40px), (max-width: 960px) 1072px, 640px"
+            alt="Tim studio by KAMI berpegangan tangan membentuk satu barisan panjang di tepi air Pulau Tabuhan"
+            width="1440"
+            height="600"
+            loading="lazy"
+            decoding="async"
+          />
+        </figure>
+      </div>
+    </section>
 
-    {/*
-     * Their sentence, not one written for them. This repo has no business
-     * inventing a culture statement on the owner's behalf, and it does not have
-     * to: the caption on DZAFszjvvb6 says the thing a paragraph of agency copy
-     * would have been trying to say.
-     */}
-    {/*
-     * The one place the per-word text effect is used.
-     *
-     * Chimera reserves its tokenized reveal for the lines it wants read rather
-     * than scanned, and on this page that is the team's own sentence — it is
-     * the only display-sized copy below the fold, and the only line here nobody
-     * on this project wrote. Setting it a word at a time is the closest the
-     * type system gets to reading it aloud.
-     */}
-    <blockquote class="pull">
-      <TextReveal
-        as="p"
-        stagger={0.05}
-        text="Biasanya sibuk bikin momen indah buat orang lain, kali ini giliran memori kami sendiri yang diabadikan."
-      />
-      {/*
-       * The attribution follows the sentence rather than arriving with it. Its
-       * delay is the length of the word stagger, so it lands as the last word
-       * of the quote settles instead of sitting there waiting to be credited.
-       */}
-      <cite class="muted ui" data-reveal data-reveal-y="16" style="--reveal-delay: 0.5s">
-        studio by KAMI, di Instagram
-      </cite>
-    </blockquote>
+    <SocialProof
+      vertical={vertical}
+      posts={teamPosts}
+      handle={studioHandle}
+      heading="Keseharian tim"
+    />
 
-    {/*
-     * A 12:5 strip, which is the shape the photograph already is rather than a
-     * crop imposed on it — eleven people in a line need the width, and boxing
-     * them into anything squarer would cut the ends off the line. Lazy: it sits
-     * below the quote and nobody sees it before they scroll.
-     */}
-    {/*
-     * The full treatment, on the one image that can carry it: below the fold,
-     * lazy, and not the LCP element.
-     *
-     * The drift is on the outer element and the resolve on the inner one, so
-     * the scroll transform moves the clipping box while the picture settles
-     * inside it. Two elements rather than one on purpose — a single node
-     * carrying both would have the two transforms overwriting each other.
-     */}
-    <div data-parallax>
-      <figure class="strip" data-reveal-media>
-        <img
-          src="/img/tim-02.jpg"
-          alt="Tim studio by KAMI berpegangan tangan membentuk satu barisan panjang di tepi air Pulau Tabuhan"
-          width="1440"
-          height="600"
-          loading="lazy"
-          decoding="async"
-        />
-      </figure>
-    </div>
-  </section>
-
-  <InstagramPosts
-    vertical={vertical}
-    posts={teamPosts}
-    handle={studioHandle}
-    heading="Keseharian tim"
-  />
-
-  <section class="wrap section">
-    <SectionHeader heading="Usaha kami" label="Vertikal" />
-    {/*
-     * The stagger, at Chimera's own steps: 0, 0.1s, 0.2s across three tiles.
-     * The reference hand-sets these per element rather than computing a ramp,
-     * and three is exactly the count its own card rows use, so the delays are
-     * indexed off its list instead of multiplied out.
-     */}
-    <ul class="grid">
-      {
-        others.map((v, i) => (
-          <li
-            class="card tile"
-            data-reveal
-            data-reveal-y="16"
-            style={`--reveal-delay: ${[0, 0.1, 0.2][i] ?? 0.2}s`}
-          >
+    <section class="root-business">
+      <h2>Usaha kami</h2>
+      <ul class="biz-grid">
+        {others.map((v) => (
+          <li class="tile">
+            <span class="tile-icon"><Icon name={tileIcon[v.id] ?? "store"} size={20} /></span>
             <h3>{v.displayName}</h3>
-            {/*
-             * The description rather than the tagline. Both are in the
-             * catalogue and they overlap — "Self photo studio di Banyuwangi"
-             * against "Self photo studio, photobox, dan pas foto di Jajag,
-             * Banyuwangi…" — so printing both put the same sentence on the
-             * card twice, once shorter. The longer one is the one that
-             * answers whether this is the business you were looking for.
-             */}
             <p class="muted">{v.description}</p>
-            <a class="ui go" href={`https://${v.hostname}`}>
+            <a class="tile-link" href={`https://${v.hostname}`}>
               Buka {v.hostname}
+              <Icon name="arrow-up-right" size={14} />
             </a>
           </li>
-        ))
-      }
-    </ul>
-  </section>
-
-  <Faq vertical={vertical} />
+        ))}
+      </ul>
+    </section>
+  </div>
+  <Fragment slot="footer"><SiteFooter vertical={vertical} /></Fragment>
 </BaseLayout>
 
+<style is:global>
+  body:has(.root-home) {
+    --ground: #FAF8F4;
+    --surface: #ffffff;
+    --text: #181614;
+    --muted: #494949;
+    --line: #d7d1c9;
+    --accent: #181614;
+    --accent-hover: #2E2A26;
+  }
+</style>
+
 <style>
-  .hero {
-    margin-block: var(--space-12) var(--space-section);
-  }
+  .root-home .mk-hero h1 { font-size: clamp(38px, 4.2vw, 60px); }
 
-  .lede {
-    font-size: 18px;
-    color: var(--muted);
-  }
+  .root-triptych { max-width: 420px; justify-self: end; }
 
-  .plate {
+  .mk-print {
     margin: 0;
+    padding: 3% 3% 4%;
+    background: white;
+    box-shadow: 0 2px 4px #18161412, 0 14px 30px -10px #372a1c35;
   }
 
-  /*
-   * The drift's travel, reserved as padding rather than as margin.
-   *
-   * `[data-parallax]` reserves it with `margin-block`, and on this element that
-   * reserves nothing: the wrapper's margin is between siblings, so it collapses
-   * with the section heading's own 32px above and the pull-quote's above-margin
-   * below, and `max(32, 32)` is 32. `flow-root` does not help — it stops the
-   * *child's* margin collapsing through the wrapper, which is the case the strip
-   * has and this one does not, because `.plate` sets `margin: 0` and so brings
-   * no internal spacing of its own into the box.
-   *
-   * Measured on the built page before this rule: 32px of clearance at rest fell
-   * to 6px on a phone and 8px at 1440 at the top of the drift's range — the
-   * photograph sliding up into the heading it belongs to. Padding does not
-   * collapse, so the same figure spent here actually holds the gap open, and the
-   * minimum across the whole range comes back to the designed 32px.
-   *
-   * `--drift` only exists inside the `@supports (animation-timeline: view())`
-   * block in tokens.css. Where the timeline is unsupported the variable is
-   * undefined, the padding resolves to nothing, and an element that is not going
-   * to move reserves no room for travel it will not make.
-   */
-  .drift {
-    margin-block: 0;
-    padding-block: var(--drift);
-  }
-
-  .plate img {
+  .mk-print img {
     display: block;
     width: 100%;
     height: auto;
-    /*
-     * Stated on the box as well as on the element, so the space is reserved at
-     * the right shape before the JPEG arrives. The file is already 3:2, so this
-     * crops nothing; it exists to keep the section from reflowing on a slow
-     * connection, which is most of this traffic.
-     */
-    aspect-ratio: 4 / 3;
-    object-fit: cover;
-    border-radius: var(--radius);
-    background: var(--line);
   }
 
-  figcaption {
-    margin-top: var(--space-3);
-    font-size: 14px;
+  .mk-print figcaption {
+    margin-top: 10px;
+    font-size: 13px;
   }
 
-  /*
-   * The figure clips and carries the radius, because the picture inside it
-   * starts 10% oversized — see `[data-reveal-media]` in tokens.css. Clipping a
-   * scaled child against a square box would show square corners for a second
-   * and a half on an image the page rounds, so the radius has to sit on the
-   * box that does the clipping rather than on the image.
-   */
-  .strip {
-    margin: var(--space-8) 0 0;
-    overflow: hidden;
-    border-radius: var(--radius);
-    background: var(--line);
-  }
+  .team-main img { aspect-ratio: 1354 / 1026; object-fit: cover; }
 
-  .strip img {
-    display: block;
-    width: 100%;
-    height: auto;
-    aspect-ratio: 12 / 5;
-    object-fit: cover;
-  }
+  .team-story { margin-top: 28px; }
 
   .pull {
-    margin: var(--space-8) 0 0;
+    margin: 0 0 28px;
     max-width: 30ch;
   }
 
-  .pull :global(p) {
-    margin: 0 0 var(--space-3);
+  .pull p {
+    margin: 0 0 12px;
     font-size: clamp(22px, 1.6vw + 16px, 30px);
     line-height: 1.25;
-    letter-spacing: -0.02em;
+    letter-spacing: -.02em;
     text-wrap: balance;
   }
 
   cite {
-    /*
-     * Block, and not only for the line break. `cite` is inline by default, and
-     * transforms do not apply to non-replaced inline boxes — the reveal's
-     * translate would be silently dropped and this line alone would fade
-     * without moving.
-     */
     display: block;
     font-style: normal;
   }
 
-  .grid {
+  .team-strip img { aspect-ratio: 12 / 5; object-fit: cover; }
+
+  .biz-grid {
     display: grid;
-    gap: var(--space-4);
+    grid-template-columns: 1fr;
+    gap: 16px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  @media (min-width: 768px) {
-    .grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-
-  /*
-   * Pushed off the left margin on wide screens, against the full-width picture
-   * above it. The reference this borrows from is asymmetric everywhere, and a
-   * quote centred under its own photograph is the one arrangement that reads as
-   * a caption rather than as a second voice.
-   */
-  @media (min-width: 960px) {
-    .pull {
-      margin-top: var(--space-12);
-      margin-left: auto;
-      max-width: 34ch;
-    }
-  }
-
-  /*
-   * The card is the grid item itself. It used to be a `div` inside the `li`,
-   * because the reveal needed an element of its own to animate; a plain
-   * attribute needs no such wrapper, so the extra box is gone and with it the
-   * `height: 100%` that was propping the row up. Flex stretch does that now,
-   * which is what it was always for.
-   */
   .tile {
     display: flex;
     flex-direction: column;
-    padding: var(--space-6);
+    padding: 20px;
+    background: white;
+    border-top: 1px solid var(--line);
+  }
+
+  .tile-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin-bottom: 16px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--accent);
+    background: white;
   }
 
   .tile h3 {
-    margin-bottom: var(--space-2);
+    margin: 0 0 8px;
     font-size: 20px;
-    letter-spacing: -0.02em;
+    letter-spacing: -.02em;
   }
 
   .tile p {
-    /* The global 68ch measure is wider than the column, so it never applies. */
-    margin-bottom: var(--space-6);
+    margin: 0 0 24px;
     font-size: 15px;
   }
 
-  .tile a {
+  .tile-link {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
-    min-height: var(--tap);
-    /* Holds the link to the bottom edge however long the description runs. */
+    gap: 6px;
+    min-height: 44px;
     margin-top: auto;
-    text-decoration: none;
-  }
-
-  /*
-   * Drawn rather than typed, so it cannot be read out as the word "arrow" by a
-   * screen reader announcing the link.
-   */
-  .go::after {
-    content: "";
-    width: 0.5em;
-    height: 0.5em;
-    border-top: 1.5px solid currentColor;
-    border-right: 1.5px solid currentColor;
-    transform: rotate(45deg);
-    /* Chimera's UI transition: 0.4s, its own curve. */
-    transition: transform var(--dur-ui) var(--ease-reveal);
-  }
-
-  .tile a:hover,
-  .tile a:focus-visible {
-    text-decoration: underline;
+    font-weight: 600;
     text-underline-offset: 4px;
   }
 
-  .tile:hover .go::after {
-    transform: rotate(45deg) translate(2px, -2px);
+  .tile-link :global(.ic) { color: var(--accent); }
+
+  @media (min-width: 640px) {
+    .biz-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  @media (min-width: 960px) {
+    .biz-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .team-story {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 24px;
+      align-items: end;
+    }
+    .pull { grid-column: 1 / span 4; margin: 0; }
+    .team-story .team-strip { grid-column: 5 / -1; }
   }
 </style>

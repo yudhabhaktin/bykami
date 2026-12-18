@@ -1,0 +1,236 @@
+---
+import { instagramUrl, tiktokUrl, valueOf, verticals, type Vertical } from "@bykami/content";
+import Mark from "./Mark.astro";
+import Icon from "./Icon.astro";
+
+interface Props {
+  vertical: Vertical;
+}
+
+const { vertical } = Astro.props;
+const others = verticals.filter((v) => v.id !== vertical.id);
+const parent = others.find((v) => v.hostname === "bykami.id");
+const rest = others.filter((v) => v !== parent);
+const instagram = vertical.social?.instagram ? valueOf(vertical.social.instagram) : undefined;
+const tiktok = vertical.social?.tiktok ? valueOf(vertical.social.tiktok) : undefined;
+---
+
+<header class="site-header">
+  <a class="sh-skip" href="#main">Lewati ke konten</a>
+  <svg class="sh-vector" viewBox="0 0 260 140" aria-hidden="true" focusable="false">
+    <circle cx="210" cy="70" r="95" stroke-dasharray="4 10" />
+    <circle cx="210" cy="70" r="78" />
+    <circle cx="210" cy="70" r="34" stroke-dasharray="2 7" />
+    <g>
+      <path d="M244 -.2V140.2" transform="rotate(0 210 70)" />
+      <path d="M244 -.2V140.2" transform="rotate(60 210 70)" />
+      <path d="M244 -.2V140.2" transform="rotate(120 210 70)" />
+      <path d="M244 -.2V140.2" transform="rotate(180 210 70)" />
+      <path d="M244 -.2V140.2" transform="rotate(240 210 70)" />
+      <path d="M244 -.2V140.2" transform="rotate(300 210 70)" />
+    </g>
+  </svg>
+
+  <div class="wrap sh-inner">
+    <a class="sh-brand" href="/">
+      <Mark size={28} />
+      <span class="sh-short">{vertical.shortName}</span>
+      <span class="sh-full">{vertical.displayName}</span>
+    </a>
+
+    <div class="sh-right">
+      <nav class="sh-nav" aria-label="Vertikal lain">
+        <ul>
+          {parent && (
+            <li class="sh-parent-item">
+              <a class="sh-parent" href={`https://${parent.hostname}`} title="Landing page by KAMI">
+                {parent.displayName}
+                <Icon name="arrow-up-right" size={13} />
+              </a>
+            </li>
+          )}
+          {rest.map((v) => (
+            <li>
+              <a href={`https://${v.hostname}`}>{v.displayName}</a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      {(instagram || tiktok) && (
+        <div class="sh-social">
+          {instagram && (
+            <a href={instagramUrl(instagram)} rel="me noopener" aria-label={`Instagram @${instagram}`}>
+              <Icon name="instagram" size={17} />
+            </a>
+          )}
+          {tiktok && (
+            <a href={tiktokUrl(tiktok)} rel="me noopener" aria-label={`TikTok @${tiktok}`}>
+              <Icon name="tiktok" size={17} />
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  </div>
+</header>
+
+<style>
+  .site-header {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    color: var(--text);
+  }
+
+  .sh-skip {
+    position: absolute;
+    left: var(--space-4);
+    top: -80px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .sh-skip:focus { top: 8px; }
+
+  .sh-vector {
+    position: absolute;
+    z-index: -1;
+    top: -52px;
+    right: -74px;
+    width: 250px;
+    height: auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--text);
+    opacity: .12;
+    pointer-events: none;
+  }
+
+  .sh-vector * { vector-effect: non-scaling-stroke; }
+
+  .sh-inner {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px var(--space-4);
+    min-height: 68px;
+    padding-block: 12px;
+  }
+
+  .sh-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding-block: 6px;
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    line-height: 1.15;
+    text-decoration: none;
+  }
+
+  .sh-full { display: none; }
+
+  .sh-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px var(--space-6);
+  }
+
+  .sh-nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 clamp(12px, 2vw, 24px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sh-nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 2px;
+    color: var(--muted);
+    font-size: 14px;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 160ms cubic-bezier(.2, 0, 0, 1);
+  }
+
+  .sh-nav a:hover,
+  .sh-nav a:focus-visible {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .sh-nav .sh-parent {
+    gap: 3px;
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .sh-parent :global(.ic) { color: var(--accent); vertical-align: -.14em; }
+
+  .sh-nav .sh-parent:hover,
+  .sh-nav .sh-parent:focus-visible { color: var(--accent); }
+
+  .sh-social { display: flex; gap: var(--space-2); }
+
+  .sh-social a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+    transition: border-color 160ms cubic-bezier(.2, 0, 0, 1), color 160ms cubic-bezier(.2, 0, 0, 1);
+  }
+
+  .sh-social a:hover,
+  .sh-social a:focus-visible {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  @media (min-width: 768px) {
+    .sh-short { display: none; }
+    .sh-full { display: inline; }
+  }
+
+  @media (max-width: 767px) {
+    .sh-nav li:not(.sh-parent-item) { display: none; }
+    .sh-vector { display: none; }
+    .sh-right { gap: 6px; }
+    .sh-social { gap: 6px; }
+    .sh-inner { min-height: 64px; padding-block: 10px; }
+  }
+</style>

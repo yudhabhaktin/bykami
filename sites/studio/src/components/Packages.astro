@@ -1,0 +1,183 @@
+---
+import { valueOf, type Vertical } from "@bykami/content";
+import Icon from "@bykami/ui/Icon.astro";
+
+interface Props { vertical: Vertical }
+const { vertical } = Astro.props;
+const whatsapp = vertical.nap && valueOf(vertical.nap.whatsapp);
+
+// Match shared PriceList formatting and fallback descriptions.
+const idr = new Intl.NumberFormat("id-ID", {
+  style: "currency",
+  currency: "IDR",
+  maximumFractionDigits: 0,
+});
+
+function roleFor(max: number): string {
+  if (max <= 1) return "Untuk sendiri";
+  if (max <= 2) return "Untuk berdua";
+  if (max <= 4) return "Untuk grup kecil";
+  if (max <= 6) return "Untuk grup";
+  return "Untuk rombongan";
+}
+
+const rows = vertical.offerings
+  .slice()
+  .sort((a, b) => a.orderIndex - b.orderIndex)
+  .map((o) => {
+    const price = valueOf(o.priceIDR);
+    const duration = o.durationMinutes ? valueOf(o.durationMinutes) : undefined;
+    const heads = o.headcount ? valueOf(o.headcount) : undefined;
+    const prints = o.printsIncluded ? valueOf(o.printsIncluded) : undefined;
+
+    const specs: { label: string; value: string }[] = [];
+    if (duration !== undefined) specs.push({ label: "Durasi", value: `${duration} menit` });
+    if (heads !== undefined) {
+      specs.push({
+        label: "Kapasitas",
+        value: heads.min === heads.max ? `${heads.max} orang` : `${heads.min}–${heads.max} orang`,
+      });
+    }
+    if (prints !== undefined) specs.push({ label: "Cetak", value: `${prints} cetak` });
+
+    const blurb = o.description ?? (heads !== undefined ? roleFor(heads.max) : undefined);
+
+    return {
+      id: o.id,
+      line: o.serviceLine,
+      name: o.name,
+      blurb,
+      price: price === undefined ? null : idr.format(price),
+      specs,
+    };
+  });
+
+const groups: { id: string; title: string; icon: "smile" | "camera" | "contact" | "video"; lines: string[] }[] = [
+  { id: "self-photo", title: "Self Photo", icon: "smile", lines: ["self-photo"] },
+  { id: "photobox", title: "Photobox", icon: "camera", lines: ["photobox"] },
+  { id: "pas-foto", title: "Pas Foto", icon: "contact", lines: ["pas-foto"] },
+  { id: "outdoor", title: "Foto & Video", icon: "video", lines: ["outdoor-photographer", "videographer"] },
+];
+
+const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as const;
+---
+
+<section id="harga">
+  <svg class="bg-reel" viewBox="0 0 420 150" aria-hidden="true" focusable="false">
+    <rect x="1" y="1" width="418" height="148" rx="9" />
+    <g>
+      <rect x="22" y="30" width="84" height="90" rx="3" /><rect x="118" y="30" width="84" height="90" rx="3" /><rect x="214" y="30" width="84" height="90" rx="3" /><rect x="310" y="30" width="84" height="90" rx="3" />
+    </g>
+    <g>
+      <circle cx="30" cy="14" r="3" /><circle cx="66" cy="14" r="3" /><circle cx="114" cy="14" r="3" /><circle cx="150" cy="14" r="3" /><circle cx="210" cy="14" r="3" /><circle cx="246" cy="14" r="3" /><circle cx="306" cy="14" r="3" /><circle cx="342" cy="14" r="3" />
+      <circle cx="30" cy="136" r="3" /><circle cx="66" cy="136" r="3" /><circle cx="114" cy="136" r="3" /><circle cx="150" cy="136" r="3" /><circle cx="210" cy="136" r="3" /><circle cx="246" cy="136" r="3" /><circle cx="306" cy="136" r="3" /><circle cx="342" cy="136" r="3" />
+    </g>
+  </svg>
+  <h2>Paket & harga</h2>
+  <div class="tabs" aria-label="Jenis layanan">
+    {groups.map(g => <a id={`tab-${g.id}`} href={`#${g.id}`}><Icon name={g.icon} size={18} />{g.title}</a>)}
+  </div>
+  {groups.map(g => (
+    <section data-group id={g.id}>
+      <h3>{g.title}</h3>
+      {g.id === "outdoor" && <p>Untuk sesi outdoor, tanyakan harga sesuai kebutuhanmu lewat WhatsApp.</p>}
+      {(g.id === "self-photo" ? ["Basic", "Motif"] : [""]).map(kind => (
+        <Fragment>
+          {kind && <h4>{kind}</h4>}
+          <ul>
+            {rows.filter(r => g.lines.includes(r.line ?? "") &&
+              (!kind || r.id.startsWith("motif-") === (kind === "Motif"))).map(r => (
+              <li data-offering={r.id}>
+                <strong>{r.name}</strong>
+                <p>{r.blurb}</p>
+                {g.id === "outdoor" ? (
+                  <a class="quote" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Halo, boleh tanya harga " + r.name + "?")}`}><Icon name="message-circle" size={16} />Tanya harga via WhatsApp</a>
+                ) : (
+                  <div class="offer">
+                    <div class="rate">{r.price}<small>
+                      {g.id === "photobox" || r.id === "pas-foto" ? " per orang" : g.id === "pas-foto" ? " per 2 orang" : ""}
+                    </small></div>
+                    <a class="book" href="/booking">Pilih jadwal</a>
+                  </div>
+                )}
+                {!!r.specs.length && <dl>{r.specs.map(s => (
+                  <Fragment><dt><Icon name={specIcons[s.label as keyof typeof specIcons]} size={15} />{s.label}</dt><dd>{s.value}</dd></Fragment>
+                ))}</dl>}
+              </li>
+            ))}
+          </ul>
+        </Fragment>
+      ))}
+    </section>
+  ))}
+</section>
+
+<script>
+  const list = document.querySelector<HTMLElement>("#harga .tabs")!;
+  const tabs = Array.from(list.querySelectorAll("a"));
+  const panels = tabs.map(tab => document.querySelector<HTMLElement>(tab.hash)!);
+  function select(index: number) {
+    tabs.forEach((tab, i) => {
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      panels[i]!.hidden = i !== index;
+    });
+  }
+  list.setAttribute("role", "tablist");
+  tabs.forEach((tab, i) => {
+    const panel = panels[i]!;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+    panel.tabIndex = 0;
+    tab.addEventListener("click", event => {
+      event.preventDefault();
+      select(i);
+    });
+    tab.addEventListener("keydown", event => {
+      const keys: Record<string, number> = {
+        ArrowRight: (i + 1) % tabs.length,
+        ArrowLeft: (i + tabs.length - 1) % tabs.length,
+        Home: 0, End: tabs.length - 1, " ": i, Enter: i,
+      };
+      const next = keys[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      select(next);
+      tabs[next]!.focus();
+    });
+  });
+  select(Math.max(0, tabs.findIndex(tab => tab.hash === location.hash)));
+</script>
+
+<style>
+  #harga {position:relative; isolation:isolate}
+  .bg-reel {position:absolute; z-index:-1; right:0; top:-28px; width:360px; max-width:42%; height:auto; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; color:var(--text); opacity:.16; pointer-events:none}
+  .bg-reel * {vector-effect:non-scaling-stroke}
+  @media(max-width:760px){.bg-reel {display:none}}
+  .tabs {display:flex; flex-wrap:wrap; border-bottom:1px solid var(--line); margin-bottom:28px}
+  .tabs a {display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:12px 22px; text-decoration:none; font-weight:600; text-align:center; transition:color 160ms cubic-bezier(.2,0,0,1), box-shadow 160ms cubic-bezier(.2,0,0,1)}
+  .tabs a :global(.ic) {flex:none}
+  .tabs a:hover, .tabs [aria-selected=true] {color:var(--accent); box-shadow:inset 0 -3px}
+  [role=tabpanel] h3 {position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0}
+  h4 {font-size:22px; margin:28px 0 12px}
+  ul {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:16px; list-style:none; padding:0}
+  li {display:flex; flex-direction:column; padding:20px; background:white; border-top:1px solid var(--line)}
+  strong {font-size:18px}
+  p {color:var(--muted); margin:6px 0 20px}
+  .offer {margin-top:auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 14px}
+  .quote {margin-top:auto; color:var(--accent); font-weight:600; min-height:44px; display:inline-flex; align-items:center; gap:7px; transition:color 160ms cubic-bezier(.2,0,0,1)}
+  .rate {font-size:26px; letter-spacing:-.04em; color:var(--text); font-weight:600}
+  .book {display:inline-flex; align-items:center; min-height:44px; padding-inline:16px; background:var(--accent); color:white; font-weight:600; text-decoration:none; border-radius:999px; transition:background-color 160ms cubic-bezier(.2,0,0,1), transform 80ms cubic-bezier(.2,0,0,1)}
+  .book:hover {background:#7E1F22}
+  .book:active {transform:translateY(1px)}
+  small {font-size:14px; letter-spacing:normal; font-weight:400}
+  dl {display:grid; grid-template-columns:auto auto; row-gap:4px; padding-top:12px; margin-bottom:0; font-size:15px}
+  dt {display:inline-flex; align-items:center; gap:7px; color:var(--muted)}
+  dt :global(.ic) {color:var(--accent); opacity:.9; flex:none}
+  dd {text-align:right; margin:0}
+  @keyframes panel-in {from {opacity:0; transform:translateY(4px)}}
+  @media (prefers-reduced-motion:no-preference) { [role=tabpanel]:not([hidden]) {animation:panel-in 220ms var(--ease-reveal)} }
+  @media(max-width:640px){.tabs a {width:50%; padding-inline:0}}
+</style>

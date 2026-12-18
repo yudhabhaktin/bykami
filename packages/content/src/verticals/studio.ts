@@ -108,7 +108,7 @@ export const studio: Vertical = {
     // A shortlink, which is not ideal — it resolves through Google and cannot be
     // read to check the coordinates. It is what the studio published, so it is
     // what a customer following directions actually used.
-    mapsUrl: unverified("https://maps.app.goo.gl/FPPUVrMcq2NRFAVS8", BOOKING),
+    mapsUrl: verified("https://maps.app.goo.gl/w4JVKKR2VUjhZdBM7?g_st=ic", "owner, 2026-12-19 — supplied the current Google Maps share link"),
     // Every day, 09.00–21.00. The studio's own TikTok captions say so and the
     // owner confirmed it — which is the order that mattered, because those same
     // captions were the source that got the village wrong. A source being right

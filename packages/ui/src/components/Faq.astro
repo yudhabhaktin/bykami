@@ -1,18 +1,12 @@
 ---
 import { valueOf, type Vertical } from "@bykami/content";
-import SectionHeader from "./SectionHeader.astro";
+import Icon from "./Icon.astro";
 
 /**
- * FAQ depth is the LLM retrieval surface, and it is the widest gap in the local
- * competitive set — the strongest competitor publishes 55 real Q&As, most publish
- * none.
- *
- * Questions with no answer yet are omitted entirely. A question rendered with
- * "coming soon" is worse than absent: it wastes the retrieval surface and tells a
- * customer the business does not know its own policy.
- *
- * Uses <details> so it works with JavaScript disabled — the crawl path this whole
- * project exists to serve.
+ * Answered FAQs only. Questions with no answer yet are omitted entirely; a
+ * question rendered with "coming soon" wastes the retrieval surface.
+ * Native details/summary, with a rotating chevron that is a hint, never the
+ * only state indicator.
  */
 interface Props {
   vertical: Vertical;
@@ -28,53 +22,57 @@ const answered = vertical.faqs
 
 {
   answered.length > 0 && (
-    <section id="faq" class="wrap section">
-      <SectionHeader heading={heading} label="FAQ" />
-      <ul>
-        {/*
-         * No stagger here, unlike the price cards. The FAQ is one column of
-         * rows, so each is observed and revealed on its own as it arrives —
-         * a delay indexed off the list would only postpone rows that are
-         * already arriving one at a time.
-         */}
+    <section id="faq" class="mk-split faq">
+      <h2>{heading}</h2>
+      <div class="faq-list">
         {answered.map((f) => (
-          <li class="card" data-reveal data-reveal-y="16">
-            <details>
-              <summary>{f.question}</summary>
-              <p class="muted">{f.text}</p>
-            </details>
-          </li>
+          <details>
+            <summary>
+              {f.question}
+              <Icon name="chevron-down" size={18} class="faq-chevron" />
+            </summary>
+            <p class="muted">{f.text}</p>
+          </details>
         ))}
-      </ul>
+      </div>
     </section>
   )
 }
 
 <style>
+  .faq-list { min-width: 0; }
 
-  ul {
-    display: grid;
-    gap: var(--space-3);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  li {
-    padding: 0;
-  }
+  details { border-bottom: 1px solid var(--line); }
 
   summary {
     display: flex;
     align-items: center;
-    min-height: var(--tap);
-    padding: var(--space-3) var(--space-4);
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 0;
+    font-size: 18px;
     font-weight: 600;
+    list-style: none;
     cursor: pointer;
   }
 
-  p {
-    margin: 0;
-    padding: 0 var(--space-4) var(--space-4);
+  summary::-webkit-details-marker { display: none; }
+
+  :global(.faq-chevron) {
+    color: var(--muted);
+    transition: transform 180ms var(--ease-reveal), color 180ms linear;
+  }
+
+  details[open] :global(.faq-chevron) {
+    color: var(--accent);
+    transform: rotate(180deg);
+  }
+
+  details p { margin: 0 0 18px; }
+
+  @keyframes faq-in { from { opacity: 0; transform: translateY(-4px); } }
+
+  @media (prefers-reduced-motion: no-preference) {
+    details[open] p { animation: faq-in 200ms var(--ease-reveal); }
   }
 </style>
