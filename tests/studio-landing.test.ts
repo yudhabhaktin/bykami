@@ -55,7 +55,7 @@ it("retains six unique prints, both hero links, five steps and nine native answe
 });
 
 it("uses the owner-supplied Google Maps link in the simplified footer", () => {
-  expect(html).toContain('class="studio-footer"');
+  expect(html).toContain('class="site-footer"');
   expect(html).toMatch(
     /<a[^>]*href="https:\/\/maps\.app\.goo\.gl\/w4JVKKR2VUjhZdBM7\?g_st=ic"[^>]*target="_blank"/,
   );
@@ -85,7 +85,7 @@ it("uses one local inline icon family and a drawn photostrip ornament", () => {
 });
 
 it("renders the Studio header consistent with the footer", () => {
-  expect(html).toContain('class="studio-header"');
+  expect(html).toContain('class="site-header"');
   expect(html).not.toMatch(/<header class="nav"/);
   expect(html).toMatch(/<a class="sh-brand"[^>]*href="\/"[^>]*>.*?<span class="sh-full"[^>]*>studio by KAMI<\/span>/s);
   expect(html).toContain('aria-label="Vertikal lain"');

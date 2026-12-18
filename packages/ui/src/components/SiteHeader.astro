@@ -1,12 +1,6 @@
 ---
-import {
-  instagramUrl,
-  tiktokUrl,
-  valueOf,
-  verticals,
-  type Vertical,
-} from "@bykami/content";
-import Mark from "@bykami/ui/Mark.astro";
+import { instagramUrl, tiktokUrl, valueOf, verticals, type Vertical } from "@bykami/content";
+import Mark from "./Mark.astro";
 import Icon from "./Icon.astro";
 
 interface Props {
@@ -15,13 +9,14 @@ interface Props {
 
 const { vertical } = Astro.props;
 const others = verticals.filter((v) => v.id !== vertical.id);
-const parent = others.find((v) => v.hostname === "bykami.id") ?? others[0];
+const parent = others.find((v) => v.hostname === "bykami.id");
 const rest = others.filter((v) => v !== parent);
 const instagram = vertical.social?.instagram ? valueOf(vertical.social.instagram) : undefined;
 const tiktok = vertical.social?.tiktok ? valueOf(vertical.social.tiktok) : undefined;
 ---
 
-<header class="studio-header">
+<header class="site-header">
+  <a class="sh-skip" href="#main">Lewati ke konten</a>
   <svg class="sh-vector" viewBox="0 0 260 140" aria-hidden="true" focusable="false">
     <circle cx="210" cy="70" r="95" stroke-dasharray="4 10" />
     <circle cx="210" cy="70" r="78" />
@@ -62,24 +57,26 @@ const tiktok = vertical.social?.tiktok ? valueOf(vertical.social.tiktok) : undef
         </ul>
       </nav>
 
-      <div class="sh-social">
-        {instagram && (
-          <a href={instagramUrl(instagram)} rel="me noopener" aria-label={`Instagram @${instagram}`}>
-            <Icon name="instagram" size={17} />
-          </a>
-        )}
-        {tiktok && (
-          <a href={tiktokUrl(tiktok)} rel="me noopener" aria-label={`TikTok @${tiktok}`}>
-            <Icon name="tiktok" size={17} />
-          </a>
-        )}
-      </div>
+      {(instagram || tiktok) && (
+        <div class="sh-social">
+          {instagram && (
+            <a href={instagramUrl(instagram)} rel="me noopener" aria-label={`Instagram @${instagram}`}>
+              <Icon name="instagram" size={17} />
+            </a>
+          )}
+          {tiktok && (
+            <a href={tiktokUrl(tiktok)} rel="me noopener" aria-label={`TikTok @${tiktok}`}>
+              <Icon name="tiktok" size={17} />
+            </a>
+          )}
+        </div>
+      )}
     </div>
   </div>
 </header>
 
 <style>
-  .studio-header {
+  .site-header {
     position: relative;
     isolation: isolate;
     overflow: hidden;
@@ -87,6 +84,26 @@ const tiktok = vertical.social?.tiktok ? valueOf(vertical.social.tiktok) : undef
     border-bottom: 1px solid var(--line);
     color: var(--text);
   }
+
+  .sh-skip {
+    position: absolute;
+    left: var(--space-4);
+    top: -80px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .sh-skip:focus { top: 8px; }
 
   .sh-vector {
     position: absolute;

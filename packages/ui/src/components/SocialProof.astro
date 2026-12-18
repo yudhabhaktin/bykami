@@ -1,0 +1,93 @@
+---
+import { postUrl, valueOf, type Post, type Vertical } from "@bykami/content";
+import Icon from "./Icon.astro";
+
+interface Props {
+  vertical: Vertical;
+  heading?: string;
+  posts?: Post[];
+  handle?: string;
+}
+
+const { vertical, heading = "Dari Instagram", posts: given, handle: givenHandle } = Astro.props;
+const posts = given ?? (vertical.social?.posts ? valueOf(vertical.social.posts) : undefined);
+const handle =
+  givenHandle ?? (vertical.social?.instagram ? valueOf(vertical.social.instagram) : undefined);
+---
+
+{
+  posts && posts.length > 0 && (
+    <section class="mk-split sp" id="sosial">
+      <svg class="mk-vector sp-vector" viewBox="0 0 320 250" aria-hidden="true" focusable="false">
+        <rect x="1" y="1" width="318" height="248" rx="8" />
+        <g>
+          <rect x="22" y="22" width="84" height="92" rx="2" /><rect x="118" y="22" width="84" height="92" rx="2" /><rect x="214" y="22" width="84" height="92" rx="2" />
+          <rect x="22" y="132" width="84" height="92" rx="2" /><rect x="118" y="132" width="84" height="92" rx="2" /><rect x="214" y="132" width="84" height="92" rx="2" />
+        </g>
+      </svg>
+      <h2>{heading}</h2>
+      <div class="sp-list">
+        {handle && (
+          <a class="sp-profile" href={`https://www.instagram.com/${handle}/`} rel="me noopener">
+            <Icon name="instagram" size={17} />
+            Instagram @{handle}
+          </a>
+        )}
+        {posts.map((post) => (
+          <a
+            class="sp-post"
+            href={postUrl(post)}
+            rel="noopener noreferrer"
+            aria-label={post.caption ? undefined : `Lihat postingan di Instagram: ${post.shortcode}`}
+          >
+            {post.caption ?? "Lihat postingan di Instagram"}
+            <Icon name="arrow-up-right" size={14} />
+          </a>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+<style>
+  .sp-vector {
+    left: 0;
+    top: 112px;
+    width: 300px;
+    max-width: 36%;
+    height: auto;
+    opacity: .15;
+  }
+
+  .sp-list { display: flex; flex-direction: column; }
+
+  .sp-profile,
+  .sp-post {
+    display: inline-block;
+    padding-block: 10px;
+    line-height: 1.5;
+    text-decoration: none;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .sp-profile { font-weight: 600; }
+
+  .sp-profile :global(.ic) {
+    margin-right: 7px;
+    vertical-align: -.18em;
+    color: var(--accent);
+  }
+
+  .sp-post :global(.ic) {
+    margin-left: 5px;
+    vertical-align: -.12em;
+    color: var(--muted);
+    opacity: .65;
+  }
+
+  .sp-post:hover :global(.ic),
+  .sp-post:focus-visible :global(.ic) { color: var(--accent); opacity: 1; }
+
+  .sp-post:hover,
+  .sp-profile:hover { text-decoration: underline; text-underline-offset: 4px; }
+</style>

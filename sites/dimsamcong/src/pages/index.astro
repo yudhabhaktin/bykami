@@ -1,16 +1,22 @@
 ---
-import { byId } from "@bykami/content";
+import { byId, valueOf } from "@bykami/content";
 import BaseLayout from "@bykami/ui/BaseLayout.astro";
 import Faq from "@bykami/ui/Faq.astro";
-import InstagramPosts from "@bykami/ui/InstagramPosts.astro";
-import PriceList from "@bykami/ui/PriceList.astro";
+import Icon from "@bykami/ui/Icon.astro";
+import SiteFooter from "@bykami/ui/SiteFooter.astro";
+import SiteHeader from "@bykami/ui/SiteHeader.astro";
+import SocialProof from "@bykami/ui/SocialProof.astro";
+import "@bykami/ui/marketing.css";
 
-/**
- * Still no menu source anywhere in the project, so `PriceList` renders nothing.
- * That is the intended behaviour — the page carries the location and the posts
- * rather than an empty menu table or invented dishes.
- */
 const vertical = byId("dimsamcong");
+const address = vertical.nap ? valueOf(vertical.nap.address) : undefined;
+const whatsapp = vertical.nap && vertical.nap.whatsapp ? valueOf(vertical.nap.whatsapp) : undefined;
+const waHref = whatsapp
+  ? `https://wa.me/${whatsapp}?text=${encodeURIComponent("Halo Dimsamcong, boleh minta info menu?")}`
+  : undefined;
+const addressLine = address
+  ? [address.streetAddress, address.addressLocality, address.addressRegion].filter(Boolean).join(", ")
+  : undefined;
 ---
 
 <BaseLayout
@@ -18,26 +24,124 @@ const vertical = byId("dimsamcong");
   title="Dimsamcong Banyuwangi — dimsum dan makanan ringan"
   description="Dimsamcong, dimsum dan makanan ringan di Jajag, Banyuwangi. Satu lokasi dengan studio by KAMI."
 >
-  {/* `.enter` is the CSS half of the reveal system — see tokens.css. */}
-  <section class="wrap hero">
-    <h1 class="enter" style="--enter-y: 32px">Dimsamcong Banyuwangi</h1>
-    <p class="lede enter" style="--enter-delay: 0.1s">{vertical.description}</p>
-  </section>
+  <Fragment slot="header"><SiteHeader vertical={vertical} /></Fragment>
+  <div class="wrap marketing-home dimsamcong-home">
+    <section class="mk-hero">
+      <div class="mk-copy">
+        <h1>Dimsamcong Banyuwangi</h1>
+        <p class="lede">{vertical.description}</p>
+        <div class="mk-actions">
+          {waHref && (
+            <a class="primary" href={waHref} rel="noopener">
+              <Icon name="message-circle" size={18} />Tanya menu via WhatsApp
+            </a>
+          )}
+          <a href="#lokasi">
+            <Icon name="map-pin" size={18} />Lihat lokasi
+          </a>
+        </div>
+        <ul class="mk-facts">
+          <li><Icon name="utensils" size={16} />Dimsum &amp; makanan ringan</li>
+          <li><Icon name="map-pin" size={16} />Jajag, Banyuwangi</li>
+          <li><Icon name="store" size={16} />Satu lokasi dengan studio by KAMI</li>
+        </ul>
+      </div>
+      <div class="mk-art dimsam-art" aria-hidden="true">
+        <svg viewBox="0 0 420 340" aria-hidden="true" focusable="false">
+          <ellipse cx="210" cy="216" rx="150" ry="52" />
+          <path d="M60 216v22c0 28 67 50 150 50s150-22 150-50v-22" />
+          <ellipse cx="210" cy="208" rx="128" ry="40" />
+          <path d="M84 240v20M124 252v20M164 260v20M206 262v20M248 260v20M288 252v20M328 240v20" />
+          <ellipse cx="210" cy="164" rx="140" ry="44" />
+          <path d="M70 164c0-46 62-80 140-80s140 34 140 80" />
+          <path d="M178 84c0-14 14-22 32-22s32 8 32 22" />
+          <path d="M170 44c-8-12 8-20 0-32M210 38c-8-12 8-20 0-32M250 44c-8-12 8-20 0-32" />
+          <path d="M150 118h120" stroke-dasharray="2 8" />
+          <path d="M46 300h16M358 300h16" />
+        </svg>
+      </div>
+    </section>
 
-  <PriceList vertical={vertical} heading="Menu" />
+    <section id="lokasi" class="mk-split location">
+      <h2>Lokasi</h2>
+      <div class="loc">
+        {addressLine && (
+          <p class="loc-line">
+            <span class="loc-ico"><Icon name="map-pin" size={20} /></span>
+            <span>{addressLine}</span>
+          </p>
+        )}
+        <p class="loc-line">
+          <span class="loc-ico"><Icon name="store" size={20} /></span>
+          <span>
+            Satu lokasi dengan
+            <a class="loc-link" href="https://studio.bykami.id/" rel="noopener">
+              studio by KAMI <Icon name="arrow-up-right" size={14} />
+            </a>
+          </span>
+        </p>
+      </div>
+    </section>
 
-  <InstagramPosts vertical={vertical} />
+    <SocialProof vertical={vertical} heading="Kabar Dimsamcong" />
 
-  <Faq vertical={vertical} />
+    <Faq vertical={vertical} />
+  </div>
+  <Fragment slot="footer"><SiteFooter vertical={vertical} /></Fragment>
 </BaseLayout>
 
+<style is:global>
+  body:has(.dimsamcong-home) {
+    --ground: #FAF8F4;
+    --surface: #ffffff;
+    --text: #181614;
+    --muted: #494949;
+    --line: #d7d1c9;
+    --accent: #8A3A1B;
+    --accent-hover: #6F2D13;
+  }
+</style>
+
 <style>
-  .hero {
-    margin-block: var(--space-12) var(--space-section);
+  .dimsam-art { max-width: 420px; justify-self: end; }
+
+  .loc { display: grid; gap: 16px; }
+
+  .loc-line {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.5;
   }
 
-  .lede {
-    font-size: 18px;
-    color: var(--muted);
+  .loc-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--accent);
+    background: white;
+  }
+
+  .loc-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    color: var(--accent);
+    font-weight: 600;
+    text-underline-offset: 4px;
+  }
+
+  .loc-link :global(.ic) { vertical-align: -.14em; }
+
+  @media (min-width: 640px) {
+    .loc-line { align-items: center; }
   }
 </style>

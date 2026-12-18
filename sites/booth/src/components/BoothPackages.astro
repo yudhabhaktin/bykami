@@ -1,0 +1,235 @@
+---
+import { valueOf, type Vertical } from "@bykami/content";
+import Icon from "@bykami/ui/Icon.astro";
+
+interface Props {
+  vertical: Vertical;
+  whatsapp?: string;
+}
+
+const { vertical, whatsapp } = Astro.props;
+
+const idr = new Intl.NumberFormat("id-ID", {
+  style: "currency",
+  currency: "IDR",
+  maximumFractionDigits: 0,
+});
+
+type GroupIcon = "camera" | "printer" | "infinity" | "sparkles";
+
+const groups: { id: string; title: string; icon: GroupIcon; ids: string[] }[] = [
+  {
+    id: "unlimited-photo",
+    title: "Unlimited Photo",
+    icon: "camera",
+    ids: ["unlimited-photo-2j", "unlimited-photo-3j", "unlimited-photo-4j"],
+  },
+  {
+    id: "limited-print",
+    title: "Limited Print",
+    icon: "printer",
+    ids: ["limited-print-200", "limited-print-300", "limited-print-400"],
+  },
+  {
+    id: "unlimited-print",
+    title: "Unlimited Print",
+    icon: "infinity",
+    ids: ["unlimited-print-2j", "unlimited-print-3j", "unlimited-print-4j"],
+  },
+  {
+    id: "addon",
+    title: "Tambahan opsional",
+    icon: "sparkles",
+    ids: ["addon-cover-frame", "addon-creative-space"],
+  },
+];
+
+const specIcons = { Durasi: "clock", Cetak: "printer" } as const;
+
+const byId = new Map(vertical.offerings.map((o) => [o.id, o]));
+
+const rowsFor = (ids: string[]) =>
+  ids.flatMap((id) => {
+    const o = byId.get(id);
+    if (!o) return [];
+    const priceNum = valueOf(o.priceIDR);
+    const price = priceNum === undefined ? undefined : idr.format(priceNum);
+    const duration = o.durationMinutes ? valueOf(o.durationMinutes) : undefined;
+    const prints = o.printsIncluded ? valueOf(o.printsIncluded) : undefined;
+    const specs: { label: string; value: string }[] = [];
+    if (duration !== undefined) specs.push({ label: "Durasi", value: `${duration} menit` });
+    if (prints !== undefined) specs.push({ label: "Cetak", value: `${prints} cetak` });
+    const text = `Halo booth by KAMI, saya mau tanya paket ${o.name}${price ? ` (${price})` : ""} untuk acara saya.`;
+    return [{
+      id: o.id,
+      name: o.name,
+      blurb: o.description,
+      price,
+      specs,
+      waHref: whatsapp ? `https://wa.me/${whatsapp}?text=${encodeURIComponent(text)}` : undefined,
+    }];
+  });
+---
+
+<section id="harga" class="booth-packages">
+  <svg class="bp-reel" viewBox="0 0 420 150" aria-hidden="true" focusable="false">
+    <rect x="1" y="1" width="418" height="148" rx="9" />
+    <g>
+      <rect x="22" y="30" width="84" height="90" rx="3" /><rect x="118" y="30" width="84" height="90" rx="3" /><rect x="214" y="30" width="84" height="90" rx="3" /><rect x="310" y="30" width="84" height="90" rx="3" />
+    </g>
+    <g>
+      <circle cx="30" cy="14" r="3" /><circle cx="66" cy="14" r="3" /><circle cx="114" cy="14" r="3" /><circle cx="150" cy="14" r="3" /><circle cx="210" cy="14" r="3" /><circle cx="246" cy="14" r="3" /><circle cx="306" cy="14" r="3" /><circle cx="342" cy="14" r="3" />
+      <circle cx="30" cy="136" r="3" /><circle cx="66" cy="136" r="3" /><circle cx="114" cy="136" r="3" /><circle cx="150" cy="136" r="3" /><circle cx="210" cy="136" r="3" /><circle cx="246" cy="136" r="3" /><circle cx="306" cy="136" r="3" /><circle cx="342" cy="136" r="3" />
+    </g>
+  </svg>
+
+  <h2>Paket photobooth</h2>
+
+  {groups.map((g) => {
+    const rows = rowsFor(g.ids);
+    return (
+      rows.length > 0 && (
+        <section class="pkg-group" aria-labelledby={`pkg-${g.id}`}>
+          <h3 id={`pkg-${g.id}`}><Icon name={g.icon} size={20} />{g.title}</h3>
+          <ul>
+            {rows.map((r) => (
+              <li data-offering={r.id}>
+                <strong>{r.name}</strong>
+                {r.blurb && <p class="muted">{r.blurb}</p>}
+                <div class="offer">
+                  {r.price ? <div class="rate">{r.price}</div> : <div class="rate-ask">Harga spesial</div>}
+                  {r.waHref && (
+                    <a class="inquire" href={r.waHref} rel="noopener" aria-label={`Tanya paket ${r.name} via WhatsApp`}>
+                      <Icon name="message-circle" size={16} />Tanya paket
+                    </a>
+                  )}
+                </div>
+                {r.specs.length > 0 && (
+                  <dl>
+                    {r.specs.map((s) => (
+                      <Fragment>
+                        <dt><Icon name={specIcons[s.label as keyof typeof specIcons]} size={15} />{s.label}</dt>
+                        <dd>{s.value}</dd>
+                      </Fragment>
+                    ))}
+                  </dl>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    );
+  })}
+</section>
+
+<style>
+  #harga { position: relative; isolation: isolate; }
+
+  .bp-reel {
+    position: absolute;
+    z-index: -1;
+    top: -28px;
+    right: 0;
+    width: 360px;
+    max-width: 42%;
+    height: auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--text);
+    opacity: .16;
+    pointer-events: none;
+  }
+
+  .bp-reel * { vector-effect: non-scaling-stroke; }
+
+  .pkg-group { margin-top: 32px; }
+
+  .pkg-group h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+  }
+
+  .pkg-group h3 :global(.ic) { color: var(--accent); flex: none; }
+
+  ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    flex-direction: column;
+    padding: 20px;
+    background: white;
+    border-top: 1px solid var(--line);
+  }
+
+  strong { font-size: 18px; }
+
+  p { margin: 6px 0 20px; font-size: 15px; }
+
+  .offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    margin-top: auto;
+  }
+
+  .rate {
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -.04em;
+    color: var(--text);
+  }
+
+  .rate-ask { font-size: 18px; font-weight: 600; }
+
+  .inquire {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: color 160ms cubic-bezier(.2, 0, 0, 1);
+  }
+
+  .inquire :global(.ic) { flex: none; }
+  .inquire:hover, .inquire:focus-visible { text-decoration: underline; text-underline-offset: 4px; }
+
+  dl {
+    display: grid;
+    grid-template-columns: auto auto;
+    row-gap: 4px;
+    margin: 0;
+    padding-top: 12px;
+    margin-top: 12px;
+    border-top: 1px solid var(--line);
+    font-size: 15px;
+  }
+
+  dt { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+  dt :global(.ic) { color: var(--accent); opacity: .9; flex: none; }
+  dd { margin: 0; text-align: right; }
+
+  @media (max-width: 760px) {
+    .bp-reel { display: none; }
+  }
+</style>

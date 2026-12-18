@@ -1,24 +1,23 @@
 ---
-import { byId } from "@bykami/content";
+import { byId, valueOf } from "@bykami/content";
 import BaseLayout from "@bykami/ui/BaseLayout.astro";
 import Faq from "@bykami/ui/Faq.astro";
-import InstagramPosts from "@bykami/ui/InstagramPosts.astro";
-import PriceList from "@bykami/ui/PriceList.astro";
+import Icon from "@bykami/ui/Icon.astro";
+import SiteFooter from "@bykami/ui/SiteFooter.astro";
+import SiteHeader from "@bykami/ui/SiteHeader.astro";
+import SocialProof from "@bykami/ui/SocialProof.astro";
+import "@bykami/ui/marketing.css";
+import BoothPackages from "../components/BoothPackages.astro";
 
 const vertical = byId("booth");
+const whatsapp = vertical.nap && vertical.nap.whatsapp ? valueOf(vertical.nap.whatsapp) : undefined;
+const waHref = whatsapp
+  ? `https://wa.me/${whatsapp}?text=${encodeURIComponent("Halo booth by KAMI, saya mau tanya ketersediaan tanggal untuk acara saya.")}`
+  : undefined;
 
 /**
  * One real job per occasion, shown as the thing the customer walks away with.
- *
- * Every picture is the booth's own printed output from an event it worked —
- * the school's frame, the couple's strip, the tournament's backdrop — pulled
- * from @boothbykami. That makes this section proof rather than decoration: the
- * three claims below used to be three sentences, and a sentence saying the
- * booth suits a wedding is worth less than the strip it printed at one.
- *
- * Self-hosted rather than embedded, for the same reason the studio gallery is:
- * an Instagram iframe is someone else's markup, costs a third-party script, and
- * shows nothing to a crawler. To swap a picture, drop a 4:5 JPEG over the file.
+ * Every picture is the booth's own printed output from an event it worked.
  */
 const occasions = [
   {
@@ -26,20 +25,25 @@ const occasions = [
     alt: "Hasil cetak photobooth Hari Batik Nasional SMPN 10 Jember: dua siswa berbatik dan bertopi berpose di dalam frame bertema batik",
     title: "Acara sekolah",
     body: "mengabadikan momen bersama teman-teman dan guru.",
+    icon: "graduation-cap",
   },
   {
     src: "/img/pernikahan-01.jpg",
     alt: "Dua strip foto pernikahan Diana dan Hildan dengan nama pasangan, tanggal, dan kode QR galeri",
     title: "Pernikahan",
     body: "kenangan bersama keluarga dan tamu di hari bahagia.",
+    icon: "heart",
   },
   {
     src: "/img/event-01.jpg",
     alt: "Hasil cetak photobooth turnamen padel: empat pemain memegang raket di dalam frame bertema lapangan",
     title: "Event",
     body: "pameran, konser, ulang tahun, sampai acara perusahaan.",
+    icon: "party-popper",
   },
-];
+] as const;
+
+const printSizes = "(max-width: 760px) calc(100vw - 40px), (max-width: 1024px) 30vw, 346px";
 ---
 
 <BaseLayout
@@ -47,153 +51,160 @@ const occasions = [
   title="Sewa Photobooth Banyuwangi, Jember, Bondowoso — booth by KAMI"
   description="Sewa photobooth untuk acara sekolah, pernikahan, dan event. Paket unlimited photo, limited print, dan unlimited print dengan harga lengkap."
 >
-  {/* `.enter` is the CSS half of the reveal system — see tokens.css. */}
-  <section class="wrap hero">
-    <h1 class="enter" style="--enter-y: 32px">Photobooth untuk acaramu</h1>
-    <p class="lede enter" style="--enter-delay: 0.1s">
-      Kami bawa photobooth ke lokasi acaramu di Banyuwangi, Jember, dan Bondowoso.
-      Semua paket sudah termasuk backdrop standar dan desain frame.
-    </p>
-  </section>
+  <Fragment slot="header"><SiteHeader vertical={vertical} /></Fragment>
+  <div class="wrap marketing-home booth-home">
+    <section class="mk-hero">
+      <div class="mk-copy">
+        <h1>Photobooth untuk acaramu</h1>
+        <p class="lede">
+          Kami bawa photobooth ke lokasi acaramu di Banyuwangi, Jember, dan Bondowoso.
+          Semua paket sudah termasuk backdrop standar dan desain frame.
+        </p>
+        <div class="mk-actions">
+          {waHref && (
+            <a class="primary" href={waHref} rel="noopener">
+              <Icon name="message-circle" size={18} />Tanya tanggal via WhatsApp
+            </a>
+          )}
+          <a href="#harga">
+            <Icon name="chevron-down" size={18} />Lihat paket event
+          </a>
+        </div>
+        <ul class="mk-facts">
+          <li><Icon name="map-pin" size={16} />Banyuwangi · Jember · Bondowoso</li>
+          <li><Icon name="camera" size={16} />Backdrop standar &amp; desain frame</li>
+          <li><Icon name="party-popper" size={16} />Sekolah, pernikahan, event</li>
+        </ul>
+      </div>
+      <div class="mk-art booth-art" aria-hidden="true">
+        <svg viewBox="0 0 420 340" aria-hidden="true" focusable="false">
+          <rect x="148" y="26" width="124" height="288" rx="8" />
+          <rect x="166" y="48" width="88" height="64" rx="3" />
+          <rect x="166" y="128" width="88" height="64" rx="3" />
+          <rect x="166" y="208" width="88" height="64" rx="3" />
+          <g>
+            <circle cx="158" cy="44" r="2.6" /><circle cx="262" cy="44" r="2.6" />
+            <circle cx="158" cy="66" r="2.6" /><circle cx="262" cy="66" r="2.6" />
+            <circle cx="158" cy="88" r="2.6" /><circle cx="262" cy="88" r="2.6" />
+            <circle cx="158" cy="112" r="2.6" /><circle cx="262" cy="112" r="2.6" />
+            <circle cx="158" cy="136" r="2.6" /><circle cx="262" cy="136" r="2.6" />
+            <circle cx="158" cy="160" r="2.6" /><circle cx="262" cy="160" r="2.6" />
+            <circle cx="158" cy="184" r="2.6" /><circle cx="262" cy="184" r="2.6" />
+            <circle cx="158" cy="208" r="2.6" /><circle cx="262" cy="208" r="2.6" />
+            <circle cx="158" cy="232" r="2.6" /><circle cx="262" cy="232" r="2.6" />
+            <circle cx="158" cy="256" r="2.6" /><circle cx="262" cy="256" r="2.6" />
+            <circle cx="158" cy="280" r="2.6" /><circle cx="262" cy="280" r="2.6" />
+          </g>
+          <path d="M78 92l10 28 28 10-28 10-10 28-10-28-28-10 28-10z" />
+          <path d="M326 172l7 20 20 7-20 7-7 20-7-20-20-7 20-7z" />
+          <path d="M64 238c16-14 34-22 54-24M302 64c16 10 28 24 34 42" stroke-dasharray="2 7" />
+          <path d="M322 272h28M302 286h18" />
+        </svg>
+      </div>
+    </section>
 
-  {/*
-   * This is the one section on the four sites with a bare `h2` rather than a
-   * SectionHeader, so it is also the one that does not inherit that component's
-   * reveal. Marked here so the page has no section that arrives differently
-   * from its neighbours, and the three rows follow it at Chimera's 70ms.
-   */}
-  <section class="wrap section">
-    <h2 data-reveal>Cocok untuk</h2>
-    <ul class="lines">
-      {
-        occasions.map((o, i) => (
-          <li>
-            {/*
-             * Drift on the outer element, resolve on the inner one — the split
-             * the team strip on the root page uses, and for the same reason:
-             * one node carrying both transforms would have them overwrite each
-             * other. `data-reveal-media` is the picture half of the reveal
-             * system, a photograph resolving rather than rising, which is the
-             * treatment the studio gallery already gives its cells.
-             *
-             * The middle column drifts at half the rate of the two beside it.
-             * Three cells travelling the same distance at the same time are not
-             * a parallax — they are one slab sliding, and the depth only
-             * appears when a cell moves against its neighbour. Halving rather
-             * than reversing keeps the travel a positive number, which is what
-             * the reserved margin in tokens.css is sized from.
-             */}
-            <div data-parallax style={i === 1 ? "--drift-scale: 0.5" : undefined}>
-              <div class="shot" data-reveal-media style={`--reveal-delay: ${i * 0.07}s`}>
-                <img
-                  src={o.src}
-                  alt={o.alt}
-                  width="900"
-                  height="1125"
-                  loading={i === 0 ? "eager" : "lazy"}
-                  decoding="async"
-                />
-              </div>
-            </div>
-            <p data-reveal data-reveal-y="16" style={`--reveal-delay: ${i * 0.07}s`}>
-              <strong>{o.title}</strong> — {o.body}
+    <section class="booth-events">
+      <h2>Cocok untuk</h2>
+      <ul class="events-grid">
+        {occasions.map((o, i) => (
+          <li class="event">
+            <figure class="mk-print">
+              <img
+                src={o.src}
+                srcset={`${o.src.replace(/\.jpg$/, "-360.jpg")} 360w, ${o.src.replace(/\.jpg$/, "-600.jpg")} 600w, ${o.src} 900w`}
+                sizes={printSizes}
+                alt={o.alt}
+                width="900"
+                height="1125"
+                loading={i === 0 ? "eager" : "lazy"}
+                decoding="async"
+              />
+            </figure>
+            <p class="event-line">
+              <span class="event-ico"><Icon name={o.icon} size={18} /></span>
+              <span><strong>{o.title}</strong> — {o.body}</span>
             </p>
           </li>
-        ))
-      }
-    </ul>
-  </section>
+        ))}
+      </ul>
+    </section>
 
-  <PriceList vertical={vertical} heading="Paket photobooth" />
+    <BoothPackages vertical={vertical} whatsapp={whatsapp} />
 
-  <InstagramPosts vertical={vertical} />
+    <SocialProof vertical={vertical} heading="Dari Instagram" />
 
-  <Faq vertical={vertical} />
+    <Faq vertical={vertical} />
+  </div>
+  <Fragment slot="footer"><SiteFooter vertical={vertical} /></Fragment>
 </BaseLayout>
 
+<style is:global>
+  body:has(.booth-home) {
+    --ground: #FAF8F4;
+    --surface: #ffffff;
+    --text: #181614;
+    --muted: #494949;
+    --line: #d7d1c9;
+    --accent: #1F4E6B;
+    --accent-hover: #163B52;
+  }
+</style>
+
 <style>
-  .hero {
-    margin-block: var(--space-12) var(--space-section);
-  }
+  .booth-art { max-width: 420px; justify-self: end; }
 
-  .lede {
-    font-size: 18px;
-    color: var(--muted);
-  }
-
-
-  .lines {
+  .events-grid {
     display: grid;
-    gap: var(--space-6);
+    grid-template-columns: 1fr;
+    gap: 24px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  /*
-   * On a phone the picture leads and the line sits under it. Three full-width
-   * 4:5 photographs would push the price list most of a screen further down,
-   * so the row is split — the shot takes the left of the line rather than the
-   * whole width, and the section stays about as tall as the three sentences it
-   * replaced. From 640px there is room for all three side by side, and the
-   * photograph takes the top of its own card.
-   */
-  .lines li {
-    display: grid;
-    grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
-    gap: var(--space-4);
-    align-items: center;
+  .mk-print {
+    margin: 0;
+    padding: 3% 3% 4%;
+    background: white;
+    box-shadow: 0 2px 4px #18161412, 0 14px 30px -10px #372a1c35;
   }
 
-  .shot {
-    overflow: hidden;
-    border-radius: var(--radius);
-    background: var(--line);
-  }
-
-  .shot img {
+  .mk-print img {
     display: block;
     width: 100%;
-    height: 100%;
-    /*
-     * 4:5, which is what Instagram serves and therefore what every one of these
-     * already is — so the box crops nothing off a frame design whose border is
-     * part of what it is showing.
-     */
+    height: auto;
     aspect-ratio: 4 / 5;
     object-fit: cover;
   }
 
-  .lines p {
-    margin: 0;
+  .event-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 16px 0 0;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.45;
+    letter-spacing: -.01em;
   }
 
-  /*
-   * No drift on a phone. The row there is a thumbnail beside its line, and the
-   * travel is reserved as margin — 32px of it above and below each of three
-   * rows is a screenful of new whitespace bought for a movement too small to
-   * read at 134px wide. From 640px the pictures are cards with room around
-   * them, which is where the effect starts being worth its space.
-   */
-  @media (max-width: 639px) {
-    [data-parallax] {
-      margin-block: 0;
-      animation: none;
-    }
+  .event-line span:last-child { color: var(--muted); font-weight: 400; }
+  .event-line strong { color: var(--text); font-weight: 600; }
+
+  .event-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--accent);
+    background: white;
   }
 
   @media (min-width: 640px) {
-    .lines {
-      grid-template-columns: repeat(3, 1fr);
-      gap: var(--space-4);
-    }
-
-    .lines li {
-      display: block;
-    }
-
-    .lines p {
-      margin-top: var(--space-4);
-    }
+    .events-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
   }
 </style>

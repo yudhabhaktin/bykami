@@ -7,7 +7,8 @@
     "./tokens.css": "./src/tokens.css",
     "./brand": "./src/brand.mjs",
     "./headers": "./src/headers.mjs",
-    "./*.astro": "./src/components/*.astro"
+    "./*.astro": "./src/components/*.astro",
+    "./marketing.css": "./src/marketing.css"
   },
   "peerDependencies": {
     "astro": "^7.1.3"

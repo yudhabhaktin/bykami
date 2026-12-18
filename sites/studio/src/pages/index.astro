@@ -2,9 +2,9 @@
 import { byId, instagramUrl, postUrl, tiktokUrl, valueOf, videoUrl } from "@bykami/content";
 import BaseLayout from "@bykami/ui/BaseLayout.astro";
 import Packages from "../components/Packages.astro";
-import Icon from "../components/Icon.astro";
-import StudioFooter from "../components/StudioFooter.astro";
-import StudioHeader from "../components/StudioHeader.astro";
+import Icon from "@bykami/ui/Icon.astro";
+import SiteFooter from "@bykami/ui/SiteFooter.astro";
+import SiteHeader from "@bykami/ui/SiteHeader.astro";
 
 const vertical = byId("studio");
 const social = vertical.social!;
@@ -49,7 +49,7 @@ const [hero, ...prints] = gallery;
   title="Self Photo Studio Banyuwangi — studio by KAMI"
   description="Self photo studio, photobox, dan pas foto di Jajag, Banyuwangi. Lihat daftar paket dan harga lengkap, lalu booking jamnya online tanpa DP."
 >
-  <Fragment slot="header"><StudioHeader vertical={vertical} /></Fragment>
+  <Fragment slot="header"><SiteHeader vertical={vertical} /></Fragment>
   <div class="wrap studio-home">
     <section class="hero">
       <div class="hero-copy">
@@ -164,7 +164,7 @@ const [hero, ...prints] = gallery;
       </div>
     </section>
   </div>
-  <Fragment slot="footer"><StudioFooter vertical={vertical} /></Fragment>
+  <Fragment slot="footer"><SiteFooter vertical={vertical} /></Fragment>
 </BaseLayout>
 
 <style is:global>
