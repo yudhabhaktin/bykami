@@ -89,6 +89,8 @@ it("renders the Studio header consistent with the footer", () => {
   expect(html).not.toMatch(/<header class="nav"/);
   expect(html).toMatch(/<a class="sh-brand"[^>]*href="\/"[^>]*>.*?<span class="sh-full"[^>]*>studio by KAMI<\/span>/s);
   expect(html).toContain('aria-label="Vertikal lain"');
+  expect(html).toMatch(/<a class="sh-parent"[^>]*href="https:\/\/bykami\.id"[^>]*title="Landing page by KAMI"/);
+  expect(html).toContain('data-icon="arrow-up-right"');
   for (const href of ["https://bykami.id", "https://booth.bykami.id", "https://dimsamcong.bykami.id"]) {
     expect(html).toContain(`href="${href}"`);
   }
