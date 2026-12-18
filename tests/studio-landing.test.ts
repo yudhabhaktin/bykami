@@ -53,3 +53,9 @@ it("retains six unique prints, both hero links, five steps and nine native answe
   expect(main.match(/href="https:\/\/www\.(instagram|tiktok)\.com\//g)).toHaveLength(8);
   expect(main).not.toMatch(/embed\.js|<iframe|<blockquote/);
 });
+
+it("links the Studio address to Google Maps directions in a new tab", () => {
+  expect(html).toMatch(
+    /<a[^>]*href="https:\/\/www\.google\.com\/maps\/dir\/\?api=1&amp;destination=[^"]+"[^>]*target="_blank"[^>]*>[\s\S]*?Petunjuk arah/,
+  );
+});

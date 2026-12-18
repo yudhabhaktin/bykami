@@ -17,7 +17,11 @@ const { vertical } = Astro.props;
 const others = verticals.filter((v) => v.id !== vertical.id);
 
 const address = vertical.nap ? valueOf(vertical.nap.address) : undefined;
+const maps = vertical.nap?.mapsUrl ? valueOf(vertical.nap.mapsUrl) : undefined;
 const hours = vertical.nap ? valueOf(vertical.nap.openingHours) : undefined;
+const directions = maps && address
+  ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([address.streetAddress, address.addressLocality, address.addressRegion].filter(Boolean).join(", "))}`
+  : undefined;
 
 /*
  * Unverified handles still render, on the same rule the price list follows: the
@@ -71,11 +75,24 @@ const tiktok = vertical.social?.tiktok ? valueOf(vertical.social.tiktok) : undef
             <h2 class="eyebrow">Lokasi</h2>
             {address && (
               <p class="muted">
-                {address.streetAddress}
-                <br />
-                {address.addressLocality}
-                <br />
-                {address.addressRegion}
+                {directions ? (
+                  <a class="address" href={directions} target="_blank" rel="noopener noreferrer">
+                    {address.streetAddress}
+                    <br />
+                    {address.addressLocality}
+                    <br />
+                    {address.addressRegion}
+                    <span class="directions">Petunjuk arah</span>
+                  </a>
+                ) : (
+                  <>
+                    {address.streetAddress}
+                    <br />
+                    {address.addressLocality}
+                    <br />
+                    {address.addressRegion}
+                  </>
+                )}
               </p>
             )}
             {hours && <p class="muted">{openingHoursText(hours)}</p>}
@@ -172,6 +189,31 @@ const tiktok = vertical.social?.tiktok ? valueOf(vertical.social.tiktok) : undef
 
   .social {
     margin-top: var(--space-4);
+  }
+
+  .address {
+    display: inline-block;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .address:hover,
+  .address:focus-visible {
+    color: var(--text);
+  }
+
+  .directions {
+    display: block;
+    margin-top: var(--space-2);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .address:hover .directions,
+  .address:focus-visible .directions {
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
 
   /*

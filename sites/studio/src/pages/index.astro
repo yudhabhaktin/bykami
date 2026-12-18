@@ -129,7 +129,16 @@ const [hero, ...prints] = gallery;
     scroll-margin-block: 90px;
   }
   .studio-home > section {margin-bottom: clamp(64px,8vw,108px); scroll-margin-top: 80px}
+  .studio-home > section:last-child {margin-bottom: 0}
   .studio-home h2 {font-size:clamp(34px,4vw,52px); line-height:1.06; letter-spacing:-.03em; margin:0 0 28px}
+  body:has(.studio-home) footer.footer {margin-top: var(--space-8); padding-block: var(--space-8) var(--space-6)}
+  body:has(.studio-home) footer.footer .cols {gap: var(--space-6)}
+  body:has(.studio-home) footer.footer .social {margin-top: var(--space-3)}
+  body:has(.studio-home) footer.footer h2 {margin-bottom: var(--space-2)}
+  body:has(.studio-home) footer.footer .fine {margin-top: var(--space-8); padding-top: var(--space-4)}
+  @media (min-width: 768px) {
+    body:has(.studio-home) footer.footer .cols {gap: var(--space-8)}
+  }
   @media (prefers-reduced-motion: reduce) {
     body:has(.studio-home) * {animation:none !important; transition:none !important}
     html:has(.studio-home) {scroll-behavior:auto}
