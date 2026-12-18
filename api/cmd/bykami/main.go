@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -80,6 +81,13 @@ func main() {
 			err = adminCmd(*dsn, *adminPhones, args[1:])
 		case "membership":
 			err = membershipCmd(*dsn, firstPhone(*adminPhones), args[1:])
+		case "attendance":
+			var db *sql.DB
+			db, err = store.Open(*dsn)
+			if err == nil {
+				defer db.Close()
+				err = attendanceCmd(newAttendanceService(db, *dsn, log), args[1:])
+			}
 		default:
 			log.Error("unknown command", "command", args[0])
 			usage()
@@ -274,6 +282,12 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// localhost, the deploy's health probe, `astro dev`. Public traffic arrives
 	// under one of the two names and is split between them — see host.go.
 	consoleHandler := console.Handler()
+	// The attendance PWA + API for absensi.bykami.id. It knows nothing about the
+	// console or the platform API; the host switch below is the only place the
+	// three surfaces meet.
+	attendanceSvc := newAttendanceService(db, dsn, log)
+	attendanceHandler := attendanceSvc.Handler()
+
 	root := http.NewServeMux()
 	root.Handle("/", consoleHandler)
 	root.Handle("/healthz", api)
@@ -281,7 +295,7 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 
 	srv := &http.Server{
 		Addr:    addr,
-		Handler: byHost(consoleHandler, api, root),
+		Handler: byHost(consoleHandler, api, attendanceHandler, root),
 		// Bounded so a stalled client cannot pin a connection indefinitely. On a
 		// 1 GB box each held connection is memory that the next request needs.
 		ReadHeaderTimeout: 5 * time.Second,
@@ -294,6 +308,10 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// deploy does not fail whatever request happened to be in flight.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+
+	// The attendance scheduler: outbox retries every 30 seconds and the daily
+	// photo purge. It owns no goroutines that outlive ctx.
+	go attendanceSvc.Run(ctx)
 
 	// Nil when no token is configured, which is the normal state of a
 	// deployment nobody has connected to Instagram. The mirror still serves

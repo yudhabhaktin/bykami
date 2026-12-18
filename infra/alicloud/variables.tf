@@ -5,9 +5,9 @@ variable "region" {
 }
 
 variable "instance_id" {
-  description = "The free-trial ECS instance, created in the console on 2026-07-26."
+  description = "The running app ECS instance (bykami-app). Was the free-trial instance until 2026-12-02; the box now serving app.bykami.id is ecs.e-c2m1.large in Singapore."
   type        = string
-  default     = "i-t4n7sxn0wwzevsimxwnr"
+  default     = "i-t4ncv45crfhpj4vn59bc"
 }
 
 variable "security_group_id" {
