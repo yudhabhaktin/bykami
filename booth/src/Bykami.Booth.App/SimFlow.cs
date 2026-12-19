@@ -33,7 +33,7 @@ internal sealed class SimFlow : IAsyncDisposable
     private DateTimeOffset? liveSince;
     private readonly List<IDeviceDriver> cameras;
     private IReadOnlyList<Discovered> discoveredCameras = [];
-    public IEnumerable<string> CameraChoices => discoveredCameras.Select(d => d.Descriptor.DriverId);
+    public IEnumerable<string> CameraChoices => discoveredCameras.Select(d => d.Descriptor.DriverId).Distinct();
     public ICamera? Camera { get; private set; }
     public Package Offer => Dev || AppliedConfig is null ? builtin : AppliedConfig.ResolveOffer(builtin).Package;
     public BoothConfig? AppliedConfig { get; private set; }
@@ -86,7 +86,8 @@ internal sealed class SimFlow : IAsyncDisposable
         Directory.CreateDirectory(root);
         ReloadTemplates();
         var hot = Path.GetFullPath(settings.HotFolder, root);
-        cameras = [new HotFolderDriver(hot), new DigiCamControlDriver(probe, url: settings.DigiCamControlUrl)];
+        cameras = [new HotFolderDriver(hot), new DigiCamControlDriver(probe, url: settings.DigiCamControlUrl),
+            new WebcamDriver(hot)];
         if (dev) cameras.Insert(0, new CameraDriver(hot));
         if (dev) Provider = new(TimeProvider.System);
         string file = Path.Combine(root, "booth.db");
@@ -122,8 +123,8 @@ internal sealed class SimFlow : IAsyncDisposable
         var found = new List<Discovered>();
         foreach (var driver in cameras)
         {
-            // Keep simulator startup and --self-test offline. Doctor can scan for the HTTP tool in dev.
-            if (startup && Dev && driver.Id == "digicamcontrol" && Settings.Camera != driver.Id) continue;
+            // Keep simulator startup and --self-test offline. Doctor can scan all devices in dev.
+            if (startup && Dev && driver.Id is "digicamcontrol" or "webcam-mf" && Settings.Camera != driver.Id) continue;
             try { found.AddRange(await driver.DiscoverAsync(ct).ToArrayAsync(ct)); }
             catch (ArgumentException) { /* Invalid local shutter URL. Explicit binding stays unavailable. */ }
         }
@@ -145,12 +146,16 @@ internal sealed class SimFlow : IAsyncDisposable
         Camera = null;
         var driver = cameras.SingleOrDefault(d => d.Id == selected);
         if (driver == null) return;
-        var match = discoveredCameras.FirstOrDefault(d => d.Descriptor.DriverId == selected)?.Match
-            ?? new DeviceMatch(null, null, null, null);
+        // A discovered first serial would override a technician's webcam name hint.
+        var match = selected == "webcam-mf" ? new DeviceMatch(null, Settings.WebcamDevice, null, null)
+            : discoveredCameras.FirstOrDefault(d => d.Descriptor.DriverId == selected)?.Match
+                ?? new DeviceMatch(null, null, null, null);
         try
         {
             Camera = (ICamera)await driver.OpenAsync(new(driver.Role, driver.Id, match,
-                new() { ["url"] = Settings.DigiCamControlUrl, ["model"] = Settings.DigiCamControlModel }), ct);
+                selected == "webcam-mf"
+                    ? new() { ["device_id"] = Settings.WebcamDevice, ["name_hint"] = Settings.WebcamNameHint }
+                    : new() { ["url"] = Settings.DigiCamControlUrl, ["model"] = Settings.DigiCamControlModel }), ct);
             if (Camera.Health.State != HealthState.Ok) await Camera.ProbeAsync(ct);
         }
         catch (ArgumentException) { Camera = null; }
@@ -204,12 +209,12 @@ internal sealed class SimFlow : IAsyncDisposable
         if (Dev)
         {
             string? local = LocalOverride(role);
-            if (role == DeviceRole.Camera) return local is "hotfolder" or "digicamcontrol" ? local : "sim-camera";
+            if (role == DeviceRole.Camera) return local is "hotfolder" or "digicamcontrol" or "webcam-mf" ? local : "sim-camera";
             if (role == DeviceRole.Printer) return local == "sim-printer" ? "sim-printer" : null;
             return null;
         }
         string? selected = DriverPrecedence.Select(role, AppliedConfig, LocalOverride(role),
-            role == DeviceRole.Camera ? discoveredCameras.Select(d => d.Descriptor.DriverId) : null);
+            role == DeviceRole.Camera && discoveredCameras.Count == 1 ? CameraChoices : null);
         return string.IsNullOrWhiteSpace(selected) || selected == "off" ? null : selected;
     }
 
@@ -217,7 +222,7 @@ internal sealed class SimFlow : IAsyncDisposable
     {
         var items = new List<InventoryItem>();
         foreach (var candidate in discoveredCameras.Select(d => d.Descriptor))
-            if (candidate.DriverId != Camera?.Descriptor.DriverId)
+            if (candidate.DriverId != Camera?.Descriptor.DriverId || candidate.Serial != Camera?.Descriptor.Serial)
                 items.Add(new InventoryItem(DeviceRole.Camera, candidate.DriverId, candidate.Model, null, candidate.Port));
         if (Camera is not null)
             items.Add(new InventoryItem(DeviceRole.Camera, Camera.Descriptor.DriverId, Camera.Descriptor.Model, null, Camera.Descriptor.Port));

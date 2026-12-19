@@ -127,6 +127,8 @@ public sealed class DeviceSettings
     public string CutQueue { get; set; } = "DS-RX1 cut";
     [System.Text.Json.Serialization.JsonPropertyName("strip_mode")]
     public string StripMode { get; set; } = "App4x6TwoUp";
+    public string? WebcamDevice { get; set; }
+    public string? WebcamNameHint { get; set; }
     public string? DigiCamControlUrl { get; set; }
     public string? DigiCamControlModel { get; set; }
     public string HotFolder { get; set; } = "hot";
