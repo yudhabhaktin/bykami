@@ -17,11 +17,17 @@ func TestChatOnlyResourcesAreNotCalendarResources(t *testing.T) {
 		VALUES ('fotografer', 'Fotografer', unixepoch())`); err != nil {
 		t.Fatalf("seed chat resource: %v", err)
 	}
+	if _, err := db.Exec(`INSERT INTO catalog_packages
+		(id, group_id, name, description, order_index, created_at, updated_at)
+		VALUES ('foto-chat', 'outdoor-luar', 'Fotografer Studio',
+		        'Sesi foto dengan fotografer di studio', 0, unixepoch(), unixepoch())`); err != nil {
+		t.Fatalf("seed chat package: %v", err)
+	}
 	if _, err := db.Exec(`INSERT INTO booking_services
 		(id, resource_id, name, service_line, price_idr, duration_minutes,
-		 headcount_min, headcount_max, booking_mode, created_at)
+		 headcount_min, headcount_max, booking_mode, package_id, price_display, created_at)
 		VALUES ('foto-chat', 'fotografer', 'Fotografer Studio', 'outdoor-photographer',
-		        0, 60, 1, 30, 'chat', unixepoch())`); err != nil {
+		        0, 60, 1, 30, 'chat', 'foto-chat', 'quote', unixepoch())`); err != nil {
 		t.Fatalf("seed chat service: %v", err)
 	}
 

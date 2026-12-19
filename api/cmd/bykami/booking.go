@@ -72,6 +72,19 @@ type seedService struct {
 	chatOnly bool
 }
 
+type seedGroup struct {
+	id, parent, name, note string
+	order                  int
+}
+
+type seedPackage struct {
+	id, group, name, description string
+	prints                       *int
+	order                        int
+}
+
+func seedPrint(n int) *int { return &n }
+
 // bookingSeed writes the studio as it trades today.
 //
 // Every price, duration and headcount band here was read off the studio's own
@@ -135,35 +148,35 @@ func bookingSeed(ctx context.Context, db *sql.DB) error {
 		// Availability is unaffected either way: 5 and 15 both round to one
 		// half-hour slot. What changes is only what the customer is told.
 		{id: "self-mini", resource: "self-photo", name: "MINI", line: "self-photo",
-			description: "1 print 4R", price: 45_000, duration: 5, buffer: 25, min: 1, max: 2},
+			description: "Untuk berdua", price: 45_000, duration: 5, buffer: 25, min: 1, max: 2},
 		{id: "self-midi", resource: "self-photo", name: "MIDI", line: "self-photo",
-			description: "2 print 4R", price: 70_000, duration: 20, buffer: 10, min: 3, max: 4},
+			description: "Untuk grup kecil", price: 70_000, duration: 20, buffer: 10, min: 3, max: 4},
 		{id: "self-maxi", resource: "self-photo", name: "MAXI", line: "self-photo",
-			description: "2 print 4R", price: 95_000, duration: 20, buffer: 10, min: 5, max: 6},
+			description: "Untuk grup", price: 95_000, duration: 20, buffer: 10, min: 5, max: 6},
 		{id: "self-big-maxi", resource: "self-photo", name: "BIG MAXI", line: "self-photo",
-			description: "3 print 4R", price: 165_000, duration: 25, buffer: 5, min: 7, max: 10},
+			description: "Untuk rombongan", price: 165_000, duration: 25, buffer: 5, min: 7, max: 10},
 
 		// Self photo, patterned backdrop. Absent from packages/content until now —
 		// the price list PDFs predate it and only the booking page carried it.
 		{id: "motif-midi", resource: "self-photo", name: "MOTIF MIDI", line: "self-photo",
-			description: "Background motif, 2 print 4R", price: 80_000,
+			description: "Background bermotif, 2 print 4R.", price: 80_000,
 			duration: 20, buffer: 10, min: 1, max: 4},
 		{id: "motif-family", resource: "self-photo", name: "MOTIF FAMILY", line: "self-photo",
-			description: "Background motif, 2 print 4R", price: 120_000,
+			description: "Background bermotif, 2 print 4R.", price: 120_000,
 			duration: 20, buffer: 10, min: 5, max: 8},
 		{id: "motif-squad", resource: "self-photo", name: "MOTIF SQUAD", line: "self-photo",
-			description: "Background motif, 3 print 4R", price: 180_000,
+			description: "Background bermotif, 3 print 4R.", price: 180_000,
 			duration: 25, buffer: 5, min: 9, max: 12},
 
 		// Pas foto. Formal is per person; the other two are priced for a couple.
-		{id: "pas-formal", resource: "self-photo", name: "Pas Foto Formal", line: "pas-foto",
-			description: "1 background, 1 print 4R, 1 file", price: 50_000, perPerson: true,
+		{id: "pas-formal", resource: "self-photo", name: "Pas Foto (close up)", line: "pas-foto",
+			description: "Maksimal 10x take, 1 print 4R (bisa custom ukuran), 1 file edit.", price: 50_000, perPerson: true,
 			duration: 15, buffer: 0, min: 1, max: 2},
-		{id: "pas-marry-me", resource: "self-photo", name: "Marry Me", line: "pas-foto",
-			description: "1 background, 2 print 4R, 6 file", price: 90_000,
+		{id: "pas-marry-me", resource: "self-photo", name: "Marry Me (pas foto)", line: "pas-foto",
+			description: "Maksimal 20x take, 1 background, 2 print 4R, 6 file edit.", price: 90_000,
 			duration: 20, buffer: 10, min: 2, max: 2},
-		{id: "pas-kedinasan", resource: "self-photo", name: "Pas Foto Kedinasan", line: "pas-foto",
-			description: "2 background, 2 baju, 5 print 4R, 10 file", price: 250_000,
+		{id: "pas-kedinasan", resource: "self-photo", name: "Pas Foto Nikah Dinas", line: "pas-foto",
+			description: "2 background, 5 print 4R (bisa custom ukuran), maksimal 10 file.", price: 250_000,
 			duration: 40, buffer: 20, min: 2, max: 2},
 
 		// Photographer and videographer work is quoted, not booked: where, how
@@ -193,18 +206,52 @@ func bookingSeed(ctx context.Context, db *sql.DB) error {
 		// Off-site work, from the PDF. Travel time is not modelled: it is an open
 		// question for the owner, and a buffer guessed here would be a wrong
 		// answer in the schema.
-		{id: "photographer-1h", resource: "photographer", name: "Fotografer 1 jam", line: "outdoor-photographer",
-			description: "Max 1 jam, semua file edit, 2 print 4R", price: 350_000,
+		{id: "photographer-1h", resource: "photographer", name: "Fotografer 1 Jam", line: "outdoor-photographer",
+			description: "Maksimal 1 jam, semua file diedit, gratis 2 print 4R.", price: 350_000,
 			duration: 60, buffer: 0, min: 1, max: 30, chatOnly: true},
-		{id: "photographer-90m", resource: "photographer", name: "Fotografer 1,5 jam", line: "outdoor-photographer",
-			description: "Max 1,5 jam, semua file edit, 4 print 4R", price: 500_000,
+		{id: "photographer-90m", resource: "photographer", name: "Fotografer 1,5 Jam", line: "outdoor-photographer",
+			description: "Maksimal 1,5 jam, semua file diedit, gratis 4 print 4R.", price: 500_000,
 			duration: 90, buffer: 0, min: 1, max: 30, chatOnly: true},
-		{id: "photographer-3h", resource: "photographer", name: "Fotografer 3 jam", line: "outdoor-photographer",
-			description: "Max 3 jam, semua file edit, 1 print 10R plus frame", price: 850_000,
+		{id: "photographer-3h", resource: "photographer", name: "Fotografer 3 Jam", line: "outdoor-photographer",
+			description: "Maksimal 3 jam, semua file diedit, gratis 1 print 10R berpigura.", price: 850_000,
 			duration: 180, buffer: 0, min: 1, max: 30, chatOnly: true},
-		{id: "videographer-3h", resource: "photographer", name: "Videografer 3 jam", line: "videographer",
-			description: "Max 3 jam, hasil edit 2–4 menit", price: 650_000,
+		{id: "videographer-3h", resource: "photographer", name: "Videografer 3 Jam", line: "videographer",
+			description: "Maksimal 3 jam, hasil edit 2–4 menit.", price: 650_000,
 			duration: 180, buffer: 0, min: 1, max: 30, chatOnly: true},
+	}
+
+	catalogGroups := []seedGroup{
+		{id: "self-photo", name: "Self Photo", order: 0},
+		{id: "self-basic", parent: "self-photo", name: "Basic", order: 0},
+		{id: "self-motif", parent: "self-photo", name: "Motif", order: 1},
+		{id: "photobox", name: "Photobox", note: "Harga photobox berlaku per orang.", order: 1},
+		{id: "pas-foto", name: "Pas Foto", order: 2},
+		{id: "outdoor", name: "Foto & Video", order: 3},
+		{id: "outdoor-studio", parent: "outdoor", name: "Di studio", order: 0},
+		{id: "outdoor-luar", parent: "outdoor", name: "Luar studio",
+			note: "Untuk sesi outdoor, tanyakan harga sesuai kebutuhanmu lewat WhatsApp.", order: 1},
+	}
+
+	catalogPackages := []seedPackage{
+		{id: "self-mini", group: "self-basic", name: "MINI", description: "Untuk berdua", prints: seedPrint(1), order: 0},
+		{id: "self-midi", group: "self-basic", name: "MIDI", description: "Untuk grup kecil", prints: seedPrint(2), order: 1},
+		{id: "self-maxi", group: "self-basic", name: "MAXI", description: "Untuk grup", prints: seedPrint(2), order: 2},
+		{id: "self-big-maxi", group: "self-basic", name: "BIG MAXI", description: "Untuk rombongan", prints: seedPrint(3), order: 3},
+		{id: "motif-midi", group: "self-motif", name: "MOTIF MIDI", description: "Background bermotif, 2 print 4R.", prints: seedPrint(2), order: 0},
+		{id: "motif-family", group: "self-motif", name: "MOTIF FAMILY", description: "Background bermotif, 2 print 4R.", prints: seedPrint(2), order: 1},
+		{id: "motif-squad", group: "self-motif", name: "MOTIF SQUAD", description: "Background bermotif, 3 print 4R.", prints: seedPrint(3), order: 2},
+		{id: "photobox-y2k", group: "photobox", name: "Y2K", description: "2 strip print 2R tiap orang", prints: seedPrint(2), order: 0},
+		{id: "photobox-vintage", group: "photobox", name: "Vintage", description: "2 strip print 2R tiap orang", prints: seedPrint(2), order: 1},
+		{id: "photobox-maroon", group: "photobox", name: "Maroon", description: "2 strip print 2R tiap orang", prints: seedPrint(2), order: 2},
+		{id: "photobox-lighting", group: "photobox", name: "LIGHTING", description: "2 strip print 2R tiap orang", prints: seedPrint(2), order: 3},
+		{id: "pas-formal", group: "pas-foto", name: "Pas Foto (close up)", description: "Maksimal 10x take, 1 print 4R (bisa custom ukuran), 1 file edit.", prints: seedPrint(1), order: 0},
+		{id: "pas-marry-me", group: "pas-foto", name: "Marry Me (pas foto)", description: "Maksimal 20x take, 1 background, 2 print 4R, 6 file edit.", prints: seedPrint(2), order: 1},
+		{id: "pas-kedinasan", group: "pas-foto", name: "Pas Foto Nikah Dinas", description: "2 background, 5 print 4R (bisa custom ukuran), maksimal 10 file.", prints: seedPrint(5), order: 2},
+		{id: "fotografer-studio", group: "outdoor-studio", name: "Fotografer Studio", description: "Sesi foto dengan fotografer di studio", order: 0},
+		{id: "photographer-1h", group: "outdoor-luar", name: "Fotografer 1 Jam", description: "Maksimal 1 jam, semua file diedit, gratis 2 print 4R.", prints: seedPrint(2), order: 0},
+		{id: "photographer-90m", group: "outdoor-luar", name: "Fotografer 1,5 Jam", description: "Maksimal 1,5 jam, semua file diedit, gratis 4 print 4R.", prints: seedPrint(4), order: 1},
+		{id: "photographer-3h", group: "outdoor-luar", name: "Fotografer 3 Jam", description: "Maksimal 3 jam, semua file diedit, gratis 1 print 10R berpigura.", prints: seedPrint(1), order: 2},
+		{id: "videographer-3h", group: "outdoor-luar", name: "Videografer 3 Jam", description: "Maksimal 3 jam, hasil edit 2–4 menit.", order: 3},
 	}
 
 	// The walls the studio can dress a room in, named as the studio names them.
@@ -281,26 +328,103 @@ func bookingSeed(ctx context.Context, db *sql.DB) error {
 		}
 	}
 
+	// The brand catalogue is dashboard-managed master data, seeded once into an
+	// empty catalogue only: rerunning `booking seed` must not undo a rename,
+	// reorder, price edit or verification. A database migrated from an existing
+	// deployment already has these rows from 0019.
+	var existingGroups, existingPackages int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_groups`).Scan(&existingGroups); err != nil {
+		return fmt.Errorf("count catalog groups: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_packages`).Scan(&existingPackages); err != nil {
+		return fmt.Errorf("count catalog packages: %w", err)
+	}
+	if existingGroups == 0 && existingPackages == 0 {
+		for _, g := range catalogGroups {
+			var parent any
+			if g.parent != "" {
+				parent = g.parent
+			}
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO catalog_groups (id, parent_id, name, note, order_index, created_at)
+				 VALUES (?, ?, ?, ?, ?, ?)`,
+				g.id, parent, g.name, g.note, g.order, now); err != nil {
+				return fmt.Errorf("seed catalog group %s: %w", g.id, err)
+			}
+		}
+		for _, p := range catalogPackages {
+			var prints any
+			if p.prints != nil {
+				prints = *p.prints
+			}
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO catalog_packages
+				   (id, group_id, name, description, prints_included, order_index, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				p.id, p.group, p.name, p.description, prints, p.order, now, now); err != nil {
+				return fmt.Errorf("seed catalog package %s: %w", p.id, err)
+			}
+		}
+	}
+
 	for i, s := range services {
 		perPerson := 0
 		if s.perPerson {
 			perPerson = 1
 		}
 		mode := "web"
+		display := "shown"
 		if s.chatOnly {
 			mode = "chat"
+			display = "quote"
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO booking_services
 			   (id, resource_id, name, service_line, description, price_idr, price_per_person,
 			    duration_minutes, buffer_minutes, headcount_min, headcount_max, order_index,
-			    booking_mode, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			    booking_mode, package_id, price_display, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (id) DO NOTHING`,
 			s.id, s.resource, s.name, s.line, s.description, s.price, perPerson,
-			s.duration, s.buffer, s.min, s.max, i, mode, now); err != nil {
+			s.duration, s.buffer, s.min, s.max, i, mode, s.id, display, now); err != nil {
 			return fmt.Errorf("seed service %s: %w", s.id, err)
 		}
+	}
+
+	// Baseline history for any newly seeded service. `baseline` is provenance,
+	// not manager confirmation, so these offers remain "belum dikonfirmasi"
+	// until someone saves or confirms the price in admin.
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO catalog_changes
+		   (at, operator, package_id, service_id, kind, before_json, after_json, reason)
+		 SELECT ?, 'system', s.package_id, s.id, 'baseline', '{}',
+		        json_object(
+		          'package_id', s.package_id,
+		          'service_id', s.id,
+		          'group_id', p.group_id,
+		          'name', p.name,
+		          'description', p.description,
+		          'prints_included', p.prints_included,
+		          'price_idr', s.price_idr,
+		          'price_per_person', s.price_per_person,
+		          'price_display', s.price_display,
+		          'duration_minutes', s.duration_minutes,
+		          'buffer_minutes', s.buffer_minutes,
+		          'headcount_min', s.headcount_min,
+		          'headcount_max', s.headcount_max,
+		          'booking_mode', s.booking_mode,
+		          'service_line', s.service_line,
+		          'order_index', p.order_index,
+		          'active', s.active
+		        ),
+		        'Harga awal seed (PDF/YouCanBook.me) — belum dikonfirmasi'
+		   FROM booking_services s
+		   JOIN catalog_packages p ON p.id = s.package_id
+		  WHERE NOT EXISTS (
+		        SELECT 1 FROM catalog_changes c
+		         WHERE c.service_id = s.id AND c.kind = 'baseline'
+		      )`, now); err != nil {
+		return fmt.Errorf("seed baseline history: %w", err)
 	}
 
 	// The backdrop catalogue is dashboard-managed master data. Seed it once,

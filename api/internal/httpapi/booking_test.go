@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,11 +24,20 @@ func seedBooking(t *testing.T, db *sql.DB) {
 	stmts := []string{
 		`INSERT INTO booking_resources (id, name, created_at)
 		 VALUES ('photobox', 'Photobox', unixepoch())`,
+		`INSERT INTO catalog_groups (id, parent_id, name, note, order_index, created_at)
+		 VALUES ('self-photo', NULL, 'Self Photo', '', 0, unixepoch()),
+		        ('self-basic', 'self-photo', 'Basic', '', 0, unixepoch()),
+		        ('photobox', NULL, 'Photobox', 'Harga photobox berlaku per orang.', 1, unixepoch())`,
+		`INSERT INTO catalog_packages
+		   (id, group_id, name, description, prints_included, order_index, created_at, updated_at)
+		 VALUES ('photobox-y2k', 'photobox', 'Y2K', '2 strip print 2R tiap orang', 2, 0, unixepoch(), unixepoch()),
+		        ('self-midi', 'self-basic', 'MIDI', 'Untuk grup kecil', 2, 0, unixepoch(), unixepoch())`,
 		`INSERT INTO booking_services
 		   (id, resource_id, name, service_line, description, price_idr, price_per_person,
-		    duration_minutes, buffer_minutes, headcount_min, headcount_max, order_index, created_at)
+		    duration_minutes, buffer_minutes, headcount_min, headcount_max, order_index,
+		    package_id, price_display, created_at)
 		 VALUES ('photobox-y2k', 'photobox', 'Y2K', 'photobox', '2 strip print 2R tiap orang',
-		         30000, 1, 10, 20, 1, 5, 0, unixepoch())`,
+		         30000, 1, 10, 20, 1, 5, 0, 'photobox-y2k', 'shown', unixepoch())`,
 		`INSERT INTO booking_hours (weekday, opens_at, closes_at)
 		 VALUES (0,540,1260),(1,540,1260),(2,540,1260),(3,540,1260),(4,540,1260),(5,540,1260),(6,540,1260)`,
 		`INSERT INTO booking_breaks (id, weekday, starts_at, ends_at, reason)
@@ -41,9 +51,10 @@ func seedBooking(t *testing.T, db *sql.DB) {
 		 VALUES ('self-photo', 'Self photo', unixepoch())`,
 		`INSERT INTO booking_services
 		   (id, resource_id, name, service_line, description, price_idr, price_per_person,
-		    duration_minutes, buffer_minutes, headcount_min, headcount_max, order_index, created_at)
+		    duration_minutes, buffer_minutes, headcount_min, headcount_max, order_index,
+		    package_id, price_display, created_at)
 		 VALUES ('self-midi', 'self-photo', 'MIDI', 'self-photo', '2 print 4R',
-		         70000, 0, 20, 10, 1, 4, 1, unixepoch())`,
+		         70000, 0, 20, 10, 1, 4, 1, 'self-midi', 'shown', unixepoch())`,
 		`INSERT INTO booking_backdrops (id, name, created_at)
 		 VALUES ('white', 'White', unixepoch()), ('ivory', 'Ivory', unixepoch())`,
 		// White first, against the alphabet, so the response proves it carries the
@@ -95,30 +106,60 @@ func TestBookingCatalogueIsPublicAndCacheable(t *testing.T) {
 	out := decodeBody[struct {
 		Services []struct {
 			ID             string `json:"id"`
+			PackageID      string `json:"package_id"`
+			GroupID        string `json:"group_id"`
 			Name           string `json:"name"`
-			PriceIDR       int64  `json:"price_idr"`
+			Description    string `json:"description"`
+			PrintsIncluded *int   `json:"prints_included"`
+			PriceIDR       *int64 `json:"price_idr"`
 			PricePerPerson bool   `json:"price_per_person"`
+			PriceDisplay   string `json:"price_display"`
+			PriceStatus    string `json:"price_status"`
+			PriceLabel     string `json:"price_label"`
 			Backdrops      []struct {
 				ID   string `json:"id"`
 				Name string `json:"name"`
 			} `json:"backdrops"`
 		} `json:"services"`
+		Groups []struct {
+			ID       string `json:"id"`
+			ParentID string `json:"parent_id"`
+			Name     string `json:"name"`
+			Note     string `json:"note"`
+			Order    int    `json:"order_index"`
+		} `json:"groups"`
+		Revision int64 `json:"revision"`
 	}](t, w)
-	if len(out.Services) != 2 || out.Services[0].ID != "photobox-y2k" {
+	if len(out.Services) != 2 || out.Services[0].ID != "self-midi" || out.Services[1].ID != "photobox-y2k" {
 		t.Fatalf("catalogue = %+v", out.Services)
 	}
-	if out.Services[0].PriceIDR != 30000 || !out.Services[0].PricePerPerson {
+	if out.Services[1].PriceIDR == nil || *out.Services[1].PriceIDR != 30000 || !out.Services[1].PricePerPerson {
 		t.Errorf("price = %d per-person %v, want 30000 per person",
-			out.Services[0].PriceIDR, out.Services[0].PricePerPerson)
+			out.Services[1].PriceIDR, out.Services[1].PricePerPerson)
+	}
+	if out.Services[1].PackageID != "photobox-y2k" || out.Services[1].GroupID != "photobox" ||
+		out.Services[1].PriceDisplay != "shown" || out.Services[1].PriceStatus != "unverified" ||
+		out.Services[1].PriceLabel != "Rp 30.000 /orang" {
+		t.Errorf("photobox package fields = %+v", out.Services[1])
+	}
+	if out.Services[1].PrintsIncluded == nil || *out.Services[1].PrintsIncluded != 2 {
+		t.Errorf("photobox prints = %v, want 2", out.Services[1].PrintsIncluded)
+	}
+	if out.Services[0].PriceLabel != "Rp 70.000" {
+		t.Errorf("self-midi fixed/session price label = %q, want Rp 70.000", out.Services[0].PriceLabel)
+	}
+	if len(out.Groups) < 3 || out.Groups[0].ID != "self-photo" || out.Groups[0].ParentID != "" ||
+		out.Groups[1].ID != "self-basic" || out.Groups[1].ParentID != "self-photo" {
+		t.Errorf("catalogue groups = %+v, want flat hierarchy starting self-photo, self-basic", out.Groups)
 	}
 
 	// The walls the page renders, in the package's own order. A booth has none,
 	// and the page has to be able to tell that from a response that predates
 	// backdrops — which is why the field is never omitted.
-	if n := len(out.Services[0].Backdrops); n != 0 {
+	if n := len(out.Services[1].Backdrops); n != 0 {
 		t.Errorf("the photobox offers %d backdrops, want none", n)
 	}
-	walls := out.Services[1].Backdrops
+	walls := out.Services[0].Backdrops
 	if len(walls) != 2 || walls[0].ID != "white" || walls[1].Name != "Ivory" {
 		t.Errorf("self-midi backdrops = %+v, want white then Ivory", walls)
 	}
@@ -132,6 +173,106 @@ func TestBookingCatalogueIsPublicAndCacheable(t *testing.T) {
 	// a Cache-Control that was already set.
 	if got := w.Header().Get("Cache-Control"); got != "public, max-age=300" {
 		t.Errorf("Cache-Control = %q, want public, max-age=300", got)
+	}
+	if !strings.Contains(w.Body.String(), `"revision":`) {
+		t.Errorf("catalogue JSON omitted revision: %s", w.Body)
+	}
+}
+
+// seedQuoteCatalogue writes the four chat-only photographer/videographer offers
+// with their internal reference prices, which are the figures the public API
+// used to leak to every visitor.
+func seedQuoteCatalogue(t *testing.T, db *sql.DB) {
+	t.Helper()
+	stmts := []string{
+		`INSERT INTO booking_resources (id, name, created_at)
+		 VALUES ('photographer', 'Fotografer', unixepoch())`,
+		`INSERT INTO catalog_groups (id, parent_id, name, note, order_index, created_at)
+		 VALUES ('outdoor', NULL, 'Foto & Video', '', 3, unixepoch()),
+		        ('outdoor-studio', 'outdoor', 'Di studio', '', 0, unixepoch()),
+		        ('outdoor-luar', 'outdoor', 'Luar studio',
+		         'Untuk sesi outdoor, tanyakan harga sesuai kebutuhanmu lewat WhatsApp.', 1, unixepoch())`,
+		`INSERT INTO catalog_packages
+		   (id, group_id, name, description, prints_included, order_index, created_at, updated_at) VALUES
+		 ('fotografer-studio', 'outdoor-studio', 'Fotografer Studio',
+		  'Sesi foto dengan fotografer di studio', NULL, 0, unixepoch(), unixepoch()),
+		 ('photographer-1h', 'outdoor-luar', 'Fotografer 1 Jam',
+		  'Maksimal 1 jam, semua file diedit, gratis 2 print 4R.', 2, 0, unixepoch(), unixepoch()),
+		 ('photographer-90m', 'outdoor-luar', 'Fotografer 1,5 Jam',
+		  'Maksimal 1,5 jam, semua file diedit, gratis 4 print 4R.', 4, 1, unixepoch(), unixepoch()),
+		 ('photographer-3h', 'outdoor-luar', 'Fotografer 3 Jam',
+		  'Maksimal 3 jam, semua file diedit, gratis 1 print 10R berpigura.', 1, 2, unixepoch(), unixepoch()),
+		 ('videographer-3h', 'outdoor-luar', 'Videografer 3 Jam',
+		  'Maksimal 3 jam, hasil edit 2–4 menit.', NULL, 3, unixepoch(), unixepoch())`,
+		`INSERT INTO booking_services
+		   (id, resource_id, name, service_line, description, price_idr, price_per_person,
+		    duration_minutes, buffer_minutes, headcount_min, headcount_max, booking_mode,
+		    package_id, price_display, created_at) VALUES
+		 ('fotografer-studio', 'photographer', 'Fotografer Studio', 'outdoor-photographer',
+		  'Sesi foto dengan fotografer di studio', 0, 0, 60, 0, 1, 30, 'chat',
+		  'fotografer-studio', 'quote', unixepoch()),
+		 ('photographer-1h', 'photographer', 'Fotografer 1 Jam', 'outdoor-photographer',
+		  'Maksimal 1 jam, semua file diedit, gratis 2 print 4R.', 350000, 0, 60, 0, 1, 30, 'chat',
+		  'photographer-1h', 'quote', unixepoch()),
+		 ('photographer-90m', 'photographer', 'Fotografer 1,5 Jam', 'outdoor-photographer',
+		  'Maksimal 1,5 jam, semua file diedit, gratis 4 print 4R.', 500000, 0, 90, 0, 1, 30, 'chat',
+		  'photographer-90m', 'quote', unixepoch()),
+		 ('photographer-3h', 'photographer', 'Fotografer 3 Jam', 'outdoor-photographer',
+		  'Maksimal 3 jam, semua file diedit, gratis 1 print 10R berpigura.', 850000, 0, 180, 0, 1, 30, 'chat',
+		  'photographer-3h', 'quote', unixepoch()),
+		 ('videographer-3h', 'photographer', 'Videografer 3 Jam', 'videographer',
+		  'Maksimal 3 jam, hasil edit 2–4 menit.', 650000, 0, 180, 0, 1, 30, 'chat',
+		  'videographer-3h', 'quote', unixepoch())`,
+	}
+	for _, s := range stmts {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatalf("seed quote catalogue: %v", err)
+		}
+	}
+}
+
+func TestBookingCatalogueNeverLeaksQuoteReferencePrices(t *testing.T) {
+	h, _, db, _ := newTestAPI(t, false)
+	seedQuoteCatalogue(t, db)
+
+	w := bookingRequest(t, h, http.MethodGet, "/v1/booking/services", studioOrigin, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("services = %d, want 200: %s", w.Code, w.Body)
+	}
+	body := w.Body.String()
+	for _, figure := range []string{"350000", "500000", "850000", "650000", "350.000", "500.000", "850.000", "650.000"} {
+		if strings.Contains(body, figure) {
+			t.Errorf("public catalogue leaked quote reference figure %q: %s", figure, body)
+		}
+	}
+
+	var raw struct {
+		Services []map[string]any `json:"services"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("decode services: %v", err)
+	}
+	if len(raw.Services) != 5 {
+		t.Fatalf("services = %d, want 5", len(raw.Services))
+	}
+	for _, svc := range raw.Services {
+		if _, ok := svc["price_idr"]; ok {
+			t.Errorf("quote service %v still carries price_idr", svc["id"])
+		}
+		if svc["price_display"] != "quote" || svc["price_status"] != "quote" || svc["price_label"] != "Tanya harga" {
+			t.Errorf("quote service %v fields = %v", svc["id"], svc)
+		}
+	}
+	for _, id := range []string{"photographer-1h", "photographer-90m", "photographer-3h", "videographer-3h"} {
+		found := false
+		for _, svc := range raw.Services {
+			if svc["id"] == id {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("quote service %s missing from public catalogue", id)
+		}
 	}
 }
 

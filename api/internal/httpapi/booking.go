@@ -34,13 +34,22 @@ const (
 )
 
 type serviceBody struct {
-	ID              string `json:"id"`
-	Resource        string `json:"resource"`
-	Name            string `json:"name"`
-	ServiceLine     string `json:"service_line"`
-	Description     string `json:"description,omitempty"`
-	PriceIDR        int64  `json:"price_idr"`
+	ID             string `json:"id"`
+	PackageID      string `json:"package_id"`
+	GroupID        string `json:"group_id"`
+	Resource       string `json:"resource"`
+	Name           string `json:"name"`
+	ServiceLine    string `json:"service_line"`
+	Description    string `json:"description,omitempty"`
+	PrintsIncluded *int   `json:"prints_included"`
+	// PriceIDR is omitted entirely for quote rows. Their PriceIDR in the
+	// database is an internal reference price that must never reach a public
+	// client — not as a value, not as zero and not as null.
+	PriceIDR        *int64 `json:"price_idr,omitempty"`
 	PricePerPerson  bool   `json:"price_per_person"`
+	PriceDisplay    string `json:"price_display"`
+	PriceStatus     string `json:"price_status"`
+	PriceLabel      string `json:"price_label"`
 	DurationMinutes int    `json:"duration_minutes"`
 	HeadcountMin    int    `json:"headcount_min"`
 	HeadcountMax    int    `json:"headcount_max"`
@@ -57,6 +66,14 @@ type serviceBody struct {
 	Backdrops []backdropBody `json:"backdrops"`
 }
 
+type groupBody struct {
+	ID         string `json:"id"`
+	ParentID   string `json:"parent_id"`
+	Name       string `json:"name"`
+	Note       string `json:"note"`
+	OrderIndex int    `json:"order_index"`
+}
+
 type backdropBody struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -64,6 +81,8 @@ type backdropBody struct {
 
 type servicesResponse struct {
 	Services []serviceBody `json:"services"`
+	Groups   []groupBody   `json:"groups"`
+	Revision int64         `json:"revision"`
 }
 
 // bookingServices is the catalogue: what can be booked, for how much, for how
@@ -79,21 +98,56 @@ func (a *API) bookingServices(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, "booking services", err)
 		return
 	}
+	groups, err := a.booking.CatalogGroups(r.Context())
+	if err != nil {
+		a.internal(w, "booking groups", err)
+		return
+	}
+	revision, err := a.booking.CatalogRevision(r.Context())
+	if err != nil {
+		a.internal(w, "booking catalog revision", err)
+		return
+	}
 
-	out := servicesResponse{Services: make([]serviceBody, 0, len(services))}
+	out := servicesResponse{
+		Services: make([]serviceBody, 0, len(services)),
+		Groups:   make([]groupBody, 0, len(groups)),
+		Revision: revision,
+	}
+	for _, g := range groups {
+		out.Groups = append(out.Groups, groupBody{
+			ID: g.ID, ParentID: g.ParentID, Name: g.Name, Note: g.Note, OrderIndex: g.OrderIndex,
+		})
+	}
 	for _, s := range services {
 		walls := make([]backdropBody, 0, len(s.Backdrops))
 		for _, b := range s.Backdrops {
 			walls = append(walls, backdropBody{ID: b.ID, Name: b.Name})
 		}
+		var price *int64
+		if s.PriceDisplay != booking.DisplayQuote && s.PriceStatus != booking.PriceStatusQuote {
+			v := s.PriceIDR
+			price = &v
+		}
+		var prints *int
+		if s.PrintsIncluded != nil {
+			v := *s.PrintsIncluded
+			prints = &v
+		}
 		out.Services = append(out.Services, serviceBody{
 			ID:              s.ID,
+			PackageID:       s.PackageID,
+			GroupID:         s.GroupID,
 			Resource:        s.ResourceID,
 			Name:            s.Name,
 			ServiceLine:     s.ServiceLine,
 			Description:     s.Description,
-			PriceIDR:        s.PriceIDR,
+			PrintsIncluded:  prints,
+			PriceIDR:        price,
 			PricePerPerson:  s.PricePerPerson,
+			PriceDisplay:    s.PriceDisplay,
+			PriceStatus:     s.PriceStatus,
+			PriceLabel:      s.PriceLabel(),
 			DurationMinutes: s.DurationMinutes,
 			HeadcountMin:    s.HeadcountMin,
 			HeadcountMax:    s.HeadcountMax,

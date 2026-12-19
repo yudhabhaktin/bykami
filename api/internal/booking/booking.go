@@ -116,22 +116,40 @@ type Resource struct {
 
 // Service is one sellable session.
 type Service struct {
-	ID          string
-	ResourceID  string
+	ID string
+	// PackageID is the brand-level catalogue package this offer sells. Today
+	// every package id equals the service id; keeping the two separate is what
+	// lets a second outlet add another offer row for the same package later.
+	PackageID    string
+	GroupID      string
+	ResourceID   string
+	ResourceName string
+	// Name and Description come from the catalogue package, not the legacy
+	// booking_services columns (which stay in the table until the phase 2 drop).
 	Name        string
 	ServiceLine string
 	Description string
+	// PrintsIncluded is nil where the package promises no print count (the
+	// videographer and studio photographer packages).
+	PrintsIncluded *int
 
 	PriceIDR int64
 	// PricePerPerson says whether PriceIDR is per head or for the group. The
 	// photobox and Pas Foto Formal are per head; everything else is not.
 	PricePerPerson bool
+	// PriceDisplay is "shown" or "quote". Quote is only legal for chat offers,
+	// and its price is an internal reference that is never published.
+	PriceDisplay string
+	// PriceStatus is derived from catalog_changes and price_display:
+	// verified/unverified for shown prices, quote for quote rows.
+	PriceStatus string
 
 	DurationMinutes int
 	BufferMinutes   int
 	HeadcountMin    int
 	HeadcountMax    int
 	OrderIndex      int
+	Active          bool
 
 	// BookingMode is ModeWeb or ModeChat. See ErrChatOnly.
 	BookingMode string
@@ -196,6 +214,11 @@ type Booking struct {
 	StartsAt  time.Time
 	EndsAt    time.Time
 	Headcount int
+	// PriceIDR, PricePerPerson and TotalIDR are the snapshot agreed at booking
+	// time. A later price edit changes the offer, never these rows.
+	PriceIDR       int64
+	PricePerPerson bool
+	TotalIDR       int64
 
 	Name  string
 	Phone string
@@ -314,14 +337,12 @@ func (d *Desk) Services(ctx context.Context) ([]Service, error) {
 
 func (d *Desk) serviceRows(ctx context.Context) ([]Service, error) {
 	rows, err := d.db.QueryContext(ctx,
-		`SELECT s.id, s.resource_id, s.name, s.service_line, s.description,
-		        s.price_idr, s.price_per_person,
-		        s.duration_minutes, s.buffer_minutes,
-		        s.headcount_min, s.headcount_max, s.order_index, s.booking_mode
-		 FROM booking_services s
+		serviceSelect+`
 		 JOIN booking_resources r ON r.id = s.resource_id
 		 WHERE s.active = 1 AND r.active = 1
-		 ORDER BY s.order_index, s.id`)
+		 ORDER BY COALESCE(pg.order_index, g.order_index),
+		          CASE WHEN pg.id IS NULL THEN 0 ELSE 1 END,
+		          g.order_index, p.order_index, p.id, s.id`)
 	if err != nil {
 		return nil, fmt.Errorf("booking: services: %w", err)
 	}
@@ -372,11 +393,7 @@ func (d *Desk) backdrops(ctx context.Context, serviceID string) (map[string][]Ba
 // yesterday has to stay readable after the package is withdrawn.
 func (d *Desk) Service(ctx context.Context, id string) (Service, error) {
 	row := d.db.QueryRowContext(ctx,
-		`SELECT s.id, s.resource_id, s.name, s.service_line, s.description,
-		        s.price_idr, s.price_per_person,
-		        s.duration_minutes, s.buffer_minutes,
-		        s.headcount_min, s.headcount_max, s.order_index, s.booking_mode
-		 FROM booking_services s WHERE s.id = ?`, id)
+		serviceSelect+` WHERE s.id = ?`, id)
 	s, err := scanService(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Service{}, ErrNoService
@@ -483,15 +500,36 @@ func (d *Desk) Book(ctx context.Context, req Request) (Booking, error) {
 	}
 	defer tx.Rollback()
 
+	// Snapshot the price inside the same transaction as the booking row, so a
+	// manager editing the price at the same instant cannot leave the booking
+	// with one price and its snapshot with another.
+	var unitPrice int64
+	var pricePerPerson int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT price_idr, price_per_person FROM booking_services WHERE id = ?`,
+		svc.ID).Scan(&unitPrice, &pricePerPerson); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Booking{}, ErrNoService
+		}
+		return Booking{}, fmt.Errorf("booking: price snapshot: %w", err)
+	}
+	b.PriceIDR = unitPrice
+	b.PricePerPerson = pricePerPerson != 0
+	b.TotalIDR = unitPrice
+	if b.PricePerPerson {
+		b.TotalIDR = unitPrice * int64(b.Headcount)
+	}
+
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO bookings
 		   (id, resource_id, service_id, user_id, starts_at, ends_at, headcount,
-		    name, phone, email, notes, backdrop_id, status, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`,
+		    name, phone, email, notes, backdrop_id, status, created_at,
+		    price_idr, price_per_person, total_idr)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?)`,
 		b.ID, b.ResourceID, b.ServiceID, nullIfEmpty(b.UserID),
 		b.StartsAt.Unix(), b.EndsAt.Unix(), b.Headcount,
 		b.Name, b.Phone, b.Email, b.Notes, nullIfEmpty(b.BackdropID),
-		b.CreatedAt.Unix()); err != nil {
+		b.CreatedAt.Unix(), b.PriceIDR, pricePerPerson, b.TotalIDR); err != nil {
 		return Booking{}, fmt.Errorf("booking: insert: %w", err)
 	}
 
@@ -803,6 +841,7 @@ func chooseBackdrop(svc Service, id string) (Backdrop, error) {
 const selectBooking = `
 	SELECT b.id, b.resource_id, b.service_id, COALESCE(b.user_id, ''),
 	       b.starts_at, b.ends_at, b.headcount,
+	       COALESCE(b.price_idr, 0), COALESCE(b.price_per_person, 0), COALESCE(b.total_idr, 0),
 	       b.name, b.phone, b.email, b.notes,
 	       COALESCE(b.backdrop_id, ''), COALESCE(k.name, ''),
 	       b.status, COALESCE(b.gcal_event_id, ''), COALESCE(b.gcal_calendar_id, ''),
@@ -818,8 +857,10 @@ func scanBooking(s scanner) (Booking, error) {
 	var b Booking
 	var starts, ends, created int64
 	var cancelled sql.NullInt64
+	var perPerson int
 	if err := s.Scan(&b.ID, &b.ResourceID, &b.ServiceID, &b.UserID,
 		&starts, &ends, &b.Headcount,
+		&b.PriceIDR, &perPerson, &b.TotalIDR,
 		&b.Name, &b.Phone, &b.Email, &b.Notes,
 		&b.BackdropID, &b.Backdrop,
 		&b.Status, &b.GCalEventID, &b.GCalCalendarID,
@@ -832,19 +873,28 @@ func scanBooking(s scanner) (Booking, error) {
 	if cancelled.Valid {
 		b.CancelledAt = time.Unix(cancelled.Int64, 0).UTC()
 	}
+	b.PricePerPerson = perPerson != 0
 	return b, nil
 }
 
 func scanService(s scanner) (Service, error) {
 	var svc Service
-	var perPerson int
-	if err := s.Scan(&svc.ID, &svc.ResourceID, &svc.Name, &svc.ServiceLine, &svc.Description,
-		&svc.PriceIDR, &perPerson,
+	var perPerson, active int
+	var prints sql.NullInt64
+	if err := s.Scan(&svc.ID, &svc.PackageID, &svc.GroupID, &svc.ResourceID, &svc.ResourceName,
+		&svc.Name, &svc.ServiceLine, &svc.Description, &prints,
+		&svc.PriceIDR, &perPerson, &svc.PriceDisplay, &svc.PriceStatus,
 		&svc.DurationMinutes, &svc.BufferMinutes,
-		&svc.HeadcountMin, &svc.HeadcountMax, &svc.OrderIndex, &svc.BookingMode); err != nil {
+		&svc.HeadcountMin, &svc.HeadcountMax, &svc.OrderIndex, &svc.BookingMode,
+		&active); err != nil {
 		return Service{}, err
 	}
 	svc.PricePerPerson = perPerson != 0
+	if prints.Valid {
+		n := int(prints.Int64)
+		svc.PrintsIncluded = &n
+	}
+	svc.Active = active != 0
 	return svc, nil
 }
 
