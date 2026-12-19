@@ -1365,6 +1365,33 @@ func TestManifestIsServedWithItsMediaType(t *testing.T) {
 	}
 }
 
+// The service worker and app icons are stable URLs; they must revalidate on
+// every visit so an installed PWA can discover a new release and icon files
+// are not pinned by HTTP cache after a deploy.
+func TestPWAShellAndIconsAreNoCache(t *testing.T) {
+	e := newTestEnv(t, nil)
+	for _, path := range []string{
+		"/sw.js",
+		"/icon.svg",
+		"/apple-touch-icon.png",
+		"/pwa-192.png",
+		"/pwa-512.png",
+		"/maskable-512.png",
+	} {
+		rec := e.get(path, "")
+		if rec.Code == 500 && strings.Contains(rec.Body.String(), "not built") {
+			t.Skip("PWA bundle not built in this checkout")
+		}
+		if rec.Code != 200 {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Body.String())
+			continue
+		}
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("%s Cache-Control = %q, want no-cache", path, cc)
+		}
+	}
+}
+
 func wantServiceError(t *testing.T, err error, code string) {
 	t.Helper()
 	apiErr, ok := asAPIError(err)

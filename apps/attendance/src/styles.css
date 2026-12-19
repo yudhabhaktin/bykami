@@ -648,6 +648,20 @@ summary:focus-visible {
 }
 .btn.google {
   width: 100%;
+  gap: 10px;
+  border-color: var(--control-line);
+  background: var(--surface);
+  color: var(--text);
+}
+.btn.google:hover {
+  border-color: var(--text);
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+.btn.google .google-mark {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
 }
 .btn.block {
   width: 100%;

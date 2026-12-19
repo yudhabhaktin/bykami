@@ -36,6 +36,9 @@ export default defineConfig({
     keepEmbedMarker(),
     VitePWA({
       registerType: "autoUpdate",
+      // Registration + update/reload handling lives in src/pwa.ts so a new
+      // release is picked up on launch/resume without a hard refresh.
+      injectRegister: false,
       includeAssets: ["icon.svg"],
       manifest: {
         name: "Absensi Photobox byKAMI",
@@ -55,6 +58,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
         // MapLibre (~1.6 MB with its worker) is only fetched on the admin
         // Outlet page and its tiles need network anyway; keep it out of the
