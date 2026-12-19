@@ -206,7 +206,7 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 		return errors.New("separate vendor signing key required")
 	}
 	poller := &releases.Poller{DB: db, Key: releaseKey, VendorKey: vendorKey, Repo: os.Getenv("BOOTH_RELEASE_REPO")}
-	fleet := &native.Fleet{DB: db, Releases: poller, MinVersion: os.Getenv("BOOTH_MIN_VERSION")}
+	fleet := &native.Fleet{Store: native.R2FromEnv(), GalleryBase: os.Getenv("GALLERY_BASE_URL"), DB: db, Releases: poller, MinVersion: os.Getenv("BOOTH_MIN_VERSION")}
 	if fleet.MinVersion != "" && !releases.Version(fleet.MinVersion) {
 		return errors.New("invalid BOOTH_MIN_VERSION")
 	}
@@ -310,6 +310,7 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	root.Handle("/", consoleHandler)
 	root.Handle("/healthz", api)
 	root.Handle("/v1/", api)
+	root.Handle("/g/", api)
 
 	srv := &http.Server{
 		Addr:    addr,

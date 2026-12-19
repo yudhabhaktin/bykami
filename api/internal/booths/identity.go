@@ -13,9 +13,11 @@ import (
 )
 
 type Fleet struct {
-	DB         *sql.DB
-	Releases   *releases.Poller
-	MinVersion string
+	Store       ObjectStore
+	GalleryBase string
+	DB          *sql.DB
+	Releases    *releases.Poller
+	MinVersion  string
 }
 
 type Outlet struct {

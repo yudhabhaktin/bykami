@@ -171,6 +171,11 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /v1/booth/templates", a.booth(a.boothReport, true, false))
 	mux.HandleFunc("PUT /v1/booth/templates/art/{sha256}", a.booth(a.boothArtworkUpload, true, false))
 	if a.fleet != nil {
+		mux.HandleFunc("POST /v1/booth/galleries", a.booth(a.gallery, false, false))
+		mux.HandleFunc("POST /v1/booth/uploads", a.booth(a.upload, false, false))
+		mux.HandleFunc("POST /v1/booth/uploads/{id}/complete", a.booth(a.completeUpload, false, false))
+		mux.HandleFunc("GET /g/{token}", a.publicGallery)
+		mux.HandleFunc("GET /g/{token}/files/{id}", a.publicGallery)
 		mux.HandleFunc("POST /v1/booth/enroll", a.enroll)
 		mux.HandleFunc("POST /v1/booth/heartbeat", a.booth(a.heartbeat, false, true))
 		mux.HandleFunc("GET /v1/booth/config", a.booth(a.config, false, false))
