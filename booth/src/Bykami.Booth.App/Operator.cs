@@ -1,3 +1,4 @@
+using Bykami.Booth.Core.Devices;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -118,15 +119,23 @@ public partial class BoothWindow
         void Item(UIElement item) => panel.Children.Add(item);
         void Save() { Settings.Save(flow.ConfigRoot); flow.Audit("settings"); OperatorPanel(); }
         void Media(int change, string reason) { flow.Db.Adjust(change, reason); OperatorPanel(); }
+        if (flow.Printer?.Health is { State: not HealthState.Ok } health)
+            Item(Label(health.Detail ?? health.Code ?? "Printer tidak tersedia", 24, "Red"));
+        if (flow.Attention != null) Item(Label(flow.Attention, 24, "Red"));
+        if (flow.Recovering) Item(Label("Memeriksa cetakan sebelumnya…", 24));
         Item(Btn(Settings.Closed ? "Buka kembali" : "Tutup sementara", () => { Settings.Closed = !Settings.Closed; Save(); }));
         Item(Btn("Muat rol · +700", () => { flow.Db.LoadRoll(); OperatorPanel(); }));
         Item(Row(Btn("Rusak · −1", () => Media(-1,"rusak")), Btn("Koreksi · +1", () => Media(1,"koreksi"))));
-        Item(Btn("Cetak uji", () => Run(async () =>
+        Button Test(string title, Layout layout) => Btn(title, () => Run(async () =>
         {
-            await flow.Print(frame, [], "asli", false, true);
+            await flow.Print(frame, [], "asli", layout == Layout.Strip2x6, true, layout);
             OperatorPanel();
             Notice.Text = "Cetak uji selesai.";
-        }), false, flow.Printer != null && flow.Job == null && flow.Db.Remaining > 0 && flow.Db.Live == null && !Settings.Stall));
+        }), false, flow.Printer != null && flow.Job == null && !flow.Recovering && flow.Db.Interrupted().Count == 0 &&
+            flow.Db.Remaining >= PrintSpec.For(layout).Cost && flow.Db.Live == null && (!flow.Dev || !Settings.Stall));
+        Item(Test("Cetak uji", Layout.FourR));
+        if (tech && !flow.Dev)
+            Item(Row(Test("Uji strip", Layout.Strip2x6), Test("Uji 6×8", Layout.SixByEight)));
         if (flow.Job != null)
         {
             void Resolve(bool retry) => Run(async () => { await flow.ResolveJob(retry); OperatorPanel(); });
@@ -141,7 +150,9 @@ public partial class BoothWindow
             Item(Btn(Settings.Maintenance ? "Akhiri pemeliharaan" : "Pemeliharaan", () => { Settings.Maintenance = !Settings.Maintenance; Save(); }));
             Item(Label("Perangkat · berlaku setelah mulai ulang", 32));
             Item(Btn("Kamera · " + Settings.Camera, () => { Settings.Camera = Settings.Camera == "sim-camera" ? "off" : "sim-camera"; Save(); }));
-            Item(Btn("Printer · " + Settings.Printer, () => { Settings.Printer = Settings.Printer == "sim-printer" ? "off" : "sim-printer"; Save(); }));
+            string driver = flow.Dev ? "sim-printer" : "spooler";
+            Item(Btn("Printer · " + Settings.Printer, () => { Settings.Printer = Settings.Printer == driver ? "off" : driver; Save(); }));
+            if (flow.Dev)
             Item(Btn("Simulasi macet · " + Settings.Stall, () => { Settings.Stall = !Settings.Stall; Save(); }));
             TextBox Field(string label, string value)
             {
@@ -149,6 +160,25 @@ public partial class BoothWindow
                 var box = new TextBox { Text = value, FontSize = 26, Padding = new Thickness(18), MinHeight = 76 };
                 Item(box);
                 return box;
+            }
+            if (!flow.Dev)
+            {
+                var queue = Field("Antrean standar", Settings.Queue);
+                var cutQueue = Field("Antrean potong", Settings.CutQueue);
+                Item(Btn("Simpan antrean", () =>
+                {
+                    Settings.Queue = queue.Text.Trim();
+                    Settings.CutQueue = cutQueue.Text.Trim();
+                    Settings.Printer = "spooler";
+                    Save();
+                }));
+                Item(Btn("Strip · " + Settings.StripMode, () =>
+                {
+                    Settings.StripMode = Settings.StripMode == "DriverPairs2x6" ? "App4x6TwoUp" : "DriverPairs2x6";
+                    Save();
+                }));
+                Item(Label(flow.Inventory, 22));
+                if (flow.Printer != null) Item(Label($"{flow.Printer.Capabilities.Strip} · {flow.Printer.Health.Detail}", 22));
             }
             var data = Field("Folder data", Settings.DataRoot);
             var hot = Field("Folder masuk", Settings.HotFolder);
@@ -167,8 +197,10 @@ public partial class BoothWindow
             Item(Btn("Log · " + Settings.LogLevel, () => { Settings.LogLevel = Settings.LogLevel == "Info" ? "Debug" : "Info"; Save(); }));
             Item(Btn("Doctor", () => Run(async () =>
             {
+                await flow.Discover();
                 var cameraHealth = flow.Camera == null ? "—" : (await flow.Camera.ProbeAsync(default)).State.ToString();
                 var printerHealth = flow.Printer == null ? "—" : (await flow.Printer.ProbeAsync(default)).State.ToString();
+                OperatorPanel();
                 Notice.Text = $"Kamera {cameraHealth} · Printer {printerHealth} · {frames.Length} frame · {flow.Db.Remaining} lembar";
             })));
             var log = Path.Combine(flow.ConfigRoot, "operator.log");

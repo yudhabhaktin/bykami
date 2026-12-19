@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Bykami.Booth.Devices.Windows/Bykami.Booth.Devices.Windows.csproj" />
     <Resource Include="../../../apps/kiosk/public/logo.png" Link="logo.png"/>
     <Resource Include="Fonts/*.ttf"/>
     <Content Include="Fonts/LICENSE.txt" CopyToOutputDirectory="PreserveNewest"/>

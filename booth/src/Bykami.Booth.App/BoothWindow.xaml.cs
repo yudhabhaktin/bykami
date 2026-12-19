@@ -39,7 +39,7 @@ public partial class BoothWindow : Window
     int Need => frame.Cells.Length;
     DeviceSettings Settings => flow.Settings;
     Step Home => Settings.Closed ? Step.Closed :
-        Settings.Maintenance || flow.Dev && !flow.Available ? Step.Maintenance : Step.Attract;
+        Settings.Maintenance || flow.Printer?.Health.State != HealthState.Ok || flow.Recovering || flow.Dev && !flow.Available ? Step.Maintenance : Step.Attract;
     bool Healthy => flow.Camera?.Health.State == HealthState.Ok;
 
     internal BoothWindow(SimFlow flow)
@@ -61,6 +61,28 @@ public partial class BoothWindow : Window
         {
             if (ui.Screen == Step.Attract && flow.Ready && !Corner.IsMouseOver && !e.Handled) Start();
         };
+        if (!flow.Dev)
+        {
+            var debounce = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            SourceInitialized += (_, _) => ((System.Windows.Interop.HwndSource)PresentationSource.FromVisual(this)).AddHook(
+                (nint hwnd, int message, nint wParam, nint lParam, ref bool handled) =>
+                {
+                    if (message == 0x219) { debounce.Stop(); debounce.Start(); } // WM_DEVICECHANGE
+                    return 0;
+                });
+            debounce.Tick += async (_, _) =>
+            {
+                debounce.Stop();
+                if (busy || flow.Recovering) { debounce.Start(); return; }
+                try
+                {
+                    await flow.Discover();
+                    if (flow.Printer != null) await flow.Printer.ProbeAsync(stop.Token);
+                }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            };
+            Closed += (_, _) => debounce.Stop();
+        }
         SetupOperator();
         ShowStep(Home == Step.Attract ? flow.Resume(photos, ui, ref frame, ref cut) : Home);
     }
@@ -111,7 +133,9 @@ public partial class BoothWindow : Window
         {
             ui.Stop();
             if (ui.Screen == Step.Review) Review();
-            Notice.Text = "Terjadi kesalahan. Panggil petugas.";
+            Notice.Text = ui.Screen == Step.Operator && !flow.Dev
+                ? flow.Attention ?? flow.Printer?.Health.Detail ?? "Periksa printer."
+                : "Terjadi kesalahan. Panggil petugas.";
         }
         finally { busy = false; }
     }
@@ -193,6 +217,8 @@ public partial class BoothWindow : Window
             case Step.Closed: Heading("Booth tutup sementara"); break;
             case Step.Maintenance:
                 Heading(Settings.Maintenance ? "Sebentar, booth sedang diperbarui…" :
+                    flow.Recovering ? "Memeriksa cetakan sebelumnya…" :
+                    flow.Printer?.Health.State != HealthState.Ok ? "Printer tidak tersedia. Panggil petugas." :
                     !Healthy ? "Kamera terputus. Panggil petugas." :
                     flow.Db.Remaining < p.PrintCopies ? "Kertas habis. Panggil petugas." : "Printer tidak tersedia. Panggil petugas.");
                 break;
@@ -254,6 +280,8 @@ public partial class BoothWindow : Window
     {
         long now = Environment.TickCount64, elapsed = now - last;
         last = now;
+        if (!flow.Dev && !busy && ui.Screen is Step.Attract or Step.Maintenance && ui.Screen != Home) ShowStep(Home);
+        if (ui.Screen == Step.Operator && flow.Attention != null) Notice.Text = "Printer · " + flow.Attention;
         if (ui.Screen == Step.Operator && !busy && now - activity > 120000) { Leave(); return; }
         bool timeout = ui.Tick(elapsed, Healthy);
         if (busy) return;

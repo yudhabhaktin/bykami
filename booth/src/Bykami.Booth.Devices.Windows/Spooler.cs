@@ -17,6 +17,7 @@ public sealed class SpoolerDriver : IDeviceDriver
 
     public async IAsyncEnumerable<Discovered> DiscoverAsync([EnumeratorCancellation] CancellationToken ct)
     {
+        if (!OperatingSystem.IsWindows()) yield break;
         int count = 0;
         var queues = await Task.Run(() => Read(
             (nint p, int n, out int needed) => EnumPrinters(2 | 4, 0, 2, p, n, out needed, out count),
@@ -130,6 +131,9 @@ internal sealed class Spooler(Binding binding) : IPrinter
 
     public Task<DeviceHealth> ProbeAsync(CancellationToken ct) => Task.Run(() =>
     {
+        if (!OperatingSystem.IsWindows()) return Report(HealthState.Faulted, "platform", "Windows required");
+        if (binding.Settings["strip_mode"]?.ToString() is not (null or "DriverPairs2x6" or "App4x6TwoUp"))
+            return Report(HealthState.Faulted, "strip_mode", "Unknown strip_mode");
         var details = new List<string>();
         bool ok = !standard.Equals(cut, StringComparison.OrdinalIgnoreCase);
         if (!ok) details.Add("Pilih dua antrean berbeda");
@@ -148,6 +152,7 @@ internal sealed class Spooler(Binding binding) : IPrinter
 
     public Task<SpoolTicket> SubmitAsync(PrintRequest req, CancellationToken ct) => Task.Run(() =>
     {
+        if (Health.Code is "platform" or "strip_mode") throw new IOException(Health.Detail);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(req.Copies);
         string queue = PrintSpec.QueueFor(req.Cut, standard, cut);
         if (standard.Equals(cut, StringComparison.OrdinalIgnoreCase)) throw new IOException("Duplicate queues");
@@ -196,17 +201,23 @@ internal sealed class Spooler(Binding binding) : IPrinter
 
     static PrintProgress Job(nint handle, int id)
     {
+        (int Flags, string? Text, string? Document) job;
         try
         {
-            return Read<PrintProgress>((nint p, int n, out int needed) => GetJob(handle,id,1,p,n,out needed), p =>
+            job = Read((nint p, int n, out int needed) => GetJob(handle,id,1,p,n,out needed), p =>
             {
-                var job = Marshal.PtrToStructure<JobInfo1>(p);
-                if (Marshal.PtrToStringUni(job.Document)?.StartsWith("bykami ", StringComparison.Ordinal) != true)
-                    return new(PrintState.Gone);
-                return Map(job.Status, Status(handle), Marshal.PtrToStringUni(job.Text));
+                var info = Marshal.PtrToStructure<JobInfo1>(p);
+                return (info.Status, Marshal.PtrToStringUni(info.Text), Marshal.PtrToStringUni(info.Document));
             });
         }
         catch (Win32Exception e) when (e.NativeErrorCode is 87 or 1168) { return new(PrintState.Gone); }
+        if (job.Document?.StartsWith("bykami ", StringComparison.Ordinal) != true)
+            return new(PrintState.Gone, "different_document");
+        System.Diagnostics.Trace.WriteLine($"Spool job {id} job=0x{job.Flags:X}");
+        if ((job.Flags & 0x184) != 0) return Map(job.Flags, 0);
+        int printer = Status(handle);
+        System.Diagnostics.Trace.WriteLine($"Spool job {id} printer=0x{printer:X}");
+        return Map(job.Flags, printer, job.Text);
     }
 
     public Task<PrintProgress> PollAsync(SpoolTicket t, CancellationToken ct) => Task.Run(() =>

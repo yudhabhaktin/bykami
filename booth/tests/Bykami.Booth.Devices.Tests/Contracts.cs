@@ -83,6 +83,23 @@ public sealed class PrinterContract : Contract
     }
 
     [Fact]
+    public async Task MonitorCancelsAtDeadlineAndDistinguishesRestart()
+    {
+        await using var printer = await Open<IPrinter>(new PrinterDriver(Root), new() { ["stall"] = true });
+        var ticket = await printer.SubmitAsync(Sheet(), Token);
+        string? attention = null;
+        var result = await App.SimFlow.MonitorAsync(printer, ticket, TimeSpan.Zero, true, s => attention = s, Token);
+        Assert.Equal("stall", attention);
+        Assert.Equal(PrintState.Failed, result.State);
+        Assert.Equal("cancelled", (await printer.PollAsync(ticket, Token)).Reason);
+        var missing = ticket with { JobId = 99 };
+        Assert.Equal(new PrintProgress(PrintState.Failed, "interrupted"),
+            await App.SimFlow.MonitorAsync(printer, missing, TimeSpan.Zero, true, _ => { }, Token));
+        Assert.Equal(PrintState.Done,
+            (await App.SimFlow.MonitorAsync(printer, missing, TimeSpan.Zero, false, _ => { }, Token)).State);
+    }
+
+    [Fact]
     public async Task CancelStalledJob()
     {
         await using var printer = await Open<IPrinter>(new PrinterDriver(Root), new() { ["stall"] = true });
@@ -97,6 +114,17 @@ public sealed class PrinterContract : Contract
 
 public sealed class HostContract : Contract
 {
+    [Fact]
+    public async Task ExplicitSpoolerBindingFailsClosedWithoutQueues()
+    {
+        new Core.DeviceSettings { Printer = "spooler", Queue = "", CutQueue = "", StripMode = "DriverPairs2x6" }.Save(Root);
+        await using var flow = await App.SimFlow.OpenAsync(Root, false);
+        Assert.Equal(StripMode.DriverPairs2x6, flow.Printer!.Capabilities.Strip);
+        Assert.Equal(HealthState.Faulted, flow.Printer.Health.State);
+        Assert.Null(await flow.Printer.ReadMediaAsync(Token));
+        Assert.False(flow.Available);
+    }
+
     [Fact]
     public async Task NoImplicitSimulator()
     {

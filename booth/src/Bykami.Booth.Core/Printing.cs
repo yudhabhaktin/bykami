@@ -93,6 +93,13 @@ public sealed partial class Store
         }
     }
 
+    public TimeSpan RemainingBudget(string id) => Query(
+        "SELECT layout,copies,started_at FROM print_jobs WHERE id=$0", r =>
+        {
+            var spec = Enum.GetValues<Layout>().Select(PrintSpec.For).Single(s => s.Code == r.GetString(0));
+            return spec.Budget(r.GetInt32(1)) - TimeSpan.FromSeconds(Math.Max(0, Now - r.GetInt64(2)));
+        }, id).Single();
+
     public void Fail(string id, string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);

@@ -70,6 +70,12 @@ public sealed class DeviceSettings
     public DateTimeOffset LockedUntil { get; set; }
     public string Camera { get; set; } = "sim-camera";
     public string Printer { get; set; } = "sim-printer";
+    [System.Text.Json.Serialization.JsonPropertyName("queue")]
+    public string Queue { get; set; } = "DS-RX1";
+    [System.Text.Json.Serialization.JsonPropertyName("cut_queue")]
+    public string CutQueue { get; set; } = "DS-RX1 cut";
+    [System.Text.Json.Serialization.JsonPropertyName("strip_mode")]
+    public string StripMode { get; set; } = "App4x6TwoUp";
     public string HotFolder { get; set; } = "hot";
     public string DataRoot { get; set; } = ".";
     public string LogLevel { get; set; } = "Info";

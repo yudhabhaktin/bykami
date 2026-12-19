@@ -1,3 +1,4 @@
+using Bykami.Booth.Devices.Windows;
 using System.IO;
 using System.Threading.Channels;
 using Bykami.Booth.Core;
@@ -26,6 +27,10 @@ internal sealed class SimFlow : IAsyncDisposable
     public Payment? Charge { get; private set; }
     public bool Dev { get; }
     public IPrinter? Printer { get; private set; }
+    private Task recovery = Task.CompletedTask;
+    public string? Attention { get; private set; }
+    public string Inventory { get; private set; } = "";
+    public bool Recovering => !recovery.IsCompleted;
     public string? Job { get; private set; }
     private PrintRequest? request;
     private SpoolTicket? ticket;
@@ -33,7 +38,7 @@ internal sealed class SimFlow : IAsyncDisposable
     public bool CanPrint => session != null && store.Allowance(session) > Printed;
     public bool Ready => Provider != null && Camera != null && Printer != null;
 
-    public bool Available => Ready && Camera!.Health.State == HealthState.Ok &&
+    public bool Available => !Recovering && Ready && Camera!.Health.State == HealthState.Ok &&
         Printer!.Health.State == HealthState.Ok && store.Remaining >= Offer.PrintCopies;
 
     private SimFlow(string config, bool dev, DeviceSettings settings, ICamera? camera)
@@ -65,7 +70,67 @@ internal sealed class SimFlow : IAsyncDisposable
         }
         var flow = new SimFlow(root, dev, settings, camera);
         if (dev && settings.Printer == "sim-printer") await flow.BindPrinter();
+        if (!dev && settings.Printer == "spooler")
+        {
+            var driver = new SpoolerDriver();
+            await flow.Discover();
+            flow.Printer = (IPrinter)await driver.OpenAsync(new(driver.Role, driver.Id,
+                new(null,null,null,settings.Queue), new()
+                {
+                    ["queue"] = settings.Queue, ["cut_queue"] = settings.CutQueue, ["strip_mode"] = settings.StripMode
+                }), default);
+            flow.recovery = flow.Reattach();
+        }
         return flow;
+    }
+
+    public async Task Discover()
+    {
+        if (Dev) return;
+        try
+        {
+            var queues = await new SpoolerDriver().DiscoverAsync(stop.Token).ToArrayAsync(stop.Token);
+            Inventory = string.Join("\n", queues.Select(q => $"{q.Match.Queue} · {q.Match.Model} · {q.Match.Port}"));
+        }
+        catch (System.ComponentModel.Win32Exception e) { Inventory = e.Message; }
+    }
+
+    private async Task Reattach()
+    {
+        foreach (var (id, handle) in store.RecoverPrints())
+        {
+            if (handle.Queue == "sim-printer") { store.Fail(id, "sim restarted"); continue; }
+            try
+            {
+                var result = await MonitorAsync(Printer!, handle, store.RemainingBudget(id), true,
+                    reason => Attention = reason, stop.Token);
+                if (result.State == PrintState.Done) store.Complete(id);
+                else store.Fail(id, result.Reason!);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+            catch (Exception e) { Attention = $"Periksa antrean {handle.Queue} · {e.Message}"; return; }
+        }
+        await Printer!.ProbeAsync(stop.Token);
+    }
+
+    internal static async Task<PrintProgress> MonitorAsync(IPrinter printer, SpoolTicket handle,
+        TimeSpan budget, bool restarted, Action<string?> attention, CancellationToken ct)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            var status = await printer.PollAsync(handle, ct);
+            attention(status.State == PrintState.Stalled ? status.Reason : null);
+            if (status.State == PrintState.Done) return status;
+            if (status.State == PrintState.Gone)
+                return restarted || status.Reason != null ? new(PrintState.Failed, "interrupted") : new(PrintState.Done);
+            if (status.State == PrintState.Failed || clock.Elapsed >= budget)
+            {
+                if (status.Reason != "cancelled") await printer.CancelAsync(handle, ct);
+                return new(PrintState.Failed, status.Reason ?? "timeout");
+            }
+            await Task.Delay(500, ct);
+        }
     }
 
     public Step Resume(List<string> paths, Kiosk ui, ref Template frame, ref bool cut)
@@ -128,6 +193,7 @@ internal sealed class SimFlow : IAsyncDisposable
 
     public async Task Buy(bool extra = false)
     {
+        if (Printer != null && !Recovering) await Printer.ProbeAsync(stop.Token);
         if (!Available || !extra && (Settings.Closed || Settings.Maintenance)) throw new InvalidOperationException();
         if (!extra)
         {
@@ -156,8 +222,9 @@ internal sealed class SimFlow : IAsyncDisposable
     public void Audit(string action) => File.AppendAllText(Path.Combine(ConfigRoot, "operator.log"),
         $"{DateTimeOffset.UtcNow:u} {action}\n");
 
-    public async Task Print(Template template, string[] paths, string filter, bool cut, bool test = false)
+    public async Task Print(Template template, string[] paths, string filter, bool cut, bool test = false, Layout layout = Layout.FourR)
     {
+        Attention = null;
         var path = Path.Combine(root, "sheets", $"{Guid.NewGuid():N}.jpg");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await Task.Run(() =>
@@ -165,7 +232,19 @@ internal sealed class SimFlow : IAsyncDisposable
             if (test)
             {
                 using var image = template.Preview([], "asli", 1800);
-                ImagingFiles.Jpeg(image, path, 95);
+                var spec = PrintSpec.For(layout);
+                bool twoUp = layout == Layout.Strip2x6 && Printer!.Capabilities.Strip == StripMode.App4x6TwoUp;
+                using var sheet = new SKBitmap(twoUp ? 1200 : spec.Width, spec.Height);
+                using var canvas = new SKCanvas(sheet);
+                canvas.Clear(SKColors.White);
+                for (int x = 0; x < sheet.Width; x += spec.Width)
+                {
+                    var rect = SKRect.Create(x, 0, spec.Width, spec.Height);
+                    if (layout == Layout.Strip2x6)
+                        canvas.DrawBitmap(image, SKRect.Create(0,0,600,1800), rect);
+                    else canvas.DrawBitmap(image, rect);
+                }
+                ImagingFiles.Jpeg(sheet, path, 95);
             }
             else
             {
@@ -175,7 +254,7 @@ internal sealed class SimFlow : IAsyncDisposable
                 template.Sheet(paths.Select(p => originals.GetValueOrDefault(p, p)).ToArray(), filter, path);
             }
         });
-        request = new(path, Layout.FourR, 1, cut);
+        request = new(path, layout, 1, cut);
         if (test) Audit("test print");
         else if (Settings.LogLevel == "Debug") Audit("print submitted");
         await Send(test);
@@ -190,8 +269,25 @@ internal sealed class SimFlow : IAsyncDisposable
         }
         try
         {
+            ticket = null;
             ticket = await Printer!.SubmitAsync(request!, stop.Token);
             if (!test) store.Attach(Job!, ticket);
+            if (!Dev)
+            {
+                var spec = PrintSpec.For(request!.Layout);
+                var result = await MonitorAsync(Printer, ticket, spec.Budget(request.Copies), false,
+                    reason => Attention = reason, stop.Token);
+                ticket = null;
+                if (result.State != PrintState.Done)
+                {
+                    Attention = result.Reason;
+                    throw new IOException(result.Reason);
+                }
+                if (test) store.Adjust(-spec.Sheets(request.Copies), "test print");
+                else { store.Complete(Job!); Printed++; Job = null; }
+                await Printer.ProbeAsync(stop.Token);
+                return;
+            }
             while (true)
             {
                 await Task.Delay(200, stop.Token);
@@ -211,8 +307,18 @@ internal sealed class SimFlow : IAsyncDisposable
         }
         catch
         {
-            if (test && ticket != null) await Printer!.CancelAsync(ticket, default);
-            if (Job != null) store.Fail(Job, "sim");
+            if (!Dev && ticket != null && !test)
+            {
+                // Leave the attached ticket for recovery if cancellation could not be confirmed.
+                Job = null;
+                throw;
+            }
+            if (test && ticket != null)
+            {
+                Attention = $"Periksa antrean {ticket.Queue} · {ticket.JobId}";
+                await Printer!.CancelAsync(ticket, default);
+            }
+            if (Job != null) store.Fail(Job, Dev ? "sim" : "spooler");
             Job = null;
             throw;
         }
@@ -288,7 +394,7 @@ internal sealed class SimFlow : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         stop.Cancel();
-        try { await worker; }
+        try { await Task.WhenAll(worker, recovery); }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         finally
         {
