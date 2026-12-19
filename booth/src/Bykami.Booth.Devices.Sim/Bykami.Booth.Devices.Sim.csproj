@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Bykami.Booth.Imaging/Bykami.Booth.Imaging.csproj" />
+    <ProjectReference Include="../Bykami.Booth.Core/Bykami.Booth.Core.csproj" />
+  </ItemGroup>
+</Project>
