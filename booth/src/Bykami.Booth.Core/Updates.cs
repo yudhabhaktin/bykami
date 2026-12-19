@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Bykami.Booth.Core.Cloud;
 namespace Bykami.Booth.Core;
 
 public sealed record ReleaseFile(string Name, long Size, string Sha256)
@@ -8,7 +10,11 @@ public sealed record ReleaseFile(string Name, long Size, string Sha256)
 }
 public sealed record Requirements(int WindowsBuildMin);
 public sealed record Manifest(string Type, string Product, string Version, string Commit, DateTimeOffset CreatedAt,
-    string MinSecureVersion, int HalVersion, Requirements Requires, ReleaseFile[] Files, string[] Migrations, string LauncherSha256);
+    string MinSecureVersion, int HalVersion, Requirements Requires, ReleaseFile[] Files, string[] Migrations,
+    string LauncherSha256,
+    [property: JsonPropertyName("urgent")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool Urgent = false);
 
 public enum UpdateAction { Skip, Defer, Install }
 public sealed record Activity(bool? LiveSession, bool AppResponding, bool PrintPending, bool Capturing, TimeSpan Attract);
@@ -47,7 +53,8 @@ public static class Updates
 
     // badForGeneration is reset only when the server changes the desired generation.
     public static UpdateAction Plan(string current, string desired, string secureFloor, string minimum,
-        TimeOnly outletTime, Activity activity, bool urgent = false, bool badForGeneration = false)
+        TimeOnly outletTime, Activity activity, bool urgent = false, bool badForGeneration = false,
+        UpdateWindow? window = null)
     {
         var target = Parse(desired);
         var installed = Parse(current);
@@ -55,7 +62,28 @@ public static class Updates
         // Unknown session status also blocks installation. A timeout never overrides this check.
         if (activity.LiveSession != false || activity.PrintPending || activity.Capturing ||
             (activity.AppResponding && activity.Attract < TimeSpan.FromSeconds(30))) return UpdateAction.Defer;
-        if (urgent || installed < Parse(minimum) || outletTime.IsBetween(new(22, 30), new(9, 30))) return UpdateAction.Install;
+        bool inWindow = window is null
+            ? outletTime.IsBetween(new(22, 30), new(9, 30))
+            : window.Contains(outletTime);
+        if (urgent || installed < Parse(minimum) || inWindow) return UpdateAction.Install;
         return UpdateAction.Defer;
     }
+
+    public static bool IsCanonicalVersion(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        try
+        {
+            Parse(value);
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    public static bool IsBelow(string left, string right) => Parse(left) < Parse(right);
+
+    public static string MaxVersion(string left, string right) => Parse(left) >= Parse(right) ? left : right;
 }

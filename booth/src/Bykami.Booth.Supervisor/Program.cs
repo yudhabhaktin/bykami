@@ -25,6 +25,9 @@ internal static class Program
             }
         }
 
+        if (args.Length > 0 && args[0] == "--restart-service")
+            return await RestartServiceMode.RunAsync(args);
+
         string root = SupervisorOptions.ResolveRoot(args);
         DeviceSettings settings = DeviceSettings.Load(root);
         bool validApiBaseUrl = SupervisorOptions.TryParseApiBaseUrl(settings.ApiBaseUrl, out Uri parsed);

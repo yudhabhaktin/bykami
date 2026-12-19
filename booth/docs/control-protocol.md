@@ -28,7 +28,7 @@ This note records the concrete nested shapes and the `enroll_result` addition.
 | App→Sup | `enroll` | `{"t":"enroll","code":"ABCDEFGH"}` |
 | Sup→App | `command` | `{"t":"command","id":"cmd_…","kind":"reload_config\|…","args":{}}` (`args` must be a JSON object) |
 | Sup→App | `config_available` | `{"t":"config_available","version":43}` |
-| Sup→App | `update_status` | `{"t":"update_status","state":"downloading","target":"1.4.28"}` (`target` may be null, key always present) |
+| Sup→App | `update_status` | `{"t":"update_status","state":"downloading","target":"1.4.28"}` (`state` is `idle\|available\|downloading\|verifying\|awaiting_idle\|swapping\|committed\|rolled_back`; `target` may be null, key always present) |
 | Sup→App | `exit` | `{"t":"exit","reason":"update\|restart"}` |
 | Sup→App | `enroll_result` | `{"t":"enroll_result","ok":true,"booth_id":"bth_…","outlet":{…}}` or `{"t":"enroll_result","ok":false,"error":"..."}` |
 
@@ -94,9 +94,54 @@ responses map to `BoothApiProtocolException`.
   the Booth `versions` directory when running from
   `versions\<v>\supervisor\`. Development and tests use `--client-root <dir>`
   to allow a different root.
-- On service stop the Supervisor sends `exit` with reason `restart` (the
-  updater sends `update` in Stage 6c), then waits briefly for the client to
-  disconnect.
+- On service stop the Supervisor sends `exit` with reason `restart`; the
+  updater (Stage 6c-1b2) sends `exit` with reason `update` during swap and
+  rollback, then waits briefly for the client to disconnect.
+
+## Supervisor updater notes (Stage 6c-1b2)
+
+- **Update phases reported to the App:** `available` (release desired and
+  installable), `downloading`, `verifying` (manifest/signature, archive layout
+  and self-test), `awaiting_idle` (staged artifact waiting for idle/window),
+  `swapping`, `committed` (after boot probation) and `rolled_back` (with the
+  failed target); `idle` clears the status. `target` is the target version or
+  null. The heartbeat payload's `update.state`/`update.target` mirror the same
+  updater state (with `update.error` carrying the last safe failure reason).
+- **State on disk:** `<root>/state/update.json` is written atomically
+  (`state/current-version` too) and holds `current`, `previous`, `pending`,
+  `attempts`, `bad`, `floor`, `stage`, `since`, `last_error`. Stages are
+  `idle`, `downloading`, `verifying`, `awaiting_idle`, `swapping`,
+  `rolled_back`.
+- **Config:** the Supervisor fetches `GET /v1/booth/config` via
+  `BoothApiClient` with its booth bearer, caches the ETag, refreshes when the
+  heartbeat `config_version` changes or every 5 minutes, and parses the doc
+  with `BoothConfig` to read `update_window` and `outlet.timezone`.
+- **Idle gate:** `Updates.Plan` receives the outlet-local time, activity from
+  `SupervisorState` (fresh idle/closed/maintenance wait out the 30 s attract
+  grace; live session, unknown session state, pending print or capture defer),
+  the signed floor, the API `min_version` and the release/manifest `urgent`
+  flag. When the App has not reported a status within the 30 s timeout the
+  updater opens `booth.db` read-only and proceeds only when no live session row
+  (`awaiting_payment`/`open`) exists.
+- **Swap/restart:** after the App exits (`exit {reason:update}`) the updater
+  updates `current-version`, swaps the root Launcher when its SHA-256 differs
+  from `launcher_sha256`, calls `ChangeServiceConfig` for the new Supervisor
+  image path and spawns `Bykami.Booth.Supervisor.exe --restart-service`
+  detached. `--restart-service` runs without the host: it stops the
+  `BykamiBooth` service, waits for stopped, starts it and waits for running
+  (30 s timeouts), exiting 0 on success and 1 with stderr on failure.
+- **Boot verification:** a Supervisor started with
+  `update.json.pending == its version`, `state\current-version == pending` and
+  stage `swapping`/`verifying` persists `attempts = attempts + 1` first;
+  `attempts > 3` rolls back immediately. Otherwise it waits up to 120 s for
+  the App `hello` with the target version plus an `idle` status, then holds a
+  10 min probation where two App hello restarts or a watchdog kill roll back.
+  Success persists `current`, `previous`, clears `pending`, sets stage `idle`,
+  prunes `versions/` to current + previous and reports `committed`. Rollback
+  writes `current-version` and the service image path back to `previous`, exits
+  or kills the App, restarts the previous Supervisor with `--restart-service`,
+  marks the target `bad`, clears `pending`, sets stage `rolled_back` and
+  reports `rolled_back`.
 
 ## App integration notes (Stage 6a-3b)
 

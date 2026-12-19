@@ -18,6 +18,7 @@ public sealed class SupervisorEngine : IHostedService
     private readonly SupervisorState state;
     private readonly PipeServer pipeServer;
     private readonly BoothApiClient api;
+    private readonly Updater updater;
     private readonly Channel<bool> wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
     {
         FullMode = BoundedChannelFullMode.DropWrite,
@@ -31,7 +32,8 @@ public sealed class SupervisorEngine : IHostedService
     private int processedMessages;
 
     public SupervisorEngine(SupervisorOptions options, ICredentialStore credentialStore,
-        HttpMessageHandler apiHandler, ILoggerFactory? loggerFactory = null, TimeProvider? timeProvider = null)
+        HttpMessageHandler apiHandler, ILoggerFactory? loggerFactory = null, TimeProvider? timeProvider = null,
+        UpdaterDependencies? updaterDependencies = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(credentialStore);
@@ -50,6 +52,11 @@ public sealed class SupervisorEngine : IHostedService
             Component = BoothComponent.Supervisor,
             TokenProvider = () => state.Credential?.Token
         });
+        UpdaterDependencies dependencies = updaterDependencies ?? new UpdaterDependencies();
+        if (dependencies.DownloadClient is null && dependencies.DownloadHandler is null)
+            dependencies = dependencies with { DownloadHandler = apiHandler };
+        updater = new Updater(options, state, api,
+            loggerFactory.CreateLogger("Bykami.Booth.Supervisor.Updater"), dependencies, this.time);
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -80,7 +87,8 @@ public sealed class SupervisorEngine : IHostedService
         [
             Task.Run(() => pipeServer.RunAsync(token)),
             Task.Run(() => RunHeartbeatLoopAsync(token)),
-            Task.Run(() => RunWatchdogLoopAsync(token))
+            Task.Run(() => RunWatchdogLoopAsync(token)),
+            Task.Run(() => updater.RunAsync(token))
         ];
         return Task.CompletedTask;
     }

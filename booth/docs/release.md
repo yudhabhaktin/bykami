@@ -1,6 +1,6 @@
 # Booth releases: packaging, signing and owner runbook
 
-Scope: Stage 6c-1a (signer tool `booth/tools/Bykami.Booth.Sign`, manifest producer, and the `release` job in `.github/workflows/booth.yml`) and Stage 6c-1b1 (the Launcher, Supervisor `--self-test`, and the release-key placeholder). The Supervisor updater state machine (6c-1b2) and installer/Assigned Access (6c-2) consume these artifacts later. Contract truth: `requirements.md` FR-OTA 1–6 and `plan.md` §8.2–8.8.
+Scope: Stage 6c-1a (signer tool `booth/tools/Bykami.Booth.Sign`, manifest producer, and the `release` job in `.github/workflows/booth.yml`), Stage 6c-1b1 (the Launcher, Supervisor `--self-test`, and the release-key placeholder) and Stage 6c-1b2 (the Supervisor updater, update state and `--restart-service`). Installer/Assigned Access (6c-2) consume these artifacts later. Contract truth: `requirements.md` FR-OTA 1–6 and `plan.md` §8.2–8.8.
 
 ## Version and tag scheme
 
@@ -109,7 +109,7 @@ The release public key (ECDSA P-256, SPKI PEM printed by `Bykami.Booth.Sign pubk
 - `booth/src/Bykami.Booth.Supervisor/ReleaseKeys.cs`
 - `booth/src/Bykami.Booth.Launcher/ReleaseKeys.cs`
 
-Each file holds `public const string ReleasePublicKeyPem = "";`. The owner fills both identical files (same key) after generating the keypair, and puts the same public key in the API environment variable `BOOTH_RELEASE_PUBKEY` and the installer (`install-booth.ps1`, Stage 6c-2). Until the placeholder is filled, the Supervisor updater (Stage 6c-1b2) must fail closed and refuse to verify/install releases; the private key exists only in the GitHub `release` environment secret `BOOTH_RELEASE_KEY` (never in the repo, API, or booth). Key rotation follows plan §8.3: ship code trusting both old and new public keys before switching the secret. CI self-tests only require the constant to be empty or an SPKI public key PEM.
+Each file holds `public const string ReleasePublicKeyPem = "";`. The owner fills both identical files (same key) after generating the keypair, and puts the same public key in the API environment variable `BOOTH_RELEASE_PUBKEY` and the installer (`install-booth.ps1`, Stage 6c-2). Until the placeholder is filled, the Supervisor updater (Stage 6c-1b2) fails closed: it logs once, downloads nothing, verifies nothing and installs nothing. The private key exists only in the GitHub `release` environment secret `BOOTH_RELEASE_KEY` (never in the repo, API, or booth). Key rotation follows plan §8.3: ship code trusting both old and new public keys before switching the secret. CI self-tests only require the constant to be empty or an SPKI public key PEM.
 
 ## Supervisor `--self-test`
 
@@ -122,6 +122,30 @@ Each file holds `public const string ReleasePublicKeyPem = "";`. The owner fills
 
 The updater's step 4 runs this before any swap (plan §8.6), and the `windows` CI job runs it against the built Supervisor exe. WAL/backup-free operation on the temp copy is provided by the optional `enableWal` and `backupBeforeMigrate` arguments of `Core.Store.Open` (default `true` for every existing caller).
 
+## Supervisor updater and `--restart-service`
+
+`Bykami.Booth.Supervisor` runs the updater worker beside the pipe server, heartbeat and watchdog. State lives in `<root>\state\update.json` (plan §8.6):
+
+```json
+{"current":"1.4.27","previous":"1.4.26","pending":null,"attempts":0,"bad":["1.4.25"],"floor":"1.4.20","stage":"idle","since":"2026-12-19T04:00:00Z","last_error":null}
+```
+
+`Core.UpdateStateStore` validates the document (canonical `major.minor.patch` versions, non-negative attempts, known stage) and writes it atomically (temp file + flush + replace/MoveFileExW). The same helper writes `state\current-version` atomically.
+
+Flow (plan §8.6 steps 1–9):
+
+1. **Inputs.** The heartbeat response surfaces the full `BoothRelease` (`version`, `manifest_b64`, `signature_b64`, `urls`, `urgent`) and `min_version` on `SupervisorState`. The updater fetches `GET /v1/booth/config` with `BoothApiClient` and the booth bearer, caches the ETag, refreshes when `config_version` changes or every 5 minutes, and reads `update_window` and `outlet.timezone` via `BoothConfig` (fallback: credential outlet timezone).
+2. **Decide/verify.** Skip if the desired version equals `current`, is in `bad` (unless the desired release generation changed), or is below `floor`. `ReleaseKeys.ReleasePublicKeyPem` is the trust root: while it is empty (or invalid) the updater logs once, fails closed and never downloads or installs. Verification uses `Updates.Verify(manifestBytes, signatureB64, key, desired)` against the exact signed bytes. Verification failures mark the version `bad`, record `last_error` and never install. After verifying, `floor` becomes the max of itself and the manifest's `min_secure_version`.
+3. **Download/extract/self-test.** The zip downloads to `versions\<D>.download\bykami-booth-<D>-win-x64.zip` with `Range` resume (a `200` restarts cleanly), bounded retries (transient failures retry later without marking bad) and size/SHA-256 checks against `Files[0]` (mismatches mark bad). Extraction to `versions\<D>.staging` rejects rooted or `..` entries, verifies the `app\Bykami.Booth.App.exe`, `supervisor\Bykami.Booth.Supervisor.exe` and `launcher\Bykami.Booth.Launcher.exe` layout, then promotes to `versions\<D>` replacing incomplete leftovers but never the current version. Self-test runs the staged Supervisor and App with `--self-test --root <root>` (60 s timeout each); failure marks bad and stops.
+4. **Wait for idle.** `Updates.Plan` combines current/floor/min_version/bad, outlet-local time with the applied config `update_window` (default 22:30–09:30), urgent (release or manifest flag), and `Activity` from `SupervisorState` (live session/unknown state, pending print, capture and attraction grace defer; an active attract screen needs 30 s). If the App has not sent a status for 30 s, the updater opens `<root>\booth.db` read-only and proceeds only when no live session row exists; a hung App is then a reason to update.
+5. **Swap and restart.** Before each step the updater persists `pending=D`, `previous=current`, `attempts=0`, `stage=swapping`. It writes `state\current-version = D`, updates the root Launcher when its SHA-256 differs from `launcher_sha256` (rename running exe to `.old`, then copy `versions\<D>\launcher\Bykami.Booth.Launcher.exe`), sends `exit {reason:update}` to the App, waits up to 30 s for the App PID to exit (kills it if hung), calls `ChangeServiceConfig` with the new Supervisor image path, and spawns `versions\<D>\supervisor\Bykami.Booth.Supervisor.exe --restart-service` detached (breakaway from the job object) so it survives the service stop.
+6. **Boot verification/commit.** The new Supervisor initializes `update.json` on first run from `current-version` (or its own version). When `pending == its version`, `current-version == pending` and stage is `swapping`/`verifying`, it increments and persists `attempts` first; `attempts > 3` rolls back. It waits up to 120 s for App `hello` with version D plus an `idle` status, then runs a 10 min probation; two App restarts (hello events) or a watchdog kill roll back. Success sets `current=D`, `previous=old current`, `pending=null`, stage `idle`, resets `attempts`, prunes `versions\` to current + previous, and reports `committed`.
+7. **Rollback.** Writing `current-version` and the service image path back to `previous`, exiting/killing the App if needed, restarting the previous Supervisor with `--restart-service`, marking D `bad`, clearing `pending`, stage `rolled_back` and reporting `rolled_back`. Repeated rollback is idempotent (pointer/image path restored, `bad` not duplicated, no second restart).
+8. **Reporting.** The App receives `update_status {state,target}` on each phase (`available|downloading|verifying|awaiting_idle|swapping|committed|rolled_back`, plus `idle` clearing); heartbeat `update.state`/`update.target`/`update.error` mirror the phase and safe failure reason. Logs record transitions and reasons without release URLs or secrets.
+9. **`--restart-service`.** `Bykami.Booth.Supervisor.exe --restart-service` runs without the host or pipe: it opens the `BykamiBooth` service, stops it (if not stopped), waits until stopped, starts it and waits until running using SCM `QueryServiceStatus` polls (30 s stop/start timeouts by default). It prints `restart-service: ok` and exits 0 on success; failures print stderr and exit 1. No configuration or root is loaded.
+
+Release note: the `release` job passes `-p:Version=$env:V` when publishing App and Supervisor so their assembly informational versions (reported in `hello`, heartbeat and `SupervisorInfo`) equal the manifest/release version used by `update.json.pending == SupervisorVersion`. The Launcher stub keeps its independent `LauncherInfo.Version`.
+
 ## Release job and GitHub setup
 
 - Job `release` (`Release booth`) in `.github/workflows/booth.yml` runs on `windows-2025`, `needs: [portable, windows]`, and only when `github.ref == 'refs/heads/main'` and the event is `push` or `workflow_dispatch`. It is skipped on pull requests and non-main pushes.
@@ -129,7 +153,7 @@ The updater's step 4 runs this before any swap (plan §8.6), and the `windows` C
 - Required secret: `BOOTH_RELEASE_KEY` in environment `release`, containing the PKCS#8 PEM private key. The signing step writes it to a temp file from the step environment, passes the path to `sign`, and removes the file in `finally`; it is never echoed.
 - Optional release floor: `BOOTH_MIN_SECURE_VERSION` (repository/environment variable or secret). If unset, the workflow uses `0.0.1`.
 - Permissions: workflow and PR jobs are `contents: read`; only the `release` job has `contents: write`. Actions are pinned to commit SHAs; checkout and setup-dotnet reuse the existing pins. No `pull_request_target`.
-- `portable` runs the signer `self-test` and the portable `Bykami.Booth.Launcher.Tests` suite on every PR, so manifest/verify and Launcher logic breakage is caught without any secret.
+- `portable` runs the signer `self-test` and the portable `Bykami.Booth.Launcher.Tests` suite on every PR, so manifest/verify and Launcher logic breakage is caught without any secret. The Windows job runs the Supervisor suite, including the deterministic updater tests (fake HTTP/process/service/pipe/clock, no real network or service calls).
 - `windows` publishes the Launcher for `win-x64` with Native AOT and runs `Bykami.Booth.Launcher.exe --self-test` and `--version` from the publish output, then runs the built `Bykami.Booth.Supervisor.exe --self-test --root <temp>`; it also runs the Launcher and Supervisor tests. The `release` job uses the same Launcher publish command (`-p:PublishAot=true`).
 
 ## Owner runbook

@@ -1,7 +1,9 @@
 using System.Text.Json;
+using Bykami.Booth.Core;
 using Bykami.Booth.Core.Cloud;
 using Bykami.Booth.Core.Protocol;
 using Microsoft.Extensions.Logging;
+using Activity = Bykami.Booth.Core.Activity;
 
 namespace Bykami.Booth.Supervisor;
 
@@ -11,7 +13,7 @@ internal sealed record WatchdogCandidate(PipeConnection Connection, int Pid, Dat
 
 internal sealed record HeartbeatSnapshot(HeartbeatRequest Payload, int AckCount, string? InventoryHashSent);
 
-internal sealed class SupervisorState
+internal sealed class SupervisorState : IUpdaterHost
 {
     private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
 
@@ -27,9 +29,15 @@ internal sealed class SupervisorState
     private DateTimeOffset? lastStatusAt;
     private int? knownCloudConfigVersion;
     private string? desiredReleaseVersion;
+    private BoothRelease? desiredRelease;
     private string? lastMinimumVersion;
     private bool upgradeRequired;
     private string? lastSentInventoryHash;
+    private string? updaterState;
+    private string? updaterTarget;
+    private string? updaterError;
+    private long appHelloCount;
+    private long watchdogKillCount;
     private readonly List<HeartbeatAck> pendingAcks = [];
     private readonly List<QueuedCommand> pendingCommands = [];
     private readonly HashSet<string> seenCommandIds = new(StringComparer.Ordinal);
@@ -53,6 +61,53 @@ internal sealed class SupervisorState
         get { lock (gate) return lastMinimumVersion; }
     }
 
+    public BoothRelease? DesiredRelease
+    {
+        get { lock (gate) return desiredRelease; }
+    }
+
+    public int? KnownConfigVersion
+    {
+        get { lock (gate) return knownCloudConfigVersion; }
+    }
+
+    public string? OutletTimezone
+    {
+        get { lock (gate) return credential?.Outlet.Timezone; }
+    }
+
+    public int? AppPid
+    {
+        get
+        {
+            lock (gate)
+            {
+                if (client is not { Hello: not null } c) return null;
+                int pid = c.Hello.Pid > 0 ? c.Hello.Pid : c.Connection.ProcessId;
+                return pid > 0 ? pid : null;
+            }
+        }
+    }
+
+    public long AppHelloCount
+    {
+        get { lock (gate) return appHelloCount; }
+    }
+
+    public long WatchdogKillCount
+    {
+        get { lock (gate) return watchdogKillCount; }
+    }
+
+    public PipeConnection? ActiveConnection
+    {
+        get
+        {
+            lock (gate)
+                return client is { Hello: not null, Killed: false } c ? c.Connection : null;
+        }
+    }
+
     public bool UpgradeRequired
     {
         get { lock (gate) return upgradeRequired; }
@@ -66,6 +121,26 @@ internal sealed class SupervisorState
     public void SetCredential(BoothCredential value)
     {
         lock (gate) credential = value;
+    }
+
+    public void SetUpdateStatus(string state, string? target, string? error)
+    {
+        lock (gate)
+        {
+            updaterState = state;
+            updaterTarget = target;
+            updaterError = error;
+        }
+    }
+
+    public void MarkUpdateStatusDelivered(string state, string? target)
+    {
+        lock (gate)
+        {
+            if (client is not { } c) return;
+            c.LastUpdateState = state;
+            c.LastUpdateTarget = target;
+        }
     }
 
     public void Attach(PipeConnection connection)
@@ -101,6 +176,7 @@ internal sealed class SupervisorState
             var c = client;
             c.Hello = hello;
             c.HelloAt = time.GetUtcNow();
+            c.ReadySince = c.HelloAt;
             c.Status = null;
             c.LastStatusAt = null;
             c.Killed = false;
@@ -108,6 +184,7 @@ internal sealed class SupervisorState
             c.LastUpdateState = null;
             c.LastUpdateTarget = null;
             lastAppVersion = hello.Version;
+            appHelloCount++;
             if (connection.ProcessId != 0 && hello.Pid != connection.ProcessId)
                 logger.LogWarning("Hello pid {HelloPid} differs from pipe client pid {ClientPid}",
                     hello.Pid, connection.ProcessId);
@@ -126,6 +203,7 @@ internal sealed class SupervisorState
             c.LastStatusAt = time.GetUtcNow();
             lastStatusAt = c.LastStatusAt;
             lastAppliedConfigVersion = status.ConfigVersion;
+            c.ReadySince = IsReadyStatus(status) ? c.ReadySince ?? c.LastStatusAt : null;
             return PlanReadyLocked(c);
         }
     }
@@ -185,7 +263,7 @@ internal sealed class SupervisorState
                 new HeartbeatVersions(lastAppVersion, supervisorVersion, launcherVersion,
                     new Dictionary<string, string>(), windowsBuild),
                 app,
-                new HeartbeatUpdate("idle", null, null),
+                new HeartbeatUpdate(updaterState ?? "idle", updaterTarget, updaterError),
                 applied,
                 pending,
                 devices,
@@ -219,6 +297,7 @@ internal sealed class SupervisorState
             knownCloudConfigVersion = response.ConfigVersion;
             string? releaseVersion = response.Release?.Version;
             desiredReleaseVersion = string.IsNullOrWhiteSpace(releaseVersion) ? null : releaseVersion;
+            desiredRelease = response.Release;
             lastMinimumVersion = response.MinVersion;
             upgradeRequired = false;
 
@@ -261,24 +340,82 @@ internal sealed class SupervisorState
             if (client?.Connection != connection) return;
             client.Killed = true;
             client.Status = null;
+            client.ReadySince = null;
+            watchdogKillCount++;
         }
     }
+
+    public Activity GetActivity(DateTimeOffset now)
+    {
+        lock (gate)
+        {
+            ClientState? c = client;
+            bool fresh = c is { Hello: not null, Killed: false, Status: not null, LastStatusAt: not null } &&
+                now - c.LastStatusAt!.Value <= options.StatusTimeout;
+            if (!fresh) return new Activity(null, false, false, false, TimeSpan.Zero);
+            StatusMessage status = c!.Status!;
+            bool live = status.State == BoothState.Session || status.SessionId is not null;
+            bool printing = status.State == BoothState.Printing || status.Outbox.Print > 0;
+            bool capturing = status.State == BoothState.Session;
+            if (live || printing)
+            {
+                c.ReadySince = null;
+                return new Activity(live, true, printing, capturing, TimeSpan.Zero);
+            }
+            c.ReadySince ??= c.LastStatusAt ?? now;
+            TimeSpan attract = now - c.ReadySince.Value;
+            if (attract < TimeSpan.Zero) attract = TimeSpan.Zero;
+            return new Activity(false, true, false, false, attract);
+        }
+    }
+
+    public bool IsAppReadyForVersion(string version, DateTimeOffset now)
+    {
+        lock (gate)
+        {
+            if (client is not { Hello: not null, Status: not null, LastStatusAt: not null, Killed: false } c)
+                return false;
+            if (!string.Equals(c.Hello.Version, version, StringComparison.Ordinal)) return false;
+            if (now - c.LastStatusAt!.Value > options.StatusTimeout) return false;
+            return c.Status!.State == BoothState.Idle;
+        }
+    }
+
+    private static bool IsReadyStatus(StatusMessage status) =>
+        status.Outbox.Print == 0 &&
+        status.State is BoothState.Idle or BoothState.Closed or BoothState.Maintenance;
 
     private IReadOnlyList<Outbound> PlanReadyLocked(ClientState c)
     {
         var messages = new List<Outbound>();
         if (c.Hello is null || c.Killed) return messages;
 
-        string? target = desiredReleaseVersion;
-        if (target is not null)
+        string? target;
+        string? state;
+        if (updaterState is not null)
         {
-            if (c.LastUpdateState != "available" || c.LastUpdateTarget != target)
+            state = updaterState;
+            target = updaterTarget;
+        }
+        else if (desiredReleaseVersion is not null)
+        {
+            state = "available";
+            target = desiredReleaseVersion;
+        }
+        else
+        {
+            state = null;
+            target = null;
+        }
+        if (state is not null)
+        {
+            if (c.LastUpdateState != state || c.LastUpdateTarget != target)
             {
-                c.LastUpdateState = "available";
+                c.LastUpdateState = state;
                 c.LastUpdateTarget = target;
                 messages.Add(new Outbound(c.Connection,
-                    new UpdateStatusMessage { State = "available", Target = target },
-                    ok => ResetUpdateStatus(c, "available", target, ok)));
+                    new UpdateStatusMessage { State = state, Target = target },
+                    ok => ResetUpdateStatus(c, state, target, ok)));
             }
         }
         else if (c.LastUpdateState is not null && c.LastUpdateState != "idle")
@@ -368,6 +505,7 @@ internal sealed class SupervisorState
         public DateTimeOffset HelloAt { get; set; } = helloAt;
         public StatusMessage? Status { get; set; }
         public DateTimeOffset? LastStatusAt { get; set; }
+        public DateTimeOffset? ReadySince { get; set; }
         public bool Killed { get; set; }
         public int? LastSignalledConfigVersion { get; set; }
         public string? LastUpdateState { get; set; }

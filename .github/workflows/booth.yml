@@ -122,9 +122,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet publish booth/src/Bykami.Booth.App/Bykami.Booth.App.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o stage/app
+          dotnet publish booth/src/Bykami.Booth.App/Bykami.Booth.App.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:Version=$env:V -o stage/app
           if ($LASTEXITCODE -ne 0) { throw 'App publish failed' }
-          dotnet publish booth/src/Bykami.Booth.Supervisor/Bykami.Booth.Supervisor.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o stage/supervisor
+          dotnet publish booth/src/Bykami.Booth.Supervisor/Bykami.Booth.Supervisor.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:Version=$env:V -o stage/supervisor
           if ($LASTEXITCODE -ne 0) { throw 'Supervisor publish failed' }
           dotnet publish booth/src/Bykami.Booth.Launcher/Bykami.Booth.Launcher.csproj -c Release -r win-x64 --self-contained true -p:PublishAot=true -o stage/launcher
           if ($LASTEXITCODE -ne 0) { throw 'Launcher publish failed' }
