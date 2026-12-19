@@ -6,14 +6,14 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
-	"github.com/bhaktiyudha/bykami/api/internal/booths"
-	"github.com/bhaktiyudha/bykami/api/internal/releases"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/bhaktiyudha/bykami/api/internal/booths"
 	"github.com/bhaktiyudha/bykami/api/internal/frames"
+	"github.com/bhaktiyudha/bykami/api/internal/releases"
 )
 
 // boothManifest is what a booth polls for. Deliberately not the artwork: a

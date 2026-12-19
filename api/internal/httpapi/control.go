@@ -29,12 +29,13 @@ func (a *API) controlResult(w http.ResponseWriter, body any, err error) {
 }
 
 func (a *API) enroll(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Bykami-Server-Time", time.Now().UTC().Format(time.RFC3339))
 	var in struct {
 		Code    string
 		Machine struct {
-			Name         string
+			Name         string `json:"name"`
 			WindowsBuild string `json:"windows_build"`
-			Fingerprint  string
+			Fingerprint  string `json:"fingerprint"`
 		}
 	}
 	if !a.decode(w, r, &in) {
@@ -68,8 +69,8 @@ func (a *API) config(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, "config", err)
 		return
 	}
-	defer tx.Rollback()
 	doc, _, err := booths.Resolve(r.Context(), tx, current(r).ID)
+	tx.Rollback()
 	if err != nil {
 		a.controlResult(w, nil, err)
 		return

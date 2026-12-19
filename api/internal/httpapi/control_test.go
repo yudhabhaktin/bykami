@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -76,6 +77,22 @@ func TestNativeFleet(t *testing.T) {
 	token = enrolled.Token
 	call("vendor/a/1", "", 404)
 	call("releases/stable", "", 404)
+	exec(`INSERT INTO booth_releases(version,tag,manifest,signature,min_secure_version,url)
+ VALUES('1.2.0','booth-v1.2.0',cast('{"urgent":true}' as blob),zeroblob(64),'1.1.0','https://example.invalid/pkg.zip');
+ INSERT INTO booth_release_channels(channel,version,assigned_by) VALUES('stable','1.2.0','op');
+ INSERT INTO booth_vendor_packs(name,version,sha256,manifest,signature,blob,uploaded_by)
+ VALUES('canon','1.0.0',printf('%064d',0),x'7b7d',zeroblob(64),x'616263','op')`)
+	token = ""
+	stable := call("releases/stable", "", 200)
+	if !strings.Contains(stable.Body.String(), `"urgent":true`) || !strings.Contains(stable.Header().Get("Cache-Control"), "public") {
+		t.Fatal("uncacheable or incorrect stable release")
+	}
+	token = enrolled.Token
+	data := call("vendor/canon/1.0.0", "", 200).Body.Bytes()
+	pack, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil || len(pack.File) != 3 {
+		t.Fatal("signed pack", err)
+	}
 	if !strings.Contains(call("config", "", 426).Body.String(), "upgrade_required") {
 		t.Fatal("floor")
 	}
@@ -86,15 +103,18 @@ func TestNativeFleet(t *testing.T) {
 	if err = db.QueryRow("SELECT id FROM booth_commands").Scan(&cmd); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(call("heartbeat", `{"app":{"state":"idle"},"inventory":["camera"]}`, 200).Body.String(), cmd) {
+	exec(`INSERT INTO booth_commands(id,booth_id,kind,args,created_by,expires_at) VALUES('expired','b','doctor','{}','op',0)`)
+	beat := call("heartbeat", `{"app":{"state":"idle"},"inventory":["camera"]}`, 200).Body.String()
+	if strings.Contains(beat, "expired") || !strings.Contains(beat, cmd) || !strings.Contains(beat, "canon") || !strings.Contains(beat, `"version":"1.2.0"`) {
 		t.Fatal("missing command")
 	}
 	if strings.Contains(call("heartbeat", `{"inventory":null}`, 200).Body.String(), cmd) {
 		t.Fatal("repeated command")
 	}
 	call("heartbeat", fmt.Sprintf(`{"acks":[{"id":%q,"status":"done"}]}`, cmd), 200)
+	call("heartbeat", fmt.Sprintf(`{"acks":[{"id":%q,"status":"failed"}]}`, cmd), 200)
 	var ok bool
-	if err = db.QueryRow(`SELECT status='done' AND acked_at IS NOT NULL AND last_used_at IS NOT NULL AND last_seen_supervisor IS NOT NULL AND inventory='["camera"]' FROM booth_commands,booth_tokens,booth_status`).Scan(&ok); err != nil || !ok {
+	if err = db.QueryRow(`SELECT status='done' AND acked_at IS NOT NULL AND last_used_at IS NOT NULL AND last_seen_supervisor IS NOT NULL AND inventory='["camera"]' FROM booth_commands,booth_tokens,booth_status WHERE id<>'expired'`).Scan(&ok); err != nil || !ok {
 		t.Fatal(err)
 	}
 	version = "1.2.3"

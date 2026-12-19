@@ -68,6 +68,18 @@ const releaseList = `SELECT r.version,r.tag,r.notes,datetime(r.verified_at,'unix
  JOIN booth_release_channels c ON c.channel=b.channel WHERE c.version=r.version AND b.channel='pilot' AND b.revoked_at IS NULL) AS pilot
  FROM booth_releases r ORDER BY r.verified_at DESC`
 
+func visibleConfig(doc booths.Document, manager bool) string {
+	if !manager {
+		for k := range doc {
+			if !booths.Editable(k) {
+				delete(doc, k)
+			}
+		}
+	}
+	body, _ := json.MarshalIndent(doc, "", "  ")
+	return string(body)
+}
+
 func (c *Console) fleetPage(w http.ResponseWriter, r *http.Request, op string) {
 	_, manager, _, _, _ := c.operator(r)
 	p := page{Title: "Booth", Operator: op, CanManage: manager, CSRF: csrfToken(r)}
@@ -106,16 +118,15 @@ func (c *Console) fleetPage(w http.ResponseWriter, r *http.Request, op string) {
 		v.ScopeID = r.URL.Query().Get("scope_id")
 		var doc booths.Document
 		doc, v.Version, err = booths.Latest(ctx, db, v.Scope, v.ScopeID)
-		if !manager {
-			for k := range doc {
-				if !booths.Editable(k) {
-					delete(doc, k)
-				}
+		v.Body = visibleConfig(doc, manager)
+		v.History = query("SELECT body,version,published_by,datetime(published_at,'unixepoch') AS published FROM booth_configs WHERE scope=? AND scope_id=? ORDER BY version DESC LIMIT 30", v.Scope, v.ScopeID)
+		for _, row := range v.History {
+			var snapshot booths.Document
+			if err = json.Unmarshal([]byte(row["body"].(string)), &snapshot); err != nil {
+				break
 			}
+			row["body"] = visibleConfig(snapshot, manager)
 		}
-		body, _ := json.MarshalIndent(doc, "", "  ")
-		v.Body = string(body)
-		v.History = query("SELECT version,published_by,datetime(published_at,'unixepoch') AS published FROM booth_configs WHERE scope=? AND scope_id=? ORDER BY version DESC LIMIT 30", v.Scope, v.ScopeID)
 		v.Booths = query("SELECT id,name FROM booths ORDER BY name")
 		if err == nil {
 			v.Outlets, err = c.outlets.ListOutlets(ctx)
@@ -153,7 +164,7 @@ func (c *Console) fleetPage(w http.ResponseWriter, r *http.Request, op string) {
 			}
 			v.Commands = query(`SELECT c.id,c.kind,c.args,c.created_by,datetime(c.created_at,'unixepoch') AS created,
  coalesce(c.status,CASE WHEN c.expires_at<=unixepoch() THEN 'expired' WHEN c.delivered_at IS NULL THEN 'queued' ELSE 'delivered' END) AS status,
- c.detail,d.command_id AS download FROM booth_commands c LEFT JOIN booth_diagnostics d ON d.command_id=c.id AND d.received_at>unixepoch()-2592000 WHERE c.booth_id=? ORDER BY c.created_at DESC LIMIT 100`, id)
+ c.detail,d.command_id AS download FROM booth_commands c LEFT JOIN booth_diagnostics d ON d.command_id=c.id AND d.received_at>unixepoch()-2592000 WHERE c.booth_id=? ORDER BY c.created_at DESC`, id)
 			v.Events = query("SELECT at,kind,data FROM booth_events WHERE booth_id=? ORDER BY received_at DESC LIMIT 50", id)
 		}
 	}

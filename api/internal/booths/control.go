@@ -82,10 +82,14 @@ func vendor(ctx context.Context, tx *sql.Tx) ([]Document, error) {
 
 func (f *Fleet) Heartbeat(ctx context.Context, id string, raw json.RawMessage) (Document, error) {
 	var h struct {
-		App, Update struct{ State string }
-		Versions    struct{ App string }
-		Acks        []struct{ ID, Status, Detail string }
-		Inventory   json.RawMessage
+		App    struct{ State string }
+		Update struct {
+			State string
+			Error json.RawMessage
+		}
+		Versions  struct{ App string }
+		Acks      []struct{ ID, Status, Detail string }
+		Inventory json.RawMessage
 	}
 	if json.Unmarshal(raw, &h) != nil || len(raw) == 0 || raw[0] != '{' {
 		return nil, ErrInvalid
@@ -109,19 +113,20 @@ func (f *Fleet) Heartbeat(ctx context.Context, id string, raw json.RawMessage) (
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO booth_status_log(booth_id,app_state,update_state)
  SELECT booth_id,?,? FROM booth_status WHERE booth_id=? AND
- (json_extract(heartbeat,'$.app.state') IS NOT ? OR json_extract(heartbeat,'$.update.state') IS NOT ?)`, h.App.State, h.Update.State, id, h.App.State, h.Update.State)
+ (heartbeat_at IS NULL OR coalesce(json_extract(heartbeat,'$.app.state'),'') IS NOT ? OR coalesce(json_extract(heartbeat,'$.update.state'),'') IS NOT ?)`, h.App.State, h.Update.State, id, h.App.State, h.Update.State)
 	if err != nil {
 		return nil, err
 	}
 	// Only a running, unpinned pilot counts. A missed check-in beyond the
 	// offline threshold or a failed update starts a fresh observation period.
+	updateOK := len(h.Update.Error) == 0 || string(h.Update.Error) == "null" || string(h.Update.Error) == `""`
 	_, err = tx.ExecContext(ctx, `UPDATE booth_status SET heartbeat=?,heartbeat_at=unixepoch(),
  inventory=coalesce(nullif(nullif(?,''),'null'),inventory),
- pilot_since=CASE WHEN ? NOT IN ('','down') AND ? NOT IN ('failed','rollback') AND EXISTS(
+ pilot_since=CASE WHEN ? NOT IN ('','down') AND ? NOT IN ('failed','rollback') AND ? AND EXISTS(
  SELECT 1 FROM booths b JOIN booth_release_channels c ON c.channel=b.channel
  WHERE b.id=? AND b.channel='pilot' AND b.release_pin IS NULL AND c.version=?)
  THEN CASE WHEN heartbeat_at>unixepoch()-90 AND pilot_since>=(SELECT assigned_at FROM booth_release_channels WHERE channel='pilot')
- THEN pilot_since ELSE unixepoch() END END WHERE booth_id=?`, string(raw), string(h.Inventory), h.App.State, h.Update.State, id, h.Versions.App, id)
+ THEN pilot_since ELSE unixepoch() END END WHERE booth_id=?`, string(raw), string(h.Inventory), h.App.State, h.Update.State, updateOK, id, h.Versions.App, id)
 	if err != nil {
 		return nil, err
 	}

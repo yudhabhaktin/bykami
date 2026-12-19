@@ -208,26 +208,31 @@ func (c *Console) fleetWrite(w http.ResponseWriter, r *http.Request, op string) 
 var outletSlug = regexp.MustCompile("^[a-z0-9][a-z0-9-]{1,31}$")
 
 func (c *Console) place(ctx context.Context, id, name, outlet, placement string, create bool) error {
-	var code string
-	if err := c.fleet.DB.QueryRowContext(ctx, "SELECT lower(code) FROM outlets WHERE id=? AND is_active=1", outlet).Scan(&code); err != nil {
+	// Check active status and slug compatibility in the assignment itself
+	// so an attendance edit cannot race the validation.
+	var res sql.Result
+	var err error
+	if create {
+		res, err = c.fleet.DB.ExecContext(ctx, `INSERT INTO booths(id,name,outlet_id,placement)
+ SELECT ?,?,id,? FROM outlets WHERE id=? AND is_active=1 AND lower(code) NOT GLOB '*[^a-z0-9-]*'`, id, strings.TrimSpace(name), placement, outlet)
+	} else {
+		res, err = c.fleet.DB.ExecContext(ctx, `UPDATE booths SET outlet_id=?,placement=? WHERE id=? AND revoked_at IS NULL AND EXISTS(
+ SELECT 1 FROM outlets WHERE id=? AND is_active=1 AND lower(code) NOT GLOB '*[^a-z0-9-]*')`, outlet, placement, id, outlet)
+	}
+	if err != nil {
 		return err
 	}
-	if !outletSlug.MatchString(code) {
+	if n, _ := res.RowsAffected(); n == 0 {
 		return booths.ErrInvalid
 	}
-	if create {
-		_, err := c.fleet.DB.ExecContext(ctx, "INSERT INTO booths(id,name,outlet_id,placement) VALUES(?,?,?,?)", id, strings.TrimSpace(name), outlet, placement)
-		return err
-	}
-	_, err := c.fleet.DB.ExecContext(ctx, "UPDATE booths SET outlet_id=?,placement=? WHERE id=?", outlet, placement, id)
-	return err
+	return nil
 }
 
 func (c *Console) saveOutlet(r *http.Request, id string) error {
 	ctx := r.Context()
 	f := r.PostFormValue
 	if r.Pattern == "POST /outlets/{id}/delete" {
-		// Never cascade away staff assignments or a configured schedule.
+		// Never cascade away staff assignments or multiple shifts.
 		if f("confirm") != "yes" {
 			return booths.ErrInvalid
 		}

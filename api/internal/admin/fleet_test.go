@@ -67,6 +67,10 @@ func TestFleetConsole(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	path := post("/booths", url.Values{"name": {"Desk"}, "outlet_id": {list[0].ID}}, 303).Header().Get("Location")
+	badCode := "NEW_CODE"
+	if _, err = svc.UpdateOutlet(ctx, "", list[0].ID, attendance.OutletInput{Code: &badCode}); err == nil {
+		t.Fatal("linked outlet accepted incompatible code")
+	}
 	if !strings.Contains(page(path), "Desk") {
 		t.Fatal("detail")
 	}

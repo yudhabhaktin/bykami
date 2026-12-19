@@ -106,7 +106,7 @@
     {{if .CanManage}}<label>Kata sandi untuk perubahan yang memuat catalog<input type="password" name="password" autocomplete="current-password"></label>{{end}}
     <button>Terbitkan</button>
   </form>
-  <h2>Riwayat versi</h2>{{range $v.History}}<p>v{{.version}} · {{.published}} UTC · {{.published_by}}</p>{{end}}
+  <h2>Riwayat versi</h2>{{range $v.History}}<details><summary>v{{.version}} · {{.published}} UTC · {{.published_by}}</summary><pre>{{.body}}</pre></details>{{end}}
 {{else if eq $v.Mode "releases"}}
   <form method="post" action="/booth-releases/refresh">{{template "fleet-csrf" .}}<button>Periksa GitHub</button></form>
   <p>Pilih satu booth pilot di halaman booth. Tunggu 72 jam tanpa masalah sebelum memindahkan rilis ke stable.</p>

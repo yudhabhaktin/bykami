@@ -69,3 +69,10 @@ BEGIN
   VALUES('outlet',NEW.id,coalesce((SELECT body FROM booth_configs WHERE scope='outlet'
     AND scope_id=NEW.id ORDER BY version DESC LIMIT 1),'{}'),'system');
 END;
+
+-- Explicit channel changes and re-enrollment start a new observation.
+CREATE TRIGGER booth_reset_pilot AFTER UPDATE OF channel,release_pin,machine ON booths
+WHEN NEW.channel<>OLD.channel OR NEW.release_pin IS NOT OLD.release_pin OR NEW.machine IS NOT OLD.machine
+BEGIN
+  UPDATE booth_status SET pilot_since=NULL WHERE booth_id=NEW.id;
+END;
