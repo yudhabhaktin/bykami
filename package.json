@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "catalog:pull": "node scripts/pull-catalog.mjs",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",

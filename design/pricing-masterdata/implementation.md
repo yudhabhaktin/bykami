@@ -85,3 +85,40 @@ the group heading/note supplying “Photobox”.
   save, confirmed save + audit + history, Konfirmasi harga, stale revision,
   validation, details/order/active, chat display/reference price, upcoming
   warnings.
+
+## Phase B — studio landing and publishing
+
+Local builds and PR verification use the committed revision 19 fixture at
+`packages/content/src/catalog/studio.json`. Only the studio deploy job runs
+`pnpm catalog:pull`. It requests the public catalog with the workflow run ID,
+validates it and replaces the file atomically. A failed pull stops deployment.
+The public API now includes an empty description when a manager clears that
+field. No migration or booking logic change is needed.
+
+Astro renders the active packages, notes and prices into HTML and writes the
+same revision to `/catalog-version.txt`. The deploy job checks the built cards,
+WhatsApp links, verified Offers and version before upload. Group IDs drive
+layout independently of service lines. Outlet selection remains deferred until
+rooms have outlet mappings. The offline booth keeps its own pricing.
+
+The admin reads the website revision with a two-second timeout. Staff can
+compare revisions. Managers can request a rebuild with **Terbitkan ulang**.
+Successful pricing mutations request the same workflow after commit. A
+dispatch failure leaves the saved change intact and shows a warning.
+
+For immediate dispatch, set `BYKAMI_GITHUB_DISPATCH_TOKEN` in the API service
+secret store with Actions write permission scoped to this repository.
+`BYKAMI_GITHUB_REPOSITORY` defaults to `yudhabhaktin/bykami` and
+`BYKAMI_STUDIO_URL` defaults to `https://studio.bykami.id`. The API requests
+`deploy.yml` on main and waits up to five seconds for acceptance. The expected
+3–5 minutes is an estimate for a direct rebuild.
+
+**Release and PR note for Hermes.** Catalog sync runs every five minutes and
+can also be started manually. It uses the workflow token with Actions write
+permission. A valid API revision and a different or unreadable website revision
+trigger Deploy sites on main unless a main deployment is pending. A failed or
+invalid API read stops sync. Scheduling delays and build time can extend the
+fallback beyond five minutes. Deploy sites can also be run manually on main.
+After the API release, verify the revision in admin against the website, check
+the scheduled workflow permissions and confirm a manager save reaches the
+website. The API token is optional for fallback sync.

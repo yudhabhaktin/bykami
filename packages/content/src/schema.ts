@@ -37,6 +37,8 @@ export const offering = z.object({
   description: z.string().optional(),
   orderIndex: z.number().int().nonnegative(),
 
+  groupId: z.string().min(1).optional(),
+  pricePerPerson: z.boolean().optional(),
   priceIDR: sourced(z.number().int().positive()),
   durationMinutes: sourced(z.number().int().positive()).optional(),
   printsIncluded: sourced(z.number().int().nonnegative()).optional(),

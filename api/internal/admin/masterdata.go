@@ -143,6 +143,8 @@ func (c *Console) fillMasterData(r *http.Request, op string, p *page) bool {
 		return false
 	}
 	p.PricingRevision = pricing.Revision
+	p.WebsiteRevision = c.Publishing.websiteRevision(r.Context())
+	p.DirectPublish = c.Publishing.Token != ""
 	p.PricingGroups = buildPricingGroups(pricing)
 	for _, g := range p.PricingGroups {
 		for _, pkg := range g.Packages {

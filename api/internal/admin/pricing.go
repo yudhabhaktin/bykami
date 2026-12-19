@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -517,8 +518,7 @@ func (c *Console) masterPackageSave(w http.ResponseWriter, r *http.Request, op s
 	}
 	c.log.Info("admin: package saved", "operator", op, "service", serviceID,
 		"price_changed", result.PriceChanged, "details_changed", result.DetailsChanged)
-	masterRedirectSection(w, r, fmt.Sprintf("Paket %s disimpan.", result.Proposed.Name), "",
-		serviceID, "pkg-"+serviceID, "harga")
+	c.pricingSaved(w, r, serviceID, fmt.Sprintf("Paket %s disimpan.", result.Proposed.Name))
 }
 
 func boolInput(v bool) string {
@@ -547,8 +547,7 @@ func (c *Console) masterPackageConfirm(w http.ResponseWriter, r *http.Request, o
 		name = svc.Name
 	}
 	c.log.Info("admin: price confirmed", "operator", op, "service", serviceID)
-	masterRedirectSection(w, r, fmt.Sprintf("Harga %s dikonfirmasi.", name), "",
-		serviceID, "pkg-"+serviceID, "harga")
+	c.pricingSaved(w, r, serviceID, fmt.Sprintf("Harga %s dikonfirmasi.", name))
 }
 
 func (c *Console) masterPackageMove(w http.ResponseWriter, r *http.Request, op string) {
@@ -583,8 +582,7 @@ func (c *Console) masterPackageMove(w http.ResponseWriter, r *http.Request, op s
 		name = svc.Name
 	}
 	c.log.Info("admin: package order saved", "operator", op, "service", serviceID, "up", up)
-	masterRedirectSection(w, r, fmt.Sprintf("Urutan %s disimpan.", name), "",
-		serviceID, "pkg-"+serviceID, "harga")
+	c.pricingSaved(w, r, serviceID, fmt.Sprintf("Urutan %s disimpan.", name))
 }
 
 func (c *Console) masterPackageActive(w http.ResponseWriter, r *http.Request, op string) {
@@ -597,19 +595,21 @@ func (c *Console) masterPackageActive(w http.ResponseWriter, r *http.Request, op
 	active := r.PostForm.Get("active") == "1"
 	rev := parseRev(r)
 	reason := strings.TrimSpace(r.PostForm.Get("reason"))
+	before, lookupErr := c.booking.Service(r.Context(), serviceID)
 	if err := c.booking.SetPackageActive(r.Context(), serviceID, op, rev, active, reason); err != nil {
 		masterRedirectSection(w, r, "", pricingErrorMessage(err, booking.PackageEdit{}),
 			serviceID, "pkg-"+serviceID, "harga")
 		return
 	}
-	name := serviceID
-	if svc, err := c.booking.Service(r.Context(), serviceID); err == nil {
-		name = svc.Name
+	if lookupErr == nil && before.Active == active {
+		masterRedirectSection(w, r, "Status paket tidak berubah.", "", serviceID, "pkg-"+serviceID, "harga")
+		return
 	}
+	name := cmp.Or(before.Name, serviceID)
 	c.log.Info("admin: package active set", "operator", op, "service", serviceID, "active", active)
 	msg := fmt.Sprintf("%s dinonaktifkan.", name)
 	if active {
 		msg = fmt.Sprintf("%s diaktifkan.", name)
 	}
-	masterRedirectSection(w, r, msg, "", serviceID, "pkg-"+serviceID, "harga")
+	c.pricingSaved(w, r, serviceID, msg)
 }

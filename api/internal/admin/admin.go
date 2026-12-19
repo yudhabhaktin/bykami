@@ -96,8 +96,9 @@ const sessionCookie = "__Host-bykami-admin"
 var verticals = []string{"studio", "booth", "dimsamcong"}
 
 type Console struct {
-	identity *identity.Service
-	loyalty  *loyalty.Ledger
+	Publishing Publishing
+	identity   *identity.Service
+	loyalty    *loyalty.Ledger
 	// members is the studio's stamp card: the paper card as a view over the
 	// ledger above it. See internal/membership.
 	members  *membership.Service
@@ -227,6 +228,7 @@ func (c *Console) Handler() http.Handler {
 	mux.HandleFunc("POST /settings/google/finish", c.staffOnly(c.googleFinish))
 
 	mux.HandleFunc("GET /master-data", c.staffOnly(c.masterData))
+	mux.HandleFunc("POST /master-data/publish", c.managerOnly(c.masterPublish))
 	mux.HandleFunc("POST /master-data/backdrops", c.staffOnly(c.masterBackdropAdd))
 	mux.HandleFunc("POST /master-data/backdrops/{id}/rename", c.staffOnly(c.masterBackdropRename))
 	mux.HandleFunc("POST /master-data/backdrops/{id}/active", c.staffOnly(c.masterBackdropActive))
@@ -440,6 +442,8 @@ type page struct {
 	// Master data — packages & prices
 	PricingGroups     []pricingGroupView
 	PricingRevision   int64
+	WebsiteRevision   int64
+	DirectPublish     bool
 	PricingUnverified int
 	PricingHasCatalog bool
 	ConfirmPrice      *priceConfirmView

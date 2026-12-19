@@ -3,11 +3,9 @@ import { z } from "zod";
 /**
  * Every publishable fact carries where it came from.
  *
- * The catalogue lives in `refs/*.pdf`, which is gitignored and owner-copyright,
- * so nothing in this repo is owner-confirmed yet. Publishing an unconfirmed price
- * inside `Offer` schema is worse than publishing no price at all: search engines
- * and LLMs quote structured data back as fact, and a wrong number contradicts the
- * live booking calendar at the moment a customer is deciding.
+ * Seed prices remain unconfirmed until a manager confirms them in admin.
+ * Publishing an unconfirmed price inside Offer schema risks search engines
+ * quoting an outdated figure as fact.
  *
  * So provenance is part of the type, not a comment:
  *

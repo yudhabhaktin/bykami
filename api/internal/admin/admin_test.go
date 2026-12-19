@@ -51,13 +51,14 @@ func (s *capturingSender) last() string {
 }
 
 type fixture struct {
-	h      http.Handler
-	sender *capturingSender
-	ident  *identity.Service
-	ledger *loyalty.Ledger
-	stamps *membership.Service
-	auth   *adminauth.Registry
-	db     *sql.DB
+	console *admin.Console
+	h       http.Handler
+	sender  *capturingSender
+	ident   *identity.Service
+	ledger  *loyalty.Ledger
+	stamps  *membership.Service
+	auth    *adminauth.Registry
+	db      *sql.DB
 
 	password string
 }
@@ -106,7 +107,7 @@ func newFixtureConnect(t *testing.T, cal booking.Calendar, connect *gcal.Connect
 	}
 
 	return fixture{
-		h: c.Handler(), sender: sender, ident: ident, ledger: ledger,
+		console: c, h: c.Handler(), sender: sender, ident: ident, ledger: ledger,
 		stamps: stamps, auth: auth, db: db, password: pw,
 	}
 }

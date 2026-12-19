@@ -12,6 +12,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -127,6 +128,9 @@ func usage() {
 	fmt.Fprintln(out, "  bykami -db … frames publish klasik-empat")
 	fmt.Fprintln(out, "  bykami -db … frames season ramadan-2027 2027-02-08 2027-03-09")
 	fmt.Fprintln(out, "\nEnvironment (secrets belong here, not in argv, where ps would show them):")
+	fmt.Fprintln(out, "  BYKAMI_GITHUB_DISPATCH_TOKEN  optional Actions write token for catalog publishing")
+	fmt.Fprintln(out, "  BYKAMI_GITHUB_REPOSITORY      repository for Deploy sites")
+	fmt.Fprintln(out, "  BYKAMI_STUDIO_URL             studio origin for catalog revision checks")
 	fmt.Fprintln(out, "  BYKAMI_BOOTH_TOKEN         shared secret booths present; unset leaves /v1/booth/* at 503")
 	fmt.Fprintln(out, "  BYKAMI_INSTAGRAM_TOKEN     long-lived Instagram token; unset disables the mirror")
 	fmt.Fprintln(out, "  BYKAMI_INSTAGRAM_ACCOUNT   the handle being mirrored, for labelling only")
@@ -287,6 +291,11 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// This combined mux is what a request with no recognised hostname gets:
 	// localhost, the deploy's health probe, `astro dev`. Public traffic arrives
 	// under one of the two names and is split between them — see host.go.
+	console.Publishing = admin.Publishing{
+		Token:      os.Getenv("BYKAMI_GITHUB_DISPATCH_TOKEN"),
+		Repository: os.Getenv("BYKAMI_GITHUB_REPOSITORY"),
+		StudioURL:  cmp.Or(os.Getenv("BYKAMI_STUDIO_URL"), "https://studio.bykami.id"),
+	}
 	consoleHandler := console.Handler()
 	// The attendance PWA + API for absensi.bykami.id. It knows nothing about the
 	// console or the platform API; the host switch below is the only place the

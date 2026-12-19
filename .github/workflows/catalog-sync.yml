@@ -1,0 +1,48 @@
+name: Sync studio catalog
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: catalog-sync
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Request Deploy sites when the website is behind
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if ! api=$(curl -fsS --max-time 15 "https://app.bykami.id/v1/booking/services?build=$RUN_ID" |
+            jq -er '.revision | select(type == "number" and . > 0 and . == floor)') ||
+             [[ ! "$api" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid API revision. Skipping dispatch."
+            exit 1
+          fi
+          if ! site=$(curl -fsS --max-time 10 "https://studio.bykami.id/catalog-version.txt?ts=$RUN_ID") ||
+             [[ ! "$site" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Website revision unavailable. Requesting a refresh."
+          elif [[ "$site" == "$api" ]]; then
+            echo "Studio matches revision $api."
+            exit 0
+          else
+            echo "Website revision $site differs from API revision $api."
+          fi
+          # Deploy sites cancels older main runs. Let a slow build finish.
+          pending=$(gh run list --workflow deploy.yml --branch main --json status --jq 'map(select(.status != "completed")) | length')
+          if [[ "$pending" != 0 ]]; then
+            echo "Main deployment already pending. Checking again next sync."
+            exit 0
+          fi
+          gh workflow run deploy.yml --ref main

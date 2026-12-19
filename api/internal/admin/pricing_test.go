@@ -2,11 +2,15 @@ package admin_test
 
 import (
 	"context"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/bhaktiyudha/bykami/api/internal/admin"
 	"github.com/bhaktiyudha/bykami/api/internal/booking"
 )
 
@@ -134,6 +138,7 @@ func TestMasterDataPricingSectionReadAndStaffReadOnly(t *testing.T) {
 		`action="/master-data/packages/self-midi"`,
 		`action="/master-data/packages/self-midi/confirm"`,
 		`action="/master-data/packages/self-midi/active"`,
+		`action="/master-data/publish"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("manager master data missing %q", want)
@@ -164,6 +169,7 @@ func TestMasterDataPricingSectionReadAndStaffReadOnly(t *testing.T) {
 		`action="/master-data/packages/self-midi/confirm"`,
 		`action="/master-data/packages/self-midi/move"`,
 		`action="/master-data/packages/self-midi/active"`,
+		`action="/master-data/publish"`,
 		"Konfirmasi harga",
 	} {
 		if strings.Contains(staffBody, forbidden) {
@@ -183,6 +189,7 @@ func TestMasterDataPricingSectionReadAndStaffReadOnly(t *testing.T) {
 		"/master-data/packages/self-midi/confirm",
 		"/master-data/packages/self-midi/move",
 		"/master-data/packages/self-midi/active",
+		"/master-data/publish",
 	} {
 		form := pricingForm(rev, url.Values{"price": {"80000"}})
 		form.Set("csrf", csrf)
@@ -341,6 +348,7 @@ func TestMasterDataPriceChangeConfirmationAuditAndVerification(t *testing.T) {
 		"/master-data/packages/self-midi/confirm",
 		"/master-data/packages/self-midi/move",
 		"/master-data/packages/self-midi/active",
+		"/master-data/publish",
 	} {
 		w := f.post(t, path, url.Values{"price": {"100000"}}, manager)
 		if w.Code != http.StatusForbidden {
@@ -516,4 +524,78 @@ func TestMasterDataShowsUpcomingBookingWarnings(t *testing.T) {
 	if !strings.Contains(after, "1 booking mendatang di luar kapasitas 3–3 orang") {
 		t.Error("master data does not warn about future bookings outside the new headcount band")
 	}
+}
+
+func TestCatalogPublishing(t *testing.T) {
+	f := newFixture(t)
+	seedPricingFixture(t, f)
+	manager := f.signIn(t)
+	var calls atomic.Int32
+	var failed atomic.Bool
+	var revision atomic.Value
+	revision.Store("unavailable")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/catalog-version.txt" {
+			io.WriteString(w, revision.Load().(string)+"\n")
+			return
+		}
+		calls.Add(1)
+		b, _ := io.ReadAll(r.Body)
+		if r.Method != "POST" || r.URL.Path != "/repos/yudhabhaktin/bykami/actions/workflows/deploy.yml/dispatches" ||
+			string(b) != `{"ref":"main"}` || r.Header.Get("Accept") != "application/vnd.github+json" ||
+			r.Header.Get("Authorization") != "Bearer "+t.Name() {
+			t.Error("invalid workflow dispatch")
+		}
+		if failed.Load() {
+			http.Error(w, t.Name(), 503)
+			return
+		}
+		w.WriteHeader(204)
+	}))
+	defer server.Close()
+	f.console.Publishing = admin.Publishing{StudioURL: server.URL, GitHubBase: server.URL}
+	page := func(want string) string {
+		t.Helper()
+		body := f.get(t, "/master-data", manager).Body.String()
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q", want)
+		}
+		return body
+	}
+	csrf := csrfFrom(t, page("Revisi website belum terbaca"))
+	post := func(path string, form url.Values, field, want string, count int32) {
+		t.Helper()
+		form.Set("csrf", csrf)
+		form.Set("rev", catalogRevision(t, f))
+		resp := f.post(t, "/master-data/"+path, form, manager)
+		_, q := redirectQuery(t, resp)
+		if !strings.Contains(q.Get(field), want) || strings.Contains(q.Encode(), t.Name()) || calls.Load() != count {
+			t.Fatalf("%s expected %q after %d calls, got %d calls", path, want, count, calls.Load())
+		}
+	}
+	post("publish", url.Values{}, "err", "belum dikonfigurasi", 0)
+	const pkg = "packages/self-midi"
+	post(pkg+"/confirm", url.Values{}, "ok", "sinkronisasi otomatis", 0)
+	revision.Store(catalogRevision(t, f))
+	page("Website sudah memakai revisi #")
+	f.console.Publishing.Token = t.Name()
+	revision.Store("99")
+	page("Website masih revisi #99")
+	post("publish", url.Values{}, "ok", "Permintaan terbit dikirim", 1)
+	post(pkg, pricingForm("", url.Values{"price": {"invalid"}}), "err", "rupiah", 1)
+	form := pricingForm(catalogRevision(t, f), url.Values{"price": {"75000"}, "csrf": {csrf}})
+	preview := f.post(t, "/master-data/"+pkg, form, manager)
+	if preview.Code != 200 || calls.Load() != 1 || !strings.Contains(preview.Body.String(), "±3–5 menit") {
+		t.Fatal("unexpected preview or dispatch")
+	}
+	form.Set("confirm", "1")
+	post(pkg, form, "ok", "±3–5 menit", 2)
+	form.Set("name", "MIDI Baru")
+	post(pkg, form, "ok", "disimpan", 3)
+	post(pkg+"/move", url.Values{"dir": {"up"}}, "ok", "Urutan", 4)
+	post(pkg+"/active", url.Values{"active": {"0"}}, "ok", "dinonaktifkan", 5)
+	post(pkg+"/active", url.Values{"active": {"0"}}, "ok", "tidak berubah", 5)
+	failed.Store(true)
+	post("publish", url.Values{}, "err", "terbit gagal", 6)
+	post(pkg+"/confirm", url.Values{}, "ok", "dikonfirmasi. Permintaan terbit gagal", 7)
 }

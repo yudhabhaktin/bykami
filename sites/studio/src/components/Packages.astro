@@ -1,5 +1,5 @@
 ---
-import { valueOf, type Vertical } from "@bykami/content";
+import { studioCatalog, valueOf, type Vertical } from "@bykami/content";
 import Icon from "@bykami/ui/Icon.astro";
 
 interface Props { vertical: Vertical }
@@ -43,24 +43,29 @@ const rows = vertical.offerings
 
     return {
       id: o.id,
-      line: o.serviceLine,
+      groupId: o.groupId,
+      unit: o.pricePerPerson ? " per orang" : heads?.min === 2 && heads.max === 2 ? " per 2 orang" : "",
       name: o.name,
       blurb,
       price: price === undefined ? null : rupiah(price),
       specs,
-      shortName: o.serviceLine === "photobox" ? o.name.replace(/^Photobox\s+/i, "") : o.name,
       duration,
       headMin: heads?.min,
       headMax: heads?.max,
     };
   });
 
-const groups: { id: string; title: string; icon: "smile" | "camera" | "contact" | "video"; lines: string[] }[] = [
-  { id: "self-photo", title: "Self Photo", icon: "smile", lines: ["self-photo"] },
-  { id: "photobox", title: "Photobox", icon: "camera", lines: ["photobox"] },
-  { id: "pas-foto", title: "Pas Foto", icon: "contact", lines: ["pas-foto"] },
-  { id: "outdoor", title: "Foto & Video", icon: "video", lines: ["outdoor-photographer", "videographer"] },
-];
+const icons: Record<string, "smile" | "camera" | "contact" | "video"> = {
+  "self-photo": "smile", photobox: "camera", "pas-foto": "contact", outdoor: "video",
+};
+const ordered = [...studioCatalog.groups].sort((a, b) => a.order_index - b.order_index);
+const groups = ordered.filter(g => !g.parent_id).map(root => ({
+  ...root,
+  icon: icons[root.id] ?? "camera",
+  sections: [root, ...ordered.filter(g => g.parent_id === root.id)]
+    .map(group => ({ ...group, rows: rows.filter(r => r.groupId === group.id) }))
+    .filter(section => section.rows.length),
+})).filter(root => root.sections.length);
 
 const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as const;
 ---
@@ -78,22 +83,21 @@ const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as c
   </svg>
   <h2>Paket & harga</h2>
   <div class="tabs" aria-label="Jenis layanan">
-    {groups.map(g => <a id={`tab-${g.id}`} href={`#${g.id}`}><Icon name={g.icon} size={18} />{g.title}</a>)}
+    {groups.map(g => <a id={`tab-${g.id}`} href={`#${g.id}`}><Icon name={g.icon} size={18} />{g.name}</a>)}
   </div>
   {groups.map(g => (
     <section data-group id={g.id}>
-      <h3>{g.title}</h3>
-      {g.id === "outdoor" && <p>Untuk sesi outdoor, tanyakan harga sesuai kebutuhanmu lewat WhatsApp.</p>}
-      {(g.id === "self-photo" ? ["Basic", "Motif"] : [""]).map(kind => (
+      <h3>{g.name}</h3>
+      {g.note && <p class="package-note">{g.note}</p>}
+      {g.sections.map(section => (
         <Fragment>
-          {kind && <h4>{kind}</h4>}
-          {g.id === "photobox" && <p class="package-note">Harga photobox berlaku per orang.</p>}
+          {section.parent_id && <h4>{section.name}</h4>}
+          {section.parent_id && section.note && <p class="package-note">{section.note}</p>}
           <ul>
-            {rows.filter(r => g.lines.includes(r.line ?? "") &&
-              (!kind || r.id.startsWith("motif-") === (kind === "Motif"))).map(r => (
-              <li data-offering={r.id} class={r.line === "photobox" ? "photobox-card" : undefined}>
-                <strong>{r.line === "photobox" && <span class="sr-only">Photobox </span>}{r.shortName}</strong>
-                {r.line === "photobox" ? (
+            {section.rows.map(r => (
+              <li data-offering={r.id} class={g.id === "photobox" && r.price !== null ? "photobox-card" : undefined}>
+                <strong>{g.id === "photobox" && r.price !== null && <span class="sr-only">Photobox </span>}{r.name}</strong>
+                {g.id === "photobox" && r.price !== null ? (
                   <Fragment>
                     <p class="photobox-price">{r.price}</p>
                     <p class="photobox-spec">{r.duration} menit {r.headMin}-{r.headMax} orang</p>
@@ -103,12 +107,12 @@ const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as c
                 ) : (
                   <Fragment>
                     <p>{r.blurb}</p>
-                    {g.id === "outdoor" ? (
+                    {r.price === null ? (
                       <a class="quote" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Halo, boleh tanya harga " + r.name + "?")}`}><Icon name="message-circle" size={16} />Tanya harga via WhatsApp</a>
                     ) : (
                       <div class="offer">
                         <div class="rate">{r.price}<small>
-                          {g.id === "photobox" || r.id === "pas-foto" ? " per orang" : g.id === "pas-foto" ? " per 2 orang" : ""}
+                          {r.unit}
                         </small></div>
                         <a class="book" href="/booking">Pilih jadwal</a>
                       </div>
