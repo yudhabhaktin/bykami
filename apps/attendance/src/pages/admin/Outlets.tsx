@@ -491,45 +491,39 @@ export function AdminOutlets() {
             punya riwayat absensi tidak dapat dihapus (nonaktifkan saja); minimal satu shift aktif harus tersisa.
           </p>
 
-          <div className="table-wrap">
-            <div className="table shifts-table">
-              <div className="tr th">
-                <span>Nama</span>
-                <span>Hari</span>
-                <span>Jam</span>
-                <span>Toleransi</span>
-                <span>Status</span>
-                <span />
-              </div>
-              {(shiftOutlet.shifts ?? []).map((sh) => (
-                <div className="tr" key={sh.id}>
-                  <span>{sh.name}</span>
-                  <span>{daysLabel(sh.days)}</span>
-                  <span>
-                    {sh.start_time}–{sh.end_time}
-                  </span>
-                  <span>+{sh.grace_minutes} mnt</span>
-                  <span>
-                    <span className={`badge ${sh.is_active ? "ok" : "muted"}`}>{sh.is_active ? "Aktif" : "Nonaktif"}</span>
-                  </span>
-                  <span className="row gap row-actions">
-                    <button
-                      type="button"
-                      className={`btn small-btn ${sh.is_active ? "ghost" : "primary"}`}
-                      onClick={() => void toggleShiftActive(sh)}
-                    >
-                      {sh.is_active ? "Nonaktifkan" : "Aktifkan"}
-                    </button>
-                    <button type="button" className="btn ghost small-btn" onClick={() => setShiftForm(shiftToForm(sh))}>
-                      Ubah
-                    </button>
-                    <button type="button" className="btn ghost small-btn danger" onClick={() => void deleteShift(sh)}>
-                      Hapus
-                    </button>
+          <div className="shift-list">
+            {(shiftOutlet.shifts ?? []).map((sh) => (
+              <div className="shift-item" key={sh.id}>
+                <div className="row between">
+                  <strong>{sh.name}</strong>
+                  <span className={`badge ${sh.is_active ? "ok" : "muted"}`}>
+                    {sh.is_active ? "Aktif" : "Nonaktif"}
                   </span>
                 </div>
-              ))}
-            </div>
+                <p className="hint small">
+                  {daysLabel(sh.days)} · {sh.start_time}–{sh.end_time} · toleransi +{sh.grace_minutes} mnt
+                </p>
+                <div className="row gap wrap">
+                  <button
+                    type="button"
+                    className="btn ghost small-btn"
+                    onClick={() => setShiftForm(shiftToForm(sh))}
+                  >
+                    Ubah
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn small-btn ${sh.is_active ? "ghost" : "primary"}`}
+                    onClick={() => void toggleShiftActive(sh)}
+                  >
+                    {sh.is_active ? "Nonaktifkan" : "Aktifkan"}
+                  </button>
+                  <button type="button" className="btn ghost small-btn danger" onClick={() => void deleteShift(sh)}>
+                    Hapus
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
           {(shiftOutlet.shifts ?? []).length === 0 && <p className="hint">Belum ada shift di outlet ini.</p>}
 
