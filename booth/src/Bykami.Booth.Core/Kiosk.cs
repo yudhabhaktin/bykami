@@ -22,6 +22,7 @@ public sealed class Kiosk
         Touch();
         if (step == Step.Session) Remaining = minutes * 60000L;
     }
+    public void Restore(long remaining) => Remaining = remaining;
     public void Count(bool first)
     {
         Running = true;
@@ -35,7 +36,7 @@ public sealed class Kiosk
     public bool Tick(long milliseconds, bool healthy)
     {
         Idle += milliseconds;
-        if (Screen == Step.Capture && healthy)
+        if (Screen == Step.Capture && healthy || Screen == Step.Review)
         {
             Remaining = Math.Max(0, Remaining - milliseconds);
             Countdown = Math.Max(0, Countdown - milliseconds);
@@ -107,4 +108,34 @@ public sealed class DeviceSettings
         Save(root);
         return tech ? Access.Technician : staff ? Access.Staff : Access.None;
     }
+}
+
+public sealed partial class Store
+{
+    public void SaveCamera(string id, string template, bool cut, long remainingMs)
+    {
+        Atomic(() =>
+        {
+            Execute("UPDATE sessions SET template_id=$1 WHERE id=$0 AND state='open'", id, template);
+            Execute("""
+                INSERT INTO sessions_ui(session_id,photo_deadline_at,cut) VALUES($0,$1,$2)
+                ON CONFLICT(session_id) DO UPDATE SET photo_deadline_at=excluded.photo_deadline_at,cut=excluded.cut
+                """, id, clock.GetUtcNow().ToUnixTimeMilliseconds() + remainingMs, cut);
+        });
+    }
+
+    public (string Frame, bool Cut, long Remaining)? CameraState(string id)
+    {
+        var rows = Query("""
+            SELECT template_id,cut,photo_deadline_at FROM sessions JOIN sessions_ui ON id=session_id
+            WHERE id=$0 AND photo_deadline_at IS NOT NULL
+            """, r => (r.GetString(0), r.GetBoolean(1),
+                Math.Max(0, r.GetInt64(2) - clock.GetUtcNow().ToUnixTimeMilliseconds())), id);
+        return rows.Count == 0 ? null : rows[0];
+    }
+
+    public string? LiveSimulation => Text("""
+        SELECT id FROM sessions WHERE state IN ('awaiting_payment','open') AND outlet_id='sim'
+        AND EXISTS(SELECT 1 FROM payments WHERE session_id=sessions.id AND provider='sim')
+        """);
 }

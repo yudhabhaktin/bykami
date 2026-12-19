@@ -5,6 +5,7 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="../../../apps/kiosk/public/logo.png" Link="logo.png"/>
     <Resource Include="Fonts/*.ttf"/>
     <Content Include="Fonts/LICENSE.txt" CopyToOutputDirectory="PreserveNewest"/>
     <PackageReference Include="QRCoder"/>

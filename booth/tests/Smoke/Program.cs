@@ -20,13 +20,16 @@ try
         }
         throw new TimeoutException(name);
     }
+    var bounds = window.BoundingRectangle;
+    int width = Math.Min(bounds.Width, bounds.Height * 9 / 16);
+    var portrait = new Rectangle(bounds.Left + (bounds.Width - width) / 2, bounds.Top, width, bounds.Height);
     void Press(string name, string? screen = null)
     {
         var b = Wait(name);
         if (screen != null)
         {
             Thread.Sleep(750);
-            Capture.Element(window).ToFile($"screenshots/{screen}.png");
+            Capture.Rectangle(portrait).ToFile($"screenshots/{screen}.png");
         }
         b.Invoke();
     }
@@ -45,7 +48,7 @@ try
     Press("Selesai", "09-consent");
     Wait("Selesai");
     Thread.Sleep(800);
-    Capture.Element(window).ToFile("screenshots/10-done.png");
+    Capture.Rectangle(portrait).ToFile("screenshots/10-done.png");
     Wait("Rp 45rb sekali sesi");
     if (Directory.GetFiles(Path.Combine(root,"sim-prints"), "*.jpg").Length != 1) throw new InvalidDataException();
 }

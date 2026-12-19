@@ -27,6 +27,20 @@ public sealed class KioskTests : Fixture
     }
 
     [Fact]
+    public void CaptureDeadlineAndCutSurviveNavigation()
+    {
+        var offer = Catalog.Embedded().Only;
+        string session = Db.Start("sim", offer, new SimPayment(Time));
+        Db.MarkPaid(session);
+        Db.SaveCamera(session, offer.TemplateId, false, 10000);
+        Time.Seconds += 4;
+        Assert.Equal((offer.TemplateId, false, 6000L), Db.CameraState(session));
+        Db.SaveCamera(session, offer.TemplateId, true, 6000);
+        Time.Seconds += 7;
+        Assert.Equal((offer.TemplateId, true, 0L), Db.CameraState(session));
+    }
+
+    [Fact]
     public void LockoutSurvivesReload()
     {
         string tech = Random.Shared.Next(100000,500000).ToString();

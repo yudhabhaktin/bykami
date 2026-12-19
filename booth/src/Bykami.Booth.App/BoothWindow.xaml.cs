@@ -31,6 +31,11 @@ public partial class BoothWindow : Window
     long last, poll;
     TextBlock clock = new(), status = new();
     Image live = new();
+    readonly Dictionary<string, BitmapImage> thumbnails = [];
+    readonly Dictionary<string, BitmapImage> swatches = [];
+    bool halt;
+    WriteableBitmap? surface;
+    byte[] pixels = [];
     int Need => frame.Cells.Length;
     DeviceSettings Settings => flow.Settings;
     Step Home => Settings.Maintenance ? Step.Maintenance : Settings.Closed ? Step.Closed : Step.Attract;
@@ -56,7 +61,7 @@ public partial class BoothWindow : Window
             if (ui.Screen == Step.Attract && flow.Ready && !Corner.IsMouseOver && !e.Handled) Start();
         };
         SetupOperator();
-        ShowStep(Home);
+        ShowStep(Home == Step.Attract ? flow.Resume(photos, ui, ref frame, ref cut) : Home);
     }
 
     partial void SetupOperator();
@@ -83,7 +88,7 @@ public partial class BoothWindow : Window
         AutomationProperties.SetAutomationId(b, text);
         b.Click += (_, _) =>
         {
-            if (busy) return;
+            if (busy) { if (text == "Berhenti") halt = true; return; }
             try { action(); }
             catch (Exception) { Notice.Text = "Terjadi kesalahan. Panggil petugas."; }
         };
@@ -123,6 +128,8 @@ public partial class BoothWindow : Window
         {
             case Step.Attract:
                 photos.Clear();
+                thumbnails.Clear();
+                swatches.Clear();
                 chosen.Clear();
                 cut = true;
                 filter = "asli";
@@ -132,8 +139,8 @@ public partial class BoothWindow : Window
                     Heading("Bayar di kasir dulu, ya", "Pembayaran belum aktif di booth ini.");
                     break;
                 }
-                Sprig();
-                Add(Label("bykami", 40, "Green"));
+                Add(new Image { Source = new BitmapImage(new Uri("pack://application:,,,/logo.png")), Height = 118 });
+                Add(new Image { Source = (ImageSource)FindResource("Selfie"), Height = 580, Margin = new Thickness(0,48,0,20) });
                 Add(Label("Sentuh untuk", 82));
                 Hand("mulai");
                 Add(Label("Foto sepuasnya, pilih framemu, cetak langsung di tempat."));
@@ -144,7 +151,7 @@ public partial class BoothWindow : Window
                 settled = false;
                 poll = 0;
                 Heading(extra ? "Scan untuk cetak 1 lagi" : "Scan untuk bayar",
-                    "Rp " + (extra ? SimFlow.ExtraPrice : p.PriceIdr).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("id-ID")));
+                    (extra ? "" : p.Name + " · ") + "Rp " + (extra ? SimFlow.ExtraPrice : p.PriceIdr).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("id-ID")));
                 Add(new Image { Source = Decode(PngByteQRCodeHelper.GetQRCode(flow.Charge.Qr!, QRCodeGenerator.ECCLevel.M, 10)), Height = 480 });
                 clock = Add(Label(""));
                 Add(Btn("Simulasikan pembayaran", () => { flow.Settle(); settled = true; }, true));
@@ -167,7 +174,7 @@ public partial class BoothWindow : Window
                 foreach (var t in frames)
                 {
                     var button = Btn(t.Name, () => ShowFrame(t), frame == t);
-                    button.Content = new StackPanel { Children = { Sheet(t,230), Label(t.Name,18), Label($"{t.Cells.Length} foto",18) } };
+                    button.Content = new StackPanel { Children = { Sheet(t,230), Label(t.Name,18, frame == t ? "Cream" : "Ink"), Label($"{t.Cells.Length} foto",18, frame == t ? "Cream" : "Ink") } };
                     grid.Children.Add(button);
                 }
                 Add(Btn("Lanjut", () => ShowStep(Step.Capture), true));
@@ -179,7 +186,8 @@ public partial class BoothWindow : Window
                 Sprig();
                 Hand("Makasih");
                 Heading("sudah mampir!", "Ambil hasil cetakmu di bawah layar.");
-                Add(Btn("Selesai", () => ShowStep(Home), true));
+                Add(Label("#SobatKAMi", 26, "Muted"));
+                Add(Btn("Selesai", () => ShowStep(Home)));
                 break;
             case Step.Closed: Heading("Booth tutup sementara"); break;
             case Step.Maintenance: Heading("Sebentar, booth sedang diperbarui…"); break;
@@ -268,8 +276,10 @@ public partial class BoothWindow : Window
         }
         else if (ui.Screen == Step.Capture)
         {
-            clock.Text = $"{photos.Count} / {Need} foto    ·    " + TimeLeft((ui.Remaining + 999) / 1000);
+            clock.Text = $"{flow.Offer.Name} · {frame.Name}    {photos.Count} / {Need} foto    ·    " + TimeLeft((ui.Remaining + 999) / 1000);
+            if (!Healthy && now / 1000 != (now - elapsed) / 1000) flow.Remember(frame, cut, ui.Remaining);
             if (!Healthy) { status.Text = "Kamera terputus. Panggil petugas."; return; }
+            if (!ui.Running && status.Text.StartsWith("Kamera terputus")) status.Text = "Berdiri di depan layar, ya.";
             if (ui.Remaining == 0)
             {
                 ui.Stop();
@@ -286,6 +296,7 @@ public partial class BoothWindow : Window
 
     void Capture()
     {
+        flow.Remember(frame, cut, ui.Remaining);
         int n = photos.Count;
         clock = Add(Label("",40));
         live = Add(new Image { Height = 640, Stretch = Stretch.UniformToFill });
@@ -295,6 +306,7 @@ public partial class BoothWindow : Window
             $"Frame ini butuh {Need} foto — sudah {n}."));
         Add(Btn(n == 0 ? "Mulai sesi foto" : n >= Need ? "Ulangi foto" : $"Lanjut ({Need-n} lagi)", () =>
         {
+            halt = false;
             target = Kiosk.Target(n, Need, flow.Offer.TakeLimit);
             ui.Count(true);
             status.FontSize = 72;
@@ -316,7 +328,16 @@ public partial class BoothWindow : Window
                     if (generation != version) return;
                     if (holding) continue;
                     var image = await Task.Run(() => Decode(f.Jpeg.ToArray()));
-                    if (!holding && generation == version) live.Source = image;
+                    if (holding || generation != version) continue;
+                    if (surface == null || surface.PixelWidth != image.PixelWidth || surface.PixelHeight != image.PixelHeight || surface.Format != image.Format)
+                    {
+                        surface = new WriteableBitmap(image);
+                        pixels = new byte[image.PixelHeight * ((image.PixelWidth * image.Format.BitsPerPixel + 7) / 8)];
+                    }
+                    int stride = pixels.Length / image.PixelHeight;
+                    image.CopyPixels(pixels, stride, 0);
+                    surface.WritePixels(new Int32Rect(0,0,image.PixelWidth,image.PixelHeight), pixels, stride, 0);
+                    live.Source = surface;
                 }
                 await Task.Delay(250, stop.Token);
             }
@@ -339,15 +360,36 @@ public partial class BoothWindow : Window
             live.Source = await Task.Run(() => Decode(File.ReadAllBytes(path)));
             status.Text = $"{photos.Count} / {target}   Ganti gaya!";
             status.FontSize = 44;
-            if (photos.Count < target)
+            if (!halt && photos.Count < target)
             {
-                await Task.Delay(Kiosk.HoldMs);
-                ui.Count(false);
+                for (int ms = 0; !halt && ms < Kiosk.HoldMs; ms += 100) await Task.Delay(100);
+                if (halt) ShowStep(Step.Capture);
+                else ui.Count(false);
             }
             else ShowStep(Step.Capture);
         }
         catch (Exception) { ShowStep(Step.Capture); Notice.Text = "Gagal mengambil foto."; }
         finally { holding = false; }
+    }
+
+    BitmapImage Thumb(string path)
+    {
+        if (!thumbnails.TryGetValue(path, out var image))
+            thumbnails[path] = image = Decode(File.ReadAllBytes(path), 145);
+        return image;
+    }
+
+    BitmapImage Swatch(string id)
+    {
+        if (swatches.TryGetValue(id, out var image)) return image;
+        using var photo = SKBitmap.Decode(photos[0]);
+        using var sample = new SKBitmap(120,80);
+        using var canvas = new SKCanvas(sample);
+        using var matrix = Imaging.Template.Filter(id);
+        using var paint = new SKPaint { ColorFilter = matrix };
+        Imaging.Template.DrawCover(canvas, SKRectI.Create(120,80), photo, paint);
+        using var data = sample.Encode(SKEncodedImageFormat.Png,100);
+        return swatches[id] = Decode(data.ToArray());
     }
 
     void Review()
@@ -360,6 +402,10 @@ public partial class BoothWindow : Window
         {
             var b = Btn(id, () => { filter = id; Review(); }, filter == id);
             b.FontSize = 17;
+            b.Content = new StackPanel { Children = {
+                new Image { Height = 60, Source = Swatch(id) },
+                new TextBlock { Text = id == "hitam-putih" ? "Hitam Putih" : char.ToUpperInvariant(id[0]) + id[1..], TextAlignment = TextAlignment.Center }
+            }};
             filters.Children.Add(b);
         }
         var strip = new UniformGrid { Columns = 5 };
@@ -372,7 +418,7 @@ public partial class BoothWindow : Window
                 Review();
             }, order > 0);
             b.Content = new StackPanel { Children = {
-                new Image { Height = 90, Source = Decode(File.ReadAllBytes(path), 145) },
+                new Image { Height = 90, Source = Thumb(path) },
                 new TextBlock { Text = order == 0 ? "" : order.ToString(), FontSize = 18, TextAlignment = TextAlignment.Center }
             }};
             strip.Children.Add(b);
@@ -420,7 +466,7 @@ public partial class BoothWindow : Window
     void Delivery(bool form)
     {
         Body.Children.Clear();
-        Heading("Fotomu siap!");
+        Heading("Fotomu siap!", $"{chosen.Count} foto, tinggal dibawa pulang. Cetakannya sudah keluar di bawah layar.");
         Add(Label("Booth ini belum bisa kirim file digital. Cetakanmu sudah keluar di bawah layar — kalau mau filenya, tinggalkan nomor WhatsApp di bawah."));
         if (form)
         {

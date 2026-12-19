@@ -65,6 +65,31 @@ internal sealed class SimFlow : IAsyncDisposable
         return flow;
     }
 
+    public Step Resume(List<string> paths, Kiosk ui, ref Template frame, ref bool cut)
+    {
+        if (!Ready || store.LiveSimulation is not string id) return Step.Attract;
+        // Simulated charges live only in memory. Never restore a pending charge as paid.
+        if (store.State(id) == "awaiting_payment")
+        {
+            store.Abandon(id);
+            return Step.Attract;
+        }
+        session = id;
+        if (store.CameraState(id) is not { } state) return Step.Session;
+        frame = Template.Builtin().Single(t => t.Id == state.Frame);
+        cut = state.Cut;
+        ui.Restore(state.Remaining);
+        foreach (var photo in store.Photos(id))
+            paths.Add(Path.Combine(root, store.DerivedPath(id, photo.Hash) ?? photo.Path));
+        foreach (var (job, handle) in store.RecoverPrints())
+            if (handle.Queue == "sim-printer") store.Fail(job, "sim restarted");
+        Printed = (int)store.CopiesForSession(id);
+        return Printed > 0 || paths.Count > 0 && state.Remaining == 0 ? Step.Review : Step.Capture;
+    }
+
+    public void Remember(Template template, bool cut, long remaining) =>
+        store.SaveCamera(session!, template.Id, cut, remaining);
+
     private async Task BindPrinter()
     {
         if (Printer != null) await Printer.DisposeAsync();
@@ -127,7 +152,13 @@ internal sealed class SimFlow : IAsyncDisposable
                 using var image = template.Preview([], "asli", 1800);
                 ImagingFiles.Jpeg(image, path, 95);
             }
-            else template.Sheet(paths, filter, path);
+            else
+            {
+                var originals = store.Photos(session).ToDictionary(
+                    p => Path.GetFullPath(store.DerivedPath(session!, p.Hash) ?? p.Path, root),
+                    p => Path.Combine(root, p.Path));
+                template.Sheet(paths.Select(p => originals.GetValueOrDefault(p, p)).ToArray(), filter, path);
+            }
         });
         request = new(path, Layout.FourR, 1, cut);
         if (test) Audit("test print");
@@ -138,7 +169,7 @@ internal sealed class SimFlow : IAsyncDisposable
     {
         if (!test)
         {
-            Job = store.Submit(session!, request!);
+            Job = store.Submit(session!, request! with { SheetPath = Path.GetRelativePath(root, request!.SheetPath) });
             if (store.Claim() != Job) throw new InvalidOperationException();
         }
         try

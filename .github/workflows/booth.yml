@@ -57,7 +57,7 @@ jobs:
       - name: Drive the simulator with FlaUI
         timeout-minutes: 5
         run: dotnet run -c Release --project booth/tests/Smoke -- booth/src/Bykami.Booth.App/bin/Release/net10.0-windows/Bykami.Booth.App.exe
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
           name: booth-screenshots
