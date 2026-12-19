@@ -1,24 +1,9 @@
-# Admin access — username, password, and who may manage whom
+# Admin access and operator identity
 
-The console at `admin.bykami.id` signs in with a username and a password. The
-username is the credential's label — "yudha", "kasir-1" — and the password
-proves it. They are the same thing, not two columns: the label says who the
-write is attributed to, and the password is the only secret.
-
-This replaces the earlier single-password flow, which itself replaced TOTP.
-Each step removed friction; this step removes the last ambiguity — a password
-without a username meant whoever generated the password knew it, but the person
-typing it in was not authenticated as a distinct individual. The username fixes
-that, and the machinery behind it turns the console from a shared door into
-individual accounts without adding a provider or an invitation flow.
-
-## The decision
-
-**A label and a password. The label is the identity, the password proves it.**
-
-Not a phone, because a number was only ever there to name a person, and a label
-does that without a SIM. Not a code from an app, because enrolling an app
-before a person can work is the thing that blocked the console for months.
+The console at `admin.bykami.id` attributes writes to an operator label.
+Password login remains available. The [Google amendment](#google-sign-in-and-absensi-admins)
+extends the password design below with verified Google identities and live
+Absensi grants.
 
 ## One password per person, not one shared password
 
@@ -47,64 +32,32 @@ second.
 
 ## Managers and the last-manager guard
 
-Some operators may create or disable other operators; most may not. The
-difference is `can_manage`, a boolean on `admin_credentials` added by migration
-`0012_admin_operators.sql`. Migration `0011` — the password schema — was already
-applied to the production database, so `0012` builds on it with `ALTER TABLE`
-rather than rewriting what already exists.
-
-The guard is enforced at both ends:
+Managers have a permanent console grant (`can_manage` from migration
+0012), an active linked Absensi ADMIN grant, or both.
 
 - **`UnsetManage` refuses to remove the last manager.** Somebody has to be able
 to get back in.
 - **`RemoveWithActor` refuses to disable the last manager.** A console with no
 manager is a console nobody can administer, and the only fix would be a shell on
 the box — which this box does not have.
-- **The first credential is automatically a manager.** `AddWithCreator` computes
-`can_manage` from a subquery: `CASE WHEN COUNT(*) = 0 THEN 1 ELSE 0 END`. The
-console has no way to promote anybody, so shell enrolment is the only place a
-first manager can come from. Two adds racing cannot both claim first because the
-count and the insert are one statement.
+- **The first console credential is automatically a manager.** The insert
+  counts only console rows. The guard and the write run in one transaction
+  and only enabled permanent console managers count.
 
 Migration `0013_admin_manager.sql` repairs installs that `0012` left managerless:
 when no non-disabled credential has `can_manage = 1`, it promotes the
 earliest-created one. It is a no-op on an empty table and on a table that
 already has a manager.
 
-**Privileged actions — add, disable, promote, demote, reset — require the acting
-manager to re-enter their own password** before the action happens. This is not a
-second factor; it is a speed bump against a session that was left unattended, and
-it records that the manager proved possession at the moment of the decision.
+Every operator-management action requires fresh confirmation from a manager.
+The interstitial accepts the manager’s own password or linked Google account.
+The resulting single-use grant binds the session, action and target label for
+120 seconds. Only the CSRF-protected confirmation POST changes anything.
 
-Adding an operator is the one that matters most, and it was briefly missing from
-the list. The CSRF token is derived from the session cookie, so anybody holding a
-stolen cookie can compute it — which means that without the re-entry, a stolen
-cookie could *mint* a credential with its own password and survive the theft
-being noticed, rather than borrow a session for thirty days. Re-authentication is
-what makes a stolen session recoverable.
+## Password rotation
 
-The flow is three requests, and the split between them is load-bearing:
-
-1. Each action's button is a **GET** to the interstitial. A GET starts a flow and
-   performs nothing, so no route carries one of these actions out on a GET: a
-   link, a refresh or a scanner's prefetch can never disable somebody.
-2. The interstitial posts **the manager's own password**. Proving possession mints
-   a single-use token that expires in a minute.
-3. That token lands on a **confirmation page**, which says in words what is about
-   to happen and posts to the action. Only that POST performs it.
-
-The confirmation page is not decoration. The interstitial used to redirect
-straight to the action with its token in the query, and the action routes are
-POST-only — so a browser that had just typed the password correctly landed on
-`405 Method Not Allowed` and the action silently never ran. It passed its tests
-only because they read the `Location` header and posted by hand, which is not
-something a browser does.
-
-## A credential is born unrotated
-
-`must_change` is 1 on every new credential, including the first one created from
-the shell. Until the operator sets a password of their own, every request they
-make is redirected to one page, and that page is the only one they can reach.
+Password credentials start with `must_change=1`. This redirects password
+sessions to `/password/set` until the operator changes the password.
 
 The reason is attribution, which is the whole reason the username exists. A
 generated password is known to whoever generated it, so if it stayed the working
@@ -121,7 +74,7 @@ requirements mostly produce `Password1!` and a note on the monitor.
 Reset action that issues a fresh one-time password, shows it once, and sets
 `must_change` again — the same path as creating somebody, needing nobody outside
 this system. Email was considered and rejected: there is no mail sender here at
-all, credentials have no address to send to, and a reset link would make the
+all, and a reset link would make the
 mailbox the way into an admin console, which is a weaker lock than the password
 it protects. When a WhatsApp provider eventually exists for customer OTP, the
 same sender can carry a short-lived code. Until then the manager standing next to
@@ -172,21 +125,41 @@ Hashing is `crypto/pbkdf2` with HMAC-SHA-256 from the standard library. No new
 dependency: the repository's dependency list is deliberately tiny, and the
 alternative (`golang.org/x/crypto`) would be a module added for one call.
 
-## Enrolment never touches the web
+## Google sign-in and Absensi admins
 
-```
-bykami admin password add kasir-1       # prints the password once
-bykami admin password list              # labels and last use, never a secret
-bykami admin password rm kasir-1        # access ends on their next request
-bykami admin password manage kasir-1    # grant can_manage
-bykami admin password unmanage kasir-1  # revoke can_manage
-```
+Migration 0021 preserves existing credentials and sessions as password
+credentials and sessions. Google-only rows use random placeholders in the
+legacy required fields. Password verification also checks `password_enabled`.
 
-The same rule as `admin enroll` before: the secret is minted on the box and
-shown to whoever is standing there, once, and there is no route that creates a
-credential. A web-invited operator needs an invitation flow, an email or a
-WhatsApp message, and a way to revoke the invitation — three things this system
-has no provider for and does not want.
+Managers may invite a Google email from Operator or use the CLI. The first
+verified login binds its subject. A known subject wins over an email change.
+A different subject cannot claim an already bound address. A label alone
+never identifies a Google account. Linking from Akun saya preserves a password
+operator’s label. Unlink requires a password-enabled credential and clears
+the email, subject, attendance link and Google sessions.
+
+Absensi resolves the verified subject first and can bind a registered email
+once with an audit entry. It never registers anyone through the console.
+Active ADMINs receive full manager access. Their first Google login links a
+matching console credential or provisions an Absensi credential labelled with
+the email and a short ID suffix on collision. Its permanent manager bit stays
+zero and it cannot receive a password. A disabled credential blocks automatic
+provisioning. Re-enabling is limited to Absensi rows. A deliberate new console
+invitation can grant separate access without inheriting a disabled link.
+
+A single join checks the session, credential and current attendance role and
+status. Absensi-only access ends on demotion, suspension or deletion. A linked
+console operator falls back to permanent console grants. Only permanent
+console managers count toward the last-manager guard. Attendance attribution
+uses the linked user ID when present and otherwise `admin:` plus the label.
+Anyone who can promote an Absensi ADMIN can grant full console management.
+
+The attendance OAuth client verifies ID tokens and uses PKCE. The ten-minute
+state cookie is Secure, HttpOnly, host-only, Lax and scoped to `/auth/google`.
+The callback consumes in-memory state once. For linking and confirmation it
+rechecks the original session by digest. A same-site handoff link resumes the
+30-day Strict session without JavaScript. Disabling the redirect rejects Google
+sessions. See [Signing in](../api/README.md#signing-in) for rollout and rollback.
 
 ## The console stops borrowing a customer session
 
@@ -218,18 +191,12 @@ the property `admin.go` was built around ("privilege is derived per request and
 never stored in the session"). The opaque token in `admin_sessions` is what makes
 revocation instant, and there is nothing to gain by replacing it.
 
-## Failures are counted, because there is no username to count them against
+## Shared login lockout
 
-A single password field has no identifier to rate-limit, so the count is per
-source address: ten failures in fifteen minutes locks that address out for
-fifteen, failures are logged with the address, and the response is the same
-sentence every time. The comparison is constant-time and a wrong password costs
-the same whether or not any credential exists.
-
-This is weaker than the per-number lockout it replaces, and honestly so: an
-attacker with many addresses can spread attempts. The mitigation is the password
-itself, which is 120 bits and not guessable, and the lockout is there to stop the
-cost of trying rather than to be the thing that saves us.
+Password and Google sign-in use the same per-address attempt history.
+Eleven recorded attempts in fifteen minutes trigger the lockout. Unknown,
+disabled and Google-only labels still take the dummy password KDF path.
+Google refusals use one public message and log a reason code only.
 
 ## What is removed
 

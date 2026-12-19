@@ -1,16 +1,25 @@
 {{define "reauth.html"}}
 {{template "head" .}}
 
-<h1>Konfirmasi kata sandi</h1>
+<h1>Konfirmasi identitas</h1>
 
 <p class="auth-lede">
-  Tindakan ini memerlukan konfirmasi. Masukkan kata sandi Anda sendiri untuk
-  melanjutkan.
+  Konfirmasikan identitas Anda untuk melanjutkan.
 </p>
 
 <div class="card">
   {{template "messages" .}}
 
+  {{if and .LoginConfigured .Account.GoogleSub}}
+  <form method="post" action="/operators/reauth">
+    <input type="hidden" name="method" value="google">
+    <input type="hidden" name="action" value="{{.ReauthAction}}">
+    <input type="hidden" name="label" value="{{.ReauthLabel}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Konfirmasi dengan Google</button>
+  </form>
+  {{end}}
+  {{if .Account.PasswordEnabled}}
   <form method="post" action="/operators/reauth">
     <div class="field">
       <label for="password">Kata sandi Anda</label>
@@ -23,6 +32,7 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button type="submit">Lanjutkan</button>
   </form>
+  {{end}}
 </div>
 
 {{template "foot" .}}

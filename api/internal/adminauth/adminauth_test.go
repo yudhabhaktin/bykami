@@ -172,7 +172,7 @@ func TestSessionRoundTrip(t *testing.T) {
 		t.Fatalf("verify: %v", err)
 	}
 
-	token, err := r.StartSession(ctx, cred.ID)
+	token, err := r.StartSession(ctx, cred.ID, "password")
 	if err != nil {
 		t.Fatalf("start session: %v", err)
 	}
@@ -219,7 +219,7 @@ func TestDisabledCredentialEndsSession(t *testing.T) {
 		t.Fatalf("verify: %v", err)
 	}
 
-	token, err := r.StartSession(ctx, cred.ID)
+	token, err := r.StartSession(ctx, cred.ID, "password")
 	if err != nil {
 		t.Fatalf("start session: %v", err)
 	}
@@ -699,7 +699,7 @@ func TestSessionForTokenIncludesCanManage(t *testing.T) {
 		t.Fatalf("verify: %v", err)
 	}
 
-	token, err := r.StartSession(ctx, cred.ID)
+	token, err := r.StartSession(ctx, cred.ID, "password")
 	if err != nil {
 		t.Fatalf("start session: %v", err)
 	}

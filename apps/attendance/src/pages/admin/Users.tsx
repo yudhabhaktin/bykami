@@ -124,6 +124,9 @@ function RegisterForm({ outlets, onCreated }: { outlets: Outlet[]; onCreated: ()
             <option value="STAFF">Staf</option>
             <option value="ADMIN">Admin</option>
           </select>
+          {role === "ADMIN" && (
+            <span className="hint small">Admin = akses manajer penuh di admin.bykami.id (harga, booking, operator) saat login Google konsol diaktifkan.</span>
+          )}
         </label>
         <ShiftPicker outlets={outlets} selected={shiftIds} onToggle={toggle} />
       </div>
@@ -243,6 +246,9 @@ function UserCard({ user, outlets, onSaved }: { user: User; outlets: Outlet[]; o
             <option value="STAFF">Staf</option>
             <option value="ADMIN">Admin</option>
           </select>
+          {role === "ADMIN" && (
+            <span className="hint small">Admin = akses manajer penuh di admin.bykami.id (harga, booking, operator) saat login Google konsol diaktifkan.</span>
+          )}
         </label>
         <label>
           Status

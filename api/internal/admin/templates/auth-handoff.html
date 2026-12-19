@@ -1,0 +1,10 @@
+{{define "auth-handoff.html"}}
+{{template "head" .}}
+<h1>Identitas terkonfirmasi</h1>
+<div class="card auth-card handoff-card">
+  <div class="actions">
+    <a class="button" href="{{.ContinueURL}}">Lanjut ke konsol →</a>
+  </div>
+</div>
+{{template "foot" .}}
+{{end}}

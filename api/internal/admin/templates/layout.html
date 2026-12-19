@@ -1990,9 +1990,10 @@ table.data-table tr:target { background: var(--accent-soft); }
         <div class="account-panel">
           <div class="account-info">
             <span class="account-kicker">Masuk sebagai</span>
-            <strong class="account-name">{{.Operator}}</strong>
+            <strong class="account-name">{{email .Operator}}</strong>
             <span class="account-role">{{if .CanManage}}Manajer{{else}}Operator{{end}}</span>
           </div>
+          <a class="button account-exit" href="/akun">Akun saya</a>
           <form method="post" action="/logout">
             <button type="submit" class="quiet account-exit">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">

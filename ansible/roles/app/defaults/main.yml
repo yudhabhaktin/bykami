@@ -166,6 +166,11 @@ app_update_enabled: true
 app_attendance_google_client_id: ""
 app_attendance_google_client_secret: ""
 
+# Opt in only after reviewing admin google preview and registering
+# https://admin.bykami.id/auth/google/callback on the attendance client.
+# Active attendance ADMINs then have full console manager access.
+app_admin_google_redirect_url: ""
+
 # Google addresses admitted as ADMIN on first sign-in, comma-separated. This is
 # the bootstrap credential — there is no seeded password.
 app_attendance_admin_emails: "yudha.bhakti.n@gmail.com"

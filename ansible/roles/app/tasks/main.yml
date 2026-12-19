@@ -171,6 +171,7 @@
       BYKAMI_GOOGLE_OAUTH_CLIENT_SECRET={{ app_google_oauth_client_secret }}
       BYKAMI_ATTENDANCE_GOOGLE_CLIENT_ID={{ app_attendance_google_client_id }}
       BYKAMI_ATTENDANCE_GOOGLE_CLIENT_SECRET={{ app_attendance_google_client_secret }}
+      BYKAMI_ADMIN_GOOGLE_REDIRECT_URL={{ app_admin_google_redirect_url }}
       BYKAMI_ATTENDANCE_ADMIN_EMAILS={{ app_attendance_admin_emails }}
       BYKAMI_ATTENDANCE_PUBLIC_URL={{ app_attendance_public_url }}
       BYKAMI_ATTENDANCE_R2_ENDPOINT={{ app_attendance_r2_endpoint }}
