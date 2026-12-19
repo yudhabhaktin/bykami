@@ -1,0 +1,87 @@
+{{define "staff-head"}}
+{{template "head" .}}
+{{template "absensi-subnav" .}}
+<header class="page-head">
+  <h1>{{if .StaffUser.User.ID}}{{if .StaffUser.User.FullName}}{{.StaffUser.User.FullName}}{{else}}{{.StaffUser.User.Email}}{{end}}{{else}}Staf{{end}}</h1>
+  <p class="page-lede">{{if .StaffUser.User.ID}}Kelola peran, status, dan shift staf.{{else}}Daftarkan, setujui, dan atur akses staf absensi.{{end}}</p>
+</header>
+{{template "messages" .}}
+{{end}}
+
+{{define "staff-shift-picker"}}
+<span class="small muted">Outlet &amp; shift yang ditugaskan</span>
+<p class="small muted">Pilih shift yang dikerjakan staf ini; akses ke outlet mengikuti shift yang dipilih. Boleh lebih dari satu shift (mis. Shift 1 dan Shift 2) untuk satu staf.</p>
+{{if .ShiftGroups}}
+<div class="shift-assign">
+  {{range .ShiftGroups}}
+  <div class="assign-group">
+    <strong class="small">{{.Outlet.Name}} <span class="muted">({{.Outlet.Code}})</span></strong>
+    <div class="outlet-actions">
+      {{range .Shifts}}
+      <label class="outlet-check"><input type="checkbox" name="shift_ids[]" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Name}} <span class="small muted">{{.StartTime}}–{{.EndTime}}{{if not .IsActive}} · nonaktif{{end}}</span></label>
+      {{end}}
+    </div>
+  </div>
+  {{end}}
+</div>
+{{else}}
+<p class="small muted">Belum ada shift aktif. Tambahkan shift dulu di halaman Outlet.</p>
+{{end}}
+{{end}}
+
+{{define "staff.html"}}
+{{template "staff-head" .}}
+<nav class="outlet-actions staff-tabs" aria-label="Filter status">
+  {{range .StaffTabs}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}} ({{.Count}})</a>{{end}}
+</nav>
+<div class="scroll-x record-wrap">
+<table class="data-table data-table--records">
+  <thead><tr><th>Nama</th><th>Email</th><th>Kode</th><th>Peran</th><th>Status</th><th>Outlet/shift</th><th>Lencana</th></tr></thead>
+  <tbody>
+  {{range .Staff}}
+    <tr>
+      <td class="cell-primary" data-label="Nama"><div class="outlet-actions"><a href="/staff/{{.User.ID}}">{{if .User.FullName}}{{.User.FullName}}{{else}}{{.User.Email}}{{end}}</a></div></td>
+      <td data-label="Email">{{email .User.Email}}</td>
+      <td data-label="Kode">{{if .User.EmployeeCode}}{{.User.EmployeeCode}}{{else}}—{{end}}</td>
+      <td data-label="Peran">{{if eq .User.Role "ADMIN"}}Admin absensi{{else}}Staf{{end}}</td>
+      <td data-label="Status"><span class="state {{.StatusClass}}">{{.StatusLabel}}</span></td>
+      <td data-label="Outlet/shift">{{if .OutletsLabel}}{{.OutletsLabel}}{{if .ShiftsLabel}}<div class="small muted">{{.ShiftsLabel}}</div>{{end}}{{else}}—{{end}}</td>
+      <td data-label="Lencana">
+        <div class="staff-badges">
+          {{if .ManagerConsole}}<span class="state on">manajer konsol</span>{{end}}
+          {{if .ConsoleDisabled}}<span class="state danger">akses konsol dinonaktifkan</span>{{else if .ConsoleLinked}}<span class="state off">operator konsol</span>{{end}}
+          {{if .User.HasAttendance}}<span class="state warn">punya riwayat</span>{{end}}
+          {{if not (or .ManagerConsole .ConsoleLinked .User.HasAttendance)}}—{{end}}
+        </div>
+      </td>
+    </tr>
+  {{else}}<tr><td colspan="7">Belum ada staf.</td></tr>{{end}}
+  </tbody>
+</table>
+</div>
+<details class="card outlet-panel mt-4" {{if .Error}}open{{end}}>
+  <summary>Daftarkan staf</summary>
+  <p class="small muted">Masukkan alamat Google staf. Mereka langsung aktif dan bisa masuk dengan akun Google tersebut; admin tetap memilih peran dan shift yang ditugaskan.</p>
+  <form method="post" action="/staff">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="shift_ids_sent" value="1">
+    <div class="outlet-grid">
+      <label>Email Google<input type="email" name="email" required placeholder="nama@gmail.com"></label>
+      <label>Nama lengkap<input name="full_name" placeholder="Nama Staf"></label>
+      <label>Kode staf (opsional)<input name="employee_code" placeholder="STF-001"></label>
+      <label>Peran
+        <select name="role">
+          <option value="STAFF">Staf</option>
+          <option value="ADMIN">Admin</option>
+        </select>
+        <span class="small muted">Admin = akses manajer penuh di admin.bykami.id (harga, booking, operator) saat login Google konsol diaktifkan.</span>
+      </label>
+    </div>
+    {{template "staff-shift-picker" .}}
+    <div class="outlet-actions mt-4">
+      <button type="submit">Daftarkan staf</button>
+    </div>
+  </form>
+</details>
+{{template "foot" .}}
+{{end}}

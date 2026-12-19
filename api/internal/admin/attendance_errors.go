@@ -36,8 +36,17 @@ var attendanceMessages = map[string]string{
 	"LAST_SHIFT":                    "Sisakan minimal satu shift aktif. Tambah shift lain dahulu.",
 	"LAST_ADMIN":                    "Sisakan minimal satu admin aktif.",
 	"USER_HAS_ATTENDANCE":           "Staf memiliki riwayat kehadiran.",
-	"EMAIL_TAKEN":                   "Email sudah digunakan.",
+	"EMAIL_TAKEN":                   "Email atau kode staf sudah digunakan.",
 	"EMAIL_INVALID":                 "Alamat email tidak valid.",
+	"EMAIL_REQUIRED":                "Email Google wajib diisi.",
+	"EMPLOYEE_CODE_INVALID":         "Kode staf harus 2–32 karakter, huruf A-Z, angka, tanda hubung, atau garis bawah.",
+	"EMPLOYEE_CODE_TAKEN":           "Kode staf sudah digunakan.",
+	"ROLE_INVALID":                  "Peran harus Staf atau Admin.",
+	"STATUS_INVALID":                "Status harus Menunggu, Aktif, atau Nonaktif.",
+	"USER_NOT_PENDING":              "Hanya akun menunggu yang dapat disetujui.",
+	"CANNOT_REVOKE_SELF":            "Tidak dapat mencabut akses sendiri.",
+	"CANNOT_DELETE_SELF":            "Tidak dapat menghapus akun sendiri secara permanen.",
+	"NOT_FOUND":                     "Staf tidak ditemukan.",
 }
 
 func attendanceMessage(err error) string {
