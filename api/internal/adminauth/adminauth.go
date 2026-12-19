@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -44,26 +45,27 @@ const (
 
 // Credential is one operator, as the console sees them.
 type Credential struct {
-	Email                       string
-	GoogleSub                   string
-	Source                      string
-	AttendanceUserID            string
-	AttendanceName              string
-	Method                      string
-	PasswordEnabled, ViaAbsensi bool
-	GoogleLinkedAt              *time.Time
-	ID                          string
-	Label                       string
-	CanManage                   bool
-	CreatedAt                   time.Time
-	LastUsedAt                  *time.Time
-	Disabled                    bool
-	CreatedBy                   string
-	DisabledBy                  string
-	MustChange                  bool
-	ChangedAt                   *time.Time
-	ResetBy                     string
-	ResetAt                     *time.Time
+	Email                                         string
+	GoogleSub                                     string
+	Source                                        string
+	AttendanceUserID                              string
+	AttendanceName                                string
+	Method                                        string
+	PasswordEnabled, ViaAbsensi, ViaGrant, Scoped bool
+	Outlets                                       []string
+	GoogleLinkedAt                                *time.Time
+	ID                                            string
+	Label                                         string
+	CanManage                                     bool
+	CreatedAt                                     time.Time
+	LastUsedAt                                    *time.Time
+	Disabled                                      bool
+	CreatedBy                                     string
+	DisabledBy                                    string
+	MustChange                                    bool
+	ChangedAt                                     *time.Time
+	ResetBy                                       string
+	ResetAt                                       *time.Time
 }
 
 // Registry holds the operator credentials and their sessions.
@@ -196,19 +198,21 @@ func (r *Registry) verify(ctx context.Context, column string, value any, passwor
 
 // Join attendance in the same SQLite snapshot as the credential. Never cache
 // an Absensi grant or copy it into the console's permanent can_manage bit.
+const grantIDs = `SELECT outlet_id FROM outlet_grants WHERE person_id=au.id AND app='console' AND role='manager' ORDER BY outlet_id`
+const activeGrant = "(au.role='STAFF' AND au.status='ACTIVE' AND EXISTS(" + grantIDs + "))"
 const activeAdmin = "(au.role='ADMIN' AND au.status='ACTIVE')"
 const fromCredentials = ` FROM admin_credentials c LEFT JOIN attendance_users au ON au.id=c.attendance_user_id `
 const columns = `c.id,c.label,c.can_manage,c.created_at,c.last_used_at,c.disabled_at,
  c.created_by,c.disabled_by,c.must_change,c.changed_at,c.reset_by,c.reset_at,
  COALESCE(c.email,''),COALESCE(c.google_sub,''),c.google_linked_at,c.password_enabled,
- c.source,COALESCE(c.attendance_user_id,''),COALESCE(` + activeAdmin + `,0)`
+ c.source,COALESCE(c.attendance_user_id,''),COALESCE(` + activeAdmin + `,0),COALESCE(` + activeGrant + `,0)`
 
 func readCredential(row interface{ Scan(...any) error }, extra ...any) (Credential, error) {
 	var c Credential
 	var created int64
 	var used, disabled, changed, reset, linked sql.NullInt64
 	var creator, disabler, resetter sql.NullString
-	fields := []any{&c.ID, &c.Label, &c.CanManage, &created, &used, &disabled, &creator, &disabler, &c.MustChange, &changed, &resetter, &reset, &c.Email, &c.GoogleSub, &linked, &c.PasswordEnabled, &c.Source, &c.AttendanceUserID, &c.ViaAbsensi}
+	fields := []any{&c.ID, &c.Label, &c.CanManage, &created, &used, &disabled, &creator, &disabler, &c.MustChange, &changed, &resetter, &reset, &c.Email, &c.GoogleSub, &linked, &c.PasswordEnabled, &c.Source, &c.AttendanceUserID, &c.ViaAbsensi, &c.ViaGrant}
 	err := row.Scan(append(fields, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Credential{}, ErrNotFound
@@ -216,6 +220,7 @@ func readCredential(row interface{ Scan(...any) error }, extra ...any) (Credenti
 	if err != nil {
 		return Credential{}, err
 	}
+	c.Scoped = c.Source == "absensi" && !c.ViaAbsensi && c.ViaGrant
 	c.CreatedAt = time.Unix(created, 0).UTC()
 	c.Disabled = disabled.Valid
 	c.CreatedBy, c.DisabledBy, c.ResetBy = creator.String, disabler.String, resetter.String
@@ -467,13 +472,19 @@ func (r *Registry) SessionForToken(ctx context.Context, token string) (Credentia
 // SessionByHash lets an OAuth callback recheck the initiating session without
 // needing the Strict cookie or keeping plaintext session tokens in memory.
 func (r *Registry) SessionByHash(ctx context.Context, digest [32]byte) (Credential, error) {
-	var method string
-	c, err := readCredential(r.db.QueryRowContext(ctx, "SELECT "+columns+",s.method"+fromCredentials+
+	var method, ids string
+	c, err := readCredential(r.db.QueryRowContext(ctx, "SELECT "+columns+",s.method,(SELECT json_group_array(outlet_id) FROM ("+grantIDs+"))"+fromCredentials+
 		` JOIN admin_sessions s ON s.credential_id=c.id
  WHERE s.token_hash=? AND s.expires_at>? AND c.disabled_at IS NULL
- AND (c.source='console' OR `+activeAdmin+`)`, digest[:], r.now().Unix()), &method)
+ AND (c.source='console' OR `+activeAdmin+` OR `+activeGrant+`)`, digest[:], r.now().Unix()), &method, &ids)
+	if err == nil && c.Scoped {
+		err = json.Unmarshal([]byte(ids), &c.Outlets)
+		if err == nil && len(c.Outlets) == 0 {
+			err = ErrNotFound
+		}
+	}
 	c.Method = method
-	c.CanManage = c.CanManage || c.ViaAbsensi
+	c.CanManage = !c.Scoped && (c.CanManage || c.ViaAbsensi)
 	return c, err
 }
 

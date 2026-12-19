@@ -67,6 +67,12 @@ func (r *Registry) resolveGoogle(ctx context.Context, g GoogleIdentity, a Attend
 		return Credential{}, err
 	}
 	defer tx.Rollback()
+	if !a.Active && a.ID != "" {
+		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM attendance_users au WHERE au.id=? AND au.google_sub=? AND "+activeGrant+")", a.ID, g.Sub).Scan(&a.Active)
+		if err != nil {
+			return Credential{}, err
+		}
+	}
 	find := func(where string, args ...any) (Credential, error) {
 		return readCredential(tx.QueryRowContext(ctx, "SELECT "+columns+fromCredentials+" WHERE "+where, args...))
 	}
@@ -78,7 +84,7 @@ func (r *Registry) resolveGoogle(ctx context.Context, g GoogleIdentity, a Attend
 	provisioned := false
 	switch err {
 	case nil:
-		if c.Source == "absensi" && (!a.Active || a.ID != c.AttendanceUserID || !c.ViaAbsensi) {
+		if c.Source == "absensi" && (!a.Active || a.ID != c.AttendanceUserID || (!c.ViaAbsensi && !c.ViaGrant)) {
 			return Credential{}, ErrRevoked
 		}
 	case ErrNotFound:
@@ -133,14 +139,20 @@ func (r *Registry) resolveGoogle(ctx context.Context, g GoogleIdentity, a Attend
 	if err != nil {
 		return Credential{}, err
 	}
-	if c.Source == "absensi" && !c.ViaAbsensi {
+	if c.Source == "absensi" && !c.ViaAbsensi && !c.ViaGrant {
 		return Credential{}, ErrRevoked
 	}
 	if err = tx.Commit(); err != nil {
 		return Credential{}, err
 	}
+	if c.Scoped {
+		c.Outlets, err = r.ConsoleOutlets(ctx, a.ID)
+		if err != nil {
+			return Credential{}, err
+		}
+	}
 	if provisioned {
-		slog.Info("admin: absensi admin provisioned", "operator", c.Label)
+		slog.Info("admin: absensi credential provisioned", "operator", c.Label)
 	}
 	if c.Email != g.Email {
 		slog.Warn("admin: google email collision", "operator", c.Label)
@@ -155,7 +167,7 @@ func bindGoogle(ctx context.Context, tx *sql.Tx, id, sub, email string, a Attend
  google_sub=?,google_linked_at=COALESCE(google_linked_at,?),
  email=CASE WHEN EXISTS(SELECT 1 FROM admin_credentials WHERE email=? AND id<>? AND disabled_at IS NULL) THEN email ELSE ? END,
  attendance_user_id=COALESCE(attendance_user_id,
- (SELECT id FROM attendance_users WHERE id=? AND google_sub=? AND role='ADMIN' AND status='ACTIVE' AND ?
+ (SELECT id FROM attendance_users WHERE id=? AND google_sub=? AND status='ACTIVE' AND (role='ADMIN' OR EXISTS(SELECT 1 FROM outlet_grants WHERE person_id=attendance_users.id AND app='console' AND role='manager')) AND ?
  AND NOT EXISTS(SELECT 1 FROM admin_credentials WHERE attendance_user_id=?)))
  WHERE id=? AND disabled_at IS NULL AND (google_sub IS NULL OR google_sub=?)`,
 		sub, now, email, id, email, a.ID, sub, a.Active, a.ID, id, sub)

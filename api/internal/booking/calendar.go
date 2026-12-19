@@ -27,7 +27,7 @@ type Sync struct {
 // polls from this; the console reads it to show what is connected.
 func (d *Desk) Resources(ctx context.Context) ([]Resource, error) {
 	rows, err := d.db.QueryContext(ctx,
-		`SELECT id, name, google_calendar_id, google_account FROM booking_resources
+		`SELECT id, name, google_calendar_id, google_account,COALESCE(outlet_id,'') FROM booking_resources
 		 WHERE active = 1 ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("booking: resources: %w", err)
@@ -37,7 +37,7 @@ func (d *Desk) Resources(ctx context.Context) ([]Resource, error) {
 	out := make([]Resource, 0, 8)
 	for rows.Next() {
 		var r Resource
-		if err := rows.Scan(&r.ID, &r.Name, &r.GoogleCalendarID, &r.GoogleAccount); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.GoogleCalendarID, &r.GoogleAccount, &r.OutletID); err != nil {
 			return nil, fmt.Errorf("booking: resources: %w", err)
 		}
 		out = append(out, r)
@@ -53,7 +53,7 @@ func (d *Desk) Resources(ctx context.Context) ([]Resource, error) {
 // health table and Google mapping all share this boundary.
 func (d *Desk) CalendarResources(ctx context.Context) ([]Resource, error) {
 	rows, err := d.db.QueryContext(ctx,
-		`SELECT r.id, r.name, r.google_calendar_id, r.google_account FROM booking_resources r
+		`SELECT r.id, r.name, r.google_calendar_id, r.google_account,COALESCE(outlet_id,'') FROM booking_resources r
 		 WHERE r.active = 1
 		   AND EXISTS (
 		     SELECT 1 FROM booking_services s
@@ -68,7 +68,7 @@ func (d *Desk) CalendarResources(ctx context.Context) ([]Resource, error) {
 	out := make([]Resource, 0, 8)
 	for rows.Next() {
 		var r Resource
-		if err := rows.Scan(&r.ID, &r.Name, &r.GoogleCalendarID, &r.GoogleAccount); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.GoogleCalendarID, &r.GoogleAccount, &r.OutletID); err != nil {
 			return nil, fmt.Errorf("booking: calendar resources: %w", err)
 		}
 		out = append(out, r)
@@ -428,8 +428,8 @@ func (d *Desk) setCalendar(ctx context.Context, resourceID, calendarID, account 
 func (d *Desk) Resource(ctx context.Context, id string) (Resource, error) {
 	var r Resource
 	err := d.db.QueryRowContext(ctx,
-		`SELECT id, name, google_calendar_id, google_account FROM booking_resources WHERE id = ?`, id,
-	).Scan(&r.ID, &r.Name, &r.GoogleCalendarID, &r.GoogleAccount)
+		`SELECT id, name, google_calendar_id, google_account,COALESCE(outlet_id,'') FROM booking_resources WHERE id = ?`, id,
+	).Scan(&r.ID, &r.Name, &r.GoogleCalendarID, &r.GoogleAccount, &r.OutletID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Resource{}, fmt.Errorf("booking: no resource %q", id)
 	}
@@ -452,4 +452,34 @@ func (d *Desk) Blackout(ctx context.Context, resourceID string, from, to time.Ti
 		return fmt.Errorf("booking: blackout: %w", err)
 	}
 	return nil
+}
+
+// SetResourceOutlets replaces one outlet's room selection. Checking a room
+// moves it from its old outlet. A stale selection rolls back the whole edit.
+func (d *Desk) SetResourceOutlets(ctx context.Context, outletID string, ids []string) error {
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var found bool
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM outlets WHERE id=?)", outletID).Scan(&found); err != nil {
+		return err
+	}
+	if !found {
+		return sql.ErrNoRows
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE booking_resources SET outlet_id=NULL WHERE outlet_id=?", outletID); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		res, err := tx.ExecContext(ctx, "UPDATE booking_resources SET outlet_id=? WHERE id=? AND active=1", outletID, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return sql.ErrNoRows
+		}
+	}
+	return tx.Commit()
 }

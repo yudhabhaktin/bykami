@@ -106,6 +106,7 @@ var (
 // Resource is something that can be occupied at one instant — a photobox, a
 // self-photo room, a photographer with a camera bag.
 type Resource struct {
+	OutletID         string
 	ID               string
 	Name             string
 	GoogleCalendarID string
