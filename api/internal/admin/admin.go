@@ -153,7 +153,7 @@ func New(ident *identity.Service, ledger *loyalty.Ledger, members *membership.Se
 		// Banyuwangi, so every one of these converts before it formats. A
 		// template that printed a stored instant directly would tell an operator
 		// a 14:00 session starts at seven in the morning.
-		"wib":   func(t time.Time) string { return t.In(wib).Format("Monday, 2 January 2006") },
+		"wib":   tanggalWIB,
 		"clock": func(t time.Time) string { return t.In(wib).Format("15:04") },
 		// wa.me wants the number with no plus.
 		"wa": func(s string) string { return strings.TrimPrefix(s, "+") },
@@ -372,6 +372,22 @@ type page struct {
 	PrevDay   string
 	NextDay   string
 	Calendars []calendarRow
+
+	// The booking calendar view. View is "kalender" (default) or "daftar";
+	// the day list stays one click away so cancel/block habits are unchanged.
+	View         string
+	ViewCalendar bool
+	PrevURL      string
+	NextURL      string
+	TodayURL     string
+	CalendarURL  string
+	ListURL      string
+	RefreshURL   string
+	Week         []weekDayLink
+	Calendar     calendarView
+	SyncSummary  string
+	SyncIssues   bool
+	UpdatedLabel string
 
 	// Settings
 	ServiceAccount string

@@ -1,40 +1,62 @@
 {{define "bookings.html"}}
 {{template "head" .}}
+{{$cal := .Calendar}}
 
-<header class="page-head">
+<header class="page-head booking-head">
   <h1>Booking</h1>
-  <p class="page-lede">Jadwal per hari, kesehatan kalender ruang, dan tutup jadwal untuk libur atau perbaikan.</p>
+  <a class="button secondary booking-head-action" href="#tutup-jadwal">Tutup jadwal</a>
 </header>
 
 {{template "messages" .}}
 
-<div class="day-head">
-  <h2>{{wib .Day}}</h2>
-  <nav class="days small" aria-label="Pilih hari">
-    <a href="/bookings?day={{.PrevDay}}">← Sebelumnya</a>
-    <a href="/bookings">Hari ini</a>
-    <a href="/bookings?day={{.NextDay}}">Berikutnya →</a>
+<div class="cal-controls">
+  <nav class="cal-step-nav" aria-label="Navigasi tanggal">
+    <a class="cal-step" href="{{.PrevURL}}" aria-label="Hari sebelumnya" title="Hari sebelumnya">
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </a>
+    <a class="cal-today" href="{{.TodayURL}}">Hari ini</a>
+    <a class="cal-step" href="{{.NextURL}}" aria-label="Hari berikutnya" title="Hari berikutnya">
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </a>
+  </nav>
+  <h2 class="cal-date">{{wib .Day}}</h2>
+  <nav class="cal-view-nav" aria-label="Tampilan">
+    <a href="{{.CalendarURL}}"{{if eq .View "kalender"}} aria-current="true"{{end}}>Kalender</a>
+    <a href="{{.ListURL}}"{{if eq .View "daftar"}} aria-current="true"{{end}}>Daftar</a>
   </nav>
 </div>
 
+<nav class="cal-week" aria-label="Pilih tanggal dalam minggu ini">
+  {{range .Week}}
+    <a class="cal-week-day{{if .Selected}} is-selected{{end}}{{if .Today}} is-today{{end}}" href="{{.URL}}"{{if .Selected}} aria-current="date"{{end}}>
+      <span class="cal-week-dow">{{.Weekday}}</span>
+      <span class="cal-week-num tabular">{{.DayNumber}}</span>
+    </a>
+  {{end}}
+</nav>
+
 {{if .Calendars}}
   {{/*
-    The calendar's health, on the page an operator opens daily. It is here rather
-    than in a log because the failure is silent: a calendar that stopped syncing
-    leaves the studio selling slots the owner has already blocked by hand, and the
-    first symptom is two groups at one door.
+    The calendar's health, on the page an operator opens daily. It stays a
+    closed one-line disclosure when every room is healthy and opens itself as
+    soon as a room is unconnected, stale or failing — the failure is silent and
+    the first symptom would otherwise be two groups at one door.
   */}}
-  <div class="section-block calendar-health">
-    <div class="section-head"><h2>Kalender ruang</h2></div>
+  <details class="cal-health"{{if .SyncIssues}} open{{end}}>
+    <summary>
+      <span class="cal-health-mark{{if .SyncIssues}} is-issue{{end}}" aria-hidden="true"></span>
+      <span class="cal-health-title">Kalender ruang</span>
+      <span class="cal-health-summary">{{.SyncSummary}}</span>
+    </summary>
     <div class="scroll-x record-wrap">
       <table class="data-table data-table--records">
         <thead>
-          <tr><th>Kalender</th><th>Google</th><th>Sinkron terakhir</th><th>Status</th></tr>
+          <tr><th>Ruang</th><th>Google</th><th>Sinkron terakhir</th><th>Status</th></tr>
         </thead>
         <tbody>
           {{range .Calendars}}
             <tr>
-              <td class="cell-primary" data-label="Ruang">{{.Resource}}</td>
+              <td class="cell-primary" data-label="Ruang">{{if .Name}}{{.Name}}{{else}}{{.Resource}}{{end}}</td>
               <td class="small muted" data-label="Google">{{if .Calendar}}{{.Calendar}}{{else}}— belum terhubung{{end}}</td>
               <td class="small tabular" data-label="Sinkron">
                 {{if .Synced}}{{.Synced}}{{else}}belum pernah{{end}}
@@ -43,113 +65,244 @@
               <td class="small cell-status" data-label="Status">
                 {{if .Error}}<span class="state danger">gagal</span>
                 {{else if .Stale}}<span class="state warn">tertunda</span>
-                {{else if .Synced}}<span class="state on">aktif</span>{{end}}
+                {{else if and .Calendar .Synced}}<span class="state on">aktif</span>
+                {{else if .Calendar}}<span class="state warn">menunggu</span>
+                {{else}}<span class="state off">belum terhubung</span>{{end}}
               </td>
             </tr>
           {{end}}
         </tbody>
       </table>
     </div>
-  </div>
+  </details>
 {{end}}
 
-{{if .Bookings}}
-  <div class="scroll-x record-wrap">
-    <table class="data-table data-table--records">
-      <thead>
-        {{/*
-          Background sits next to Paket rather than at the end, because those two
-          are the whole preparation: which room, and which roll to hang in it.
-          Everything after them is who is coming and whether the booking landed.
-        */}}
-        <tr>
-          <th>Jam</th><th>Nama</th><th>Paket</th><th>Background</th><th>Orang</th>
-          <th>WhatsApp</th><th>Kalender</th><th>Status</th><th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range .Bookings}}
-          <tr>
-            <td class="tabular cell-primary" data-label="Jam">{{clock .StartsAt}}–{{clock .EndsAt}}</td>
-            <td class="cell-secondary" data-label="Nama">{{.Name}}</td>
-            <td data-label="Paket">{{.ServiceID}}</td>
-            {{/*
-              An em dash rather than an empty cell for a package that offers no
-              choice — a blank reads as "nobody filled this in", which is the one
-              thing an operator must not conclude here.
-            */}}
-            <td data-label="Background">{{if .Backdrop}}{{.Backdrop}}{{else}}<span class="muted">—</span>{{end}}</td>
-            <td class="tabular" data-label="Orang">{{.Headcount}}</td>
-            <td class="tabular" data-label="WhatsApp"><a href="https://wa.me/{{wa .Phone}}">{{.Phone}}</a></td>
-            {{/*
-              Whether this booking reached the owner's calendar. Empty is not an
-              error — a booking is confirmed by the database and mirrored
-              afterwards — but an operator seeing it empty an hour later knows to
-              look at the sync row above.
-            */}}
-            <td class="small" data-label="Kalender">{{if .GCalEventID}}<span class="state on">tersimpan</span>{{else}}<span class="state off">belum</span>{{end}}</td>
-            <td class="small cell-status" data-label="Status">
-              {{if eq .Status "cancelled"}}<span class="state off">dibatalkan</span>
-              {{else}}<span class="state on">aktif</span>{{end}}
-            </td>
-            <td class="cell-actions">
-              {{if eq .Status "confirmed"}}
-                <form class="inline" method="post" action="/bookings/{{.ID}}/cancel">
-                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                  <input type="hidden" name="day" value="{{$.DayISO}}">
-                  <button class="secondary danger" type="submit">Batalkan</button>
-                </form>
+{{if eq .View "kalender"}}
+  {{if $cal.Rooms}}
+    <ul class="cal-legend" aria-label="Legenda warna ruang">
+      {{range $cal.Rooms}}
+        <li class="cal-legend-item cal-tone-{{.Tone}}"><span class="cal-swatch" aria-hidden="true"></span>{{.LegendName}}</li>
+      {{end}}
+      <li class="cal-legend-item cal-busy-legend"><span class="cal-swatch cal-swatch-busy" aria-hidden="true"></span>Sibuk · Google</li>
+    </ul>
+  {{end}}
+
+  <div class="cal-meta">
+    <span>Diperbarui pukul {{.UpdatedLabel}} WIB</span>
+    <a class="cal-refresh" href="{{.RefreshURL}}">Muat ulang</a>
+  </div>
+
+  {{if not $cal.HasBookings}}<p class="cal-empty">Belum ada booking untuk tanggal ini.</p>{{end}}
+
+  {{if $cal.Rooms}}
+    {{/* Desktop: one lane per room on a scrollable 09:00–21:00 timeline. */}}
+    <div class="cal-desktop">
+      <div class="cal-scroll" tabindex="0" role="region" aria-label="Kalender booking ruang, {{wib .Day}}">
+        <div class="cal-inner">
+          <div class="cal-head-row">
+            <div class="cal-corner">WIB</div>
+            {{range $cal.Rooms}}
+              <div class="cal-room-head cal-tone-{{.Tone}}">
+                <span class="cal-room-code">{{.Code}}</span>
+                <span class="cal-room-name">{{.Name}}</span>
+              </div>
+            {{end}}
+          </div>
+          <div class="cal-body" style="height: {{$cal.TimelineHeight}}px">
+            <div class="cal-gutter" aria-hidden="true">
+              {{range $i, $h := $cal.HourLabels}}<span class="cal-hour{{if eq $i 0}} is-first{{end}}" style="{{$h.Style}}">{{$h.Label}}</span>{{end}}
+            </div>
+            <div class="cal-lanes">
+              {{range $cal.Rooms}}
+                <div class="cal-lane cal-tone-{{.Tone}}" role="group" aria-label="{{.Name}}">
+                  {{range .Closures}}
+                    <div class="cal-closure" style="{{.Style}}" role="img" aria-label="{{.AriaLabel}}" title="{{.Title}}">
+                      <span class="cal-closure-label">{{.Label}}</span>
+                    </div>
+                  {{end}}
+                  {{range .Busy}}
+                    <div class="cal-busy" style="{{.Style}}" role="img" aria-label="{{.AriaLabel}}" title="{{.Title}}">
+                      <span>{{.Label}}</span>
+                    </div>
+                  {{end}}
+                  {{range .Events}}
+                    <a class="cal-event{{if .Conflict}} is-conflict{{end}}{{if .Compact}} is-compact{{end}}{{if .Tiny}} is-tiny{{end}}" href="{{.Href}}" style="{{.Style}}" aria-label="{{.AriaLabel}}" title="{{.Title}}">
+                      {{if .Compact}}
+                        <span class="cal-event-compact">
+                          <span class="cal-event-code">{{.Code}}</span>
+                          <span class="cal-event-name">{{.Customer}}</span>
+                          <span class="cal-event-time tabular">{{.TimeRange}}</span>
+                        </span>
+                      {{else}}
+                        <span class="cal-event-top">
+                          <span class="cal-event-code">{{.Code}}</span>
+                          <span class="cal-event-time tabular">{{.TimeRange}}</span>
+                        </span>
+                        <span class="cal-event-name">{{.Customer}}</span>
+                        {{if .ShowMeta}}<span class="cal-event-meta">{{.Package}}{{if .Headcount}} · {{.Headcount}} org{{end}}</span>{{end}}
+                        {{if .Conflict}}<span class="cal-event-alert">Bentrok</span>{{end}}
+                      {{end}}
+                    </a>
+                  {{end}}
+                </div>
               {{end}}
-            </td>
-          </tr>
-        {{end}}
-      </tbody>
-    </table>
-  </div>
+              <div class="cal-overlay" aria-hidden="true">
+                {{range $cal.Breaks}}
+                  <div class="cal-break-band" style="{{.Style}}"><span>{{.Label}}</span></div>
+                {{end}}
+                {{range $cal.Closures}}
+                  <div class="cal-closed-band" style="{{.Style}}"><span>{{.Label}}</span></div>
+                {{end}}
+                {{if $cal.ShowNow}}
+                  <div class="cal-now" style="{{$cal.NowStyle}}"><span>Sekarang {{$cal.NowLabel}} WIB</span></div>
+                {{end}}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {{/* Narrow screens: chronological all-room agenda. */}}
+    <div class="cal-agenda-wrap">
+      {{if $cal.HasAgenda}}
+        <div class="cal-agenda-list" role="list" aria-label="Agenda booking {{wib .Day}}">
+          {{range $cal.Agenda}}
+            <div class="agenda-group" role="listitem">
+              <div class="agenda-time tabular">{{.TimeLabel}}</div>
+              <div class="agenda-items">
+                {{range .Items}}
+                  {{if eq .Kind "booking"}}
+                    <a class="agenda-card agenda-booking cal-tone-{{.Tone}}{{if .Conflict}} is-conflict{{end}}" href="{{.Href}}" aria-label="{{.AriaLabel}}">
+                      <span class="agenda-card-top">
+                        <span class="agenda-code">{{.RoomCode}}</span>
+                        <span class="agenda-range tabular">{{.TimeRange}}</span>
+                        {{if .Conflict}}<span class="agenda-alert">Bentrok</span>{{end}}
+                      </span>
+                      <span class="agenda-name">{{.Customer}}</span>
+                      {{if .Meta}}<span class="agenda-meta">{{.Meta}}{{if .Backdrop}} · {{.Backdrop}}{{end}}</span>{{end}}
+                    </a>
+                  {{else if eq .Kind "busy"}}
+                    <div class="agenda-card agenda-busy" role="listitem" aria-label="{{.AriaLabel}}">
+                      <span class="agenda-card-top"><span class="agenda-code">{{.RoomCode}}</span><span class="agenda-range tabular">{{.TimeRange}}</span></span>
+                      <span class="agenda-name">Sibuk · Google</span>
+                    </div>
+                  {{else if eq .Kind "closure"}}
+                    <div class="agenda-card agenda-closure cal-tone-{{.Tone}}" role="listitem" aria-label="{{.AriaLabel}}">
+                      <span class="agenda-card-top"><span class="agenda-code">{{if .RoomCode}}{{.RoomCode}}{{else}}SEMUA{{end}}</span><span class="agenda-range tabular">{{.TimeRange}}</span></span>
+                      <span class="agenda-name">{{.Title}}</span>
+                    </div>
+                  {{else}}
+                    <div class="agenda-card agenda-break" role="listitem" aria-label="{{.AriaLabel}}">
+                      <span class="agenda-card-top"><span class="agenda-code">Istirahat</span><span class="agenda-range tabular">{{.TimeRange}}</span></span>
+                      <span class="agenda-name">{{.Title}}</span>
+                    </div>
+                  {{end}}
+                {{end}}
+              </div>
+            </div>
+          {{end}}
+        </div>
+      {{else}}
+        <p class="empty">Belum ada jadwal untuk tanggal ini.</p>
+      {{end}}
+    </div>
+  {{else}}
+    <p class="empty">Belum ada ruang dengan kalender aktif.</p>
+  {{end}}
 {{else}}
-  <p class="empty">Belum ada booking di tanggal ini.</p>
+  {{/* Daftar: the original day table, kept for details, phone numbers and cancelling. */}}
+  {{if .Bookings}}
+    <div class="scroll-x record-wrap">
+      <table class="data-table data-table--records">
+        <thead>
+          {{/*
+            Background sits next to Paket rather than at the end, because those two
+            are the whole preparation: which room, and which roll to hang in it.
+            Everything after them is who is coming and whether the booking landed.
+          */}}
+          <tr>
+            <th>Jam</th><th>Nama</th><th>Paket</th><th>Background</th><th>Orang</th>
+            <th>WhatsApp</th><th>Kalender</th><th>Status</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Bookings}}
+            <tr id="booking-{{.ID}}">
+              <td class="tabular cell-primary" data-label="Jam">{{clock .StartsAt}}–{{clock .EndsAt}}</td>
+              <td class="cell-secondary" data-label="Nama">{{.Name}}</td>
+              <td data-label="Paket">{{.ServiceID}}</td>
+              <td data-label="Background">{{if .Backdrop}}{{.Backdrop}}{{else}}<span class="muted">—</span>{{end}}</td>
+              <td class="tabular" data-label="Orang">{{.Headcount}}</td>
+              <td class="tabular" data-label="WhatsApp"><a href="https://wa.me/{{wa .Phone}}">{{.Phone}}</a></td>
+              <td class="small" data-label="Kalender">{{if .GCalEventID}}<span class="state on">tersimpan</span>{{else}}<span class="state off">belum</span>{{end}}</td>
+              <td class="small cell-status" data-label="Status">
+                {{if eq .Status "cancelled"}}<span class="state off">dibatalkan</span>
+                {{else}}<span class="state on">aktif</span>{{end}}
+              </td>
+              <td class="cell-actions">
+                {{if eq .Status "confirmed"}}
+                  <form class="inline" method="post" action="/bookings/{{.ID}}/cancel">
+                    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                    <input type="hidden" name="day" value="{{$.DayISO}}">
+                    <input type="hidden" name="view" value="{{$.View}}">
+                    <button class="secondary danger" type="submit">Batalkan</button>
+                  </form>
+                {{end}}
+              </td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  {{else}}
+    <p class="empty">Belum ada booking untuk tanggal ini.</p>
+  {{end}}
 {{end}}
 
-<h2>Tutup jadwal</h2>
-<p class="small muted">
-  Untuk libur, acara, atau perbaikan. Kosongkan jam untuk menutup satu hari penuh.
-  Jam istirahat harian tidak perlu ditutup di sini — Dzuhur dan Maghrib sudah
-  otomatis.
-</p>
-<form class="card form-panel" method="post" action="/bookings/block">
-  <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <div class="row">
-    <div class="field">
-      <label for="block-day">Tanggal</label>
-      <input id="block-day" name="day" type="date" value="{{.DayISO}}" required>
+<section class="section-block cal-block-section">
+  <h2 id="tutup-jadwal">Tutup jadwal</h2>
+  <p class="small muted">
+    Untuk libur, acara, atau perbaikan. Kosongkan jam untuk menutup satu hari penuh.
+    Jam istirahat harian tidak perlu ditutup di sini — Dzuhur dan Maghrib sudah
+    otomatis.
+  </p>
+  <form class="card form-panel" method="post" action="/bookings/block">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="view" value="{{.View}}">
+    <div class="row">
+      <div class="field">
+        <label for="block-day">Tanggal</label>
+        <input id="block-day" name="day" type="date" value="{{.DayISO}}" required>
+      </div>
+      <div class="field">
+        <label for="block-resource">Ruang</label>
+        <select id="block-resource" name="resource">
+          <option value="">Semua</option>
+          {{range .Calendars}}<option value="{{.Resource}}">{{if .Name}}{{.Name}}{{else}}{{.Resource}}{{end}}</option>{{end}}
+        </select>
+      </div>
     </div>
-    <div class="field">
-      <label for="block-resource">Ruang</label>
-      <select id="block-resource" name="resource">
-        <option value="">Semua</option>
-        {{range .Calendars}}<option value="{{.Resource}}">{{.Resource}}</option>{{end}}
-      </select>
-    </div>
-  </div>
 
-  <div class="row">
-    <div class="field">
-      <label for="block-from">Dari jam <span class="muted">(opsional)</span></label>
-      <input id="block-from" name="from" type="time" step="1800">
+    <div class="row">
+      <div class="field">
+        <label for="block-from">Dari jam <span class="muted">(opsional)</span></label>
+        <input id="block-from" name="from" type="time" step="1800">
+      </div>
+      <div class="field">
+        <label for="block-to">Sampai jam <span class="muted">(opsional)</span></label>
+        <input id="block-to" name="to" type="time" step="1800">
+      </div>
     </div>
+
     <div class="field">
-      <label for="block-to">Sampai jam <span class="muted">(opsional)</span></label>
-      <input id="block-to" name="to" type="time" step="1800">
+      <label for="block-reason">Alasan</label>
+      <input id="block-reason" name="reason" type="text" placeholder="Libur Idulfitri">
     </div>
-  </div>
 
-  <div class="field">
-    <label for="block-reason">Alasan</label>
-    <input id="block-reason" name="reason" type="text" placeholder="Libur Idulfitri">
-  </div>
-
-  <button type="submit">Tutup jadwal</button>
-</form>
+    <button type="submit">Tutup jadwal</button>
+  </form>
+</section>
 
 {{template "foot" .}}
 {{end}}
