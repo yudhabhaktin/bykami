@@ -158,6 +158,11 @@ public sealed class OutboxWorker
             Log("outbox upload failed permanently error=invalid payload");
             return;
         }
+        if (payload.LocalOnly)
+        {
+            store.CompleteOutbox(item.Id, Now(), "local development");
+            return;
+        }
         if (!File.Exists(fullPath))
         {
             store.CompleteOutbox(item.Id, Now(), "missing file", addAttempt: true);

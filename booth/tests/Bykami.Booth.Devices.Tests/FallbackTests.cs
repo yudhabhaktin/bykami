@@ -185,6 +185,9 @@ public sealed class FallbackTests : Contract
         var path = await capture.WaitAsync(TimeSpan.FromSeconds(10), Token);
         Assert.True(File.Exists(path));
         Assert.Contains("derived", path);
+        flow.LeaveCapture();
+        var photo = Assert.Single(flow.Db.Photos(flow.CurrentSession));
+        Assert.Null(flow.Db.ByPhoto(flow.Db.PhotoId(photo.Hash)!));
         Assert.Empty(Directory.GetFiles(folder));
     }
 }

@@ -282,6 +282,7 @@ public partial class BoothWindow : Window
     void ShowStep(Step step)
     {
         version++;
+        if (step != Step.Capture) flow.LeaveCapture();
         ui.Navigate(step, flow.Offer.DurationMinutes);
         if (step != Step.Delivery)
         {
@@ -547,7 +548,7 @@ public partial class BoothWindow : Window
         {
             while (generation == version && !stop.IsCancellationRequested)
             {
-                await foreach (var f in flow.Camera!.LiveViewAsync(stop.Token))
+                await foreach (var f in flow.StartPreview().Preview.ReadAllAsync(stop.Token))
                 {
                     if (generation != version) return;
                     if (holding) continue;
@@ -563,6 +564,7 @@ public partial class BoothWindow : Window
                     surface.WritePixels(new Int32Rect(0,0,image.PixelWidth,image.PixelHeight), pixels, stride, 0);
                     live.Source = surface;
                 }
+                if (generation == version) flow.LeaveCapture();
                 await Task.Delay(250, stop.Token);
             }
         }
@@ -704,7 +706,7 @@ public partial class BoothWindow : Window
         deliveryForm = false;
         deliveryGeneration = version;
         string? sessionId = flow.CurrentSession;
-        if (sessionId != null && flow.DigitalDeliveryEnabled)
+        if (sessionId != null && (flow.Dev || flow.DigitalDeliveryEnabled))
         {
             int queued = flow.EnqueueDeliveryUploads(chosen.ToArray());
             if (queued > 0) bridge?.SignalOutbox();

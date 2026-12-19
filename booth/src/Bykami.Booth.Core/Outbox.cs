@@ -22,7 +22,13 @@ public sealed record OutboxUploadPayload(
     [property: JsonPropertyName("content_type")] string ContentType,
     [property: JsonPropertyName("content_hash")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? ContentHash = null);
+    string? ContentHash = null,
+    [property: JsonPropertyName("include_clips")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool IncludeClips = false,
+    [property: JsonPropertyName("local_only")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool LocalOnly = false);
 
 public sealed partial class Store
 {
@@ -67,6 +73,14 @@ public sealed partial class Store
     public string? EnqueueUpload(string sessionId, string photoId, string kind, string path,
         string contentType, string? contentHash = null)
     {
+        string? id = null;
+        Atomic(() => id = InsertUpload(sessionId, photoId, kind, path, contentType, contentHash));
+        return id;
+    }
+
+    private string? InsertUpload(string sessionId, string photoId, string kind, string path,
+        string contentType, string? contentHash, bool includeClips = false, bool localOnly = false)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(photoId);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -79,23 +93,28 @@ public sealed partial class Store
             kind == "clip" && !string.Equals(contentType, "image/gif", StringComparison.Ordinal))
             throw new ArgumentException("Upload content type does not match its kind.", nameof(contentType));
         string json = JsonSerializer.Serialize(
-            new OutboxUploadPayload(sessionId, photoId, kind, path, contentType, contentHash), OutboxJson);
-        string? id = null;
-        Atomic(() =>
+            new OutboxUploadPayload(sessionId, photoId, kind, path, contentType, contentHash, includeClips, localOnly), OutboxJson);
+        long existing = Number("""
+            SELECT count(*) FROM outbox
+            WHERE kind='upload' AND json_valid(payload) AND (
+                json_extract(payload,'$.path')=$0 OR
+                (json_extract(payload,'$.kind')=$1 AND
+                 json_extract(payload,'$.photo_id')=$2 AND
+                 json_extract(payload,'$.content_hash') IS $3))
+            """, path, kind, photoId, contentHash);
+        if (existing > 0)
         {
-            long existing = Number("""
-                SELECT count(*) FROM outbox
-                WHERE kind='upload' AND json_valid(payload) AND (
-                    json_extract(payload,'$.path')=$0 OR
-                    (json_extract(payload,'$.kind')=$1 AND
-                     json_extract(payload,'$.photo_id')=$2 AND
-                     json_extract(payload,'$.content_hash') IS $3))
-                """, path, kind, photoId, contentHash);
-            if (existing > 0) return;
-            id = Id();
-            Execute("INSERT INTO outbox(id,kind,payload,created_at,attempts,next_at) VALUES($0,'upload',$1,$2,0,$2)",
-                id, json, Now);
-        });
+            if (includeClips)
+                Execute("""
+                    UPDATE outbox SET payload=json_set(payload,'$.include_clips',json('true'))
+                    WHERE kind='upload' AND json_valid(payload) AND json_extract(payload,'$.kind')='photo'
+                      AND json_extract(payload,'$.photo_id')=$0
+                    """, photoId);
+            return null;
+        }
+        string id = Id();
+        Execute("INSERT INTO outbox(id,kind,payload,created_at,attempts,next_at) VALUES($0,'upload',$1,$2,0,$2)",
+            id, json, Now);
         return id;
     }
 
@@ -105,7 +124,7 @@ public sealed partial class Store
     /// number of newly inserted upload rows.
     /// </summary>
     public int EnqueueDeliveryUploads(string sessionId, string root,
-        IReadOnlyCollection<string> chosenPaths, bool includeClips)
+        IReadOnlyCollection<string> chosenPaths, bool includeClips, bool localOnly = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(chosenPaths);
@@ -129,8 +148,11 @@ public sealed partial class Store
         {
             if (!chosen.Contains(Path.GetFullPath(row.Path, root))) continue;
             photoIds.Add(row.Id);
-            if (EnqueueUpload(sessionId, row.Id, "photo", row.Path, "image/jpeg", row.Hash) is not null)
-                added++;
+            Atomic(() =>
+            {
+                if (InsertUpload(sessionId, row.Id, "photo", row.Path, "image/jpeg", row.Hash, includeClips, localOnly: localOnly) != null)
+                    added++;
+            });
         }
         if (!includeClips) return added;
         foreach (var row in Query("""
@@ -141,8 +163,11 @@ public sealed partial class Store
             """, r => (Photo: r.GetString(0), Hash: r.GetString(1), Gif: r.GetString(2)), sessionId))
         {
             if (!photoIds.Contains(row.Photo)) continue;
-            if (EnqueueUpload(sessionId, row.Photo, "clip", row.Gif, "image/gif", row.Hash) is not null)
-                added++;
+            Atomic(() =>
+            {
+                if (InsertUpload(sessionId, row.Photo, "clip", row.Gif, "image/gif", row.Hash, localOnly: localOnly) != null)
+                    added++;
+            });
         }
         return added;
     }

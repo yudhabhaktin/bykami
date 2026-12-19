@@ -1,3 +1,5 @@
+using Bykami.Booth.Core;
+using System.Text.Json;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 using FlaUI.UIA3;
@@ -50,6 +52,13 @@ try
     Thread.Sleep(800);
     Capture.Rectangle(portrait).ToFile("screenshots/10-done.png");
     Wait("Rp 45rb sekali sesi");
+    using var db = Store.Open(Path.Combine(root, "booth.db"));
+    var uploads = db.DueOutbox("upload", long.MaxValue)
+        .Select(row => JsonSerializer.Deserialize<OutboxUploadPayload>(row.Payload)!)
+        .Where(u => u.Kind == "clip").ToArray();
+    if (uploads.Length != 6 || uploads.Select(u => u.PhotoId).Distinct().Count() != 6 ||
+        uploads.Any(u => !u.LocalOnly || db.ByPhoto(u.PhotoId)?.GifPath != u.Path || !File.Exists(Path.Combine(root, u.Path))))
+        throw new InvalidDataException($"Expected six delivered clips, found {uploads.Length}");
     if (Directory.GetFiles(Path.Combine(root,"sim-prints"), "*.jpg").Length != 1) throw new InvalidDataException();
 }
 finally { if (!app.HasExited) app.Kill(); }

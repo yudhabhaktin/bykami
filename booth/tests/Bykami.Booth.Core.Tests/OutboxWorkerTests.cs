@@ -88,6 +88,22 @@ public class OutboxWorkerTests : Fixture
     }
 
     [Fact]
+    public async Task DevPhotoAndLateClipStayLocalEvenIfProductionOpensTheStore()
+    {
+        string session = StartSession();
+        var photo = AddPhoto(session, "dev", "derived/dev.jpg", [1], Time.Seconds);
+        Db.EnqueueDeliveryUploads(session, Root, [photo.Full], true, localOnly: true);
+        Db.Record(photo.PhotoId, session, "clips/dev", 2, Time.Seconds);
+        File.WriteAllBytes(PathOf("dev.gif"), [1]);
+        Db.SetGif(Db.ByPhoto(photo.PhotoId)!.Id, "dev.gif", Time.Seconds);
+        var cloud = new SuccessCloud();
+        Assert.Equal(2, await Worker(cloud.Handler).FlushOnceAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(0, cloud.Galleries);
+        Assert.Equal(0, cloud.Uploads);
+        Assert.Equal(0, Db.PendingUploads);
+    }
+
+    [Fact]
     public async Task FlushUploadsCreatesGalleryOncePutsRawBytesAndAcknowledges()
     {
         string session = StartSession();

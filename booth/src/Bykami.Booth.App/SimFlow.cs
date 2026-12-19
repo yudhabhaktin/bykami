@@ -18,6 +18,13 @@ internal sealed class SimFlow : IAsyncDisposable
     private readonly string root;
     private readonly CancellationTokenSource stop = new();
     private readonly Task worker;
+    private readonly Task renderer;
+    private readonly ClipWorker clips;
+    private readonly List<Task> bursts = [];
+    private Task pump = Task.CompletedTask;
+    private CancellationTokenSource? screen;
+    private LiveView? view;
+    private bool ClipsEnabled => AppliedConfig?.Features.Clips ?? Dev;
     private readonly Ingest ingest;
     private readonly Package builtin = Catalog.Embedded().Only;
     private static readonly IReadOnlyDictionary<string, string> EmptyTexts = new Dictionary<string, string>();
@@ -88,6 +95,8 @@ internal sealed class SimFlow : IAsyncDisposable
         store.EventsEnabled = !dev;
         if (dev && fresh) store.LoadRoll();
         ingest = new Ingest(store, root, hot);
+        clips = new(store, root, message => AppLog.Write(ConfigRoot, message));
+        renderer = Task.Run(() => RenderClipsAsync(stop.Token));
         worker = Task.Run(() => ProcessAsync(stop.Token));
     }
 
@@ -130,6 +139,8 @@ internal sealed class SimFlow : IAsyncDisposable
             if (Camera != null) await Camera.ProbeAsync(ct);
             return;
         }
+        LeaveCapture();
+        await pump;
         if (Camera != null) await Camera.DisposeAsync();
         Camera = null;
         var driver = cameras.SingleOrDefault(d => d.Id == selected);
@@ -258,16 +269,15 @@ internal sealed class SimFlow : IAsyncDisposable
     /// <summary>
     /// Enqueues the chosen photos' derivatives (and any rendered clip GIFs
     /// when the applied config enables clips) for the current session. Local
-    /// SQLite only; uploads leave later through the outbox worker. Dev runs
-    /// and booths without an applied snapshot or the feature do nothing.
+    /// SQLite only; uploads leave later through the outbox worker. Dev uploads stay local.
     /// </summary>
     public int EnqueueDeliveryUploads(IReadOnlyCollection<string> chosenPaths)
     {
-        if (Dev || AppliedConfig is not { } config || !config.Features.DigitalDelivery || session is not { } id)
+        if ((!Dev && !DigitalDeliveryEnabled) || session is not { } id)
             return 0;
         try
         {
-            return store.EnqueueDeliveryUploads(id, root, chosenPaths, config.Features.Clips);
+            return store.EnqueueDeliveryUploads(id, root, chosenPaths, ClipsEnabled, localOnly: Dev);
         }
         catch (Exception error)
         {
@@ -661,6 +671,48 @@ internal sealed class SimFlow : IAsyncDisposable
         }
     }
 
+    public LiveView StartPreview()
+    {
+        if (view != null) return view;
+        var camera = Camera ?? throw new InvalidOperationException();
+        screen = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        var token = screen.Token;
+        var previous = pump;
+        var current = new LiveView();
+        pump = Task.Run(async () =>
+        {
+            await previous;
+            try { await current.PumpAsync(camera.LiveViewAsync(token), token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception e) { AppLog.Write(ConfigRoot, "Live view failed " + e.GetType().Name); }
+        });
+        return view = current;
+    }
+
+    public void LeaveCapture()
+    {
+        screen?.Cancel();
+        screen?.Dispose();
+        screen = null;
+        view = null;
+    }
+
+    private async Task RenderClipsAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        while (await timer.WaitForNextTickAsync(ct))
+        {
+            try { clips.RenderOne(); }
+            catch (Exception e) { AppLog.Write(ConfigRoot, "Clip sweep failed " + e.GetType().Name); }
+        }
+    }
+
+    private async Task SaveBurstAsync(Photo photo, Task<List<LiveFrame>> recording)
+    {
+        try { clips.FileBurst(photo, await recording); }
+        catch (Exception e) { AppLog.Write(ConfigRoot, "Clip filing failed " + e.GetType().Name); }
+    }
+
     public async Task<string> CaptureAsync(CancellationToken ct)
     {
         var id = session ?? throw new InvalidOperationException();
@@ -675,9 +727,17 @@ internal sealed class SimFlow : IAsyncDisposable
         string hash;
         try
         {
+            var recording = ClipsEnabled && camera.Capabilities is { Motion: true, LiveView: true }
+                ? StartPreview().RecordAsync(DateTimeOffset.UtcNow, screen!.Token) : null;
             var outcome = await Task.Run(() => camera.CaptureAsync(new(id), token), token);
             if (outcome is CaptureOutcome.Waiting) timeout.CancelAfter(TimeSpan.FromSeconds(60));
-            hash = (await CaptureWait.NextAsync(arrivals.Reader, id, outcome, token)).Hash;
+            var photo = await CaptureWait.NextAsync(arrivals.Reader, id, outcome, token);
+            hash = photo.Hash;
+            if (recording != null)
+            {
+                bursts.RemoveAll(task => task.IsCompleted);
+                bursts.Add(Task.Run(() => SaveBurstAsync(photo, recording)));
+            }
         }
         finally { ingest.Landed -= OnLanded; }
         while (true)
@@ -710,13 +770,37 @@ internal sealed class SimFlow : IAsyncDisposable
             !path.EndsWith(store.DerivedPath(session!, photo.Hash)!.Replace('/', Path.DirectorySeparatorChar), StringComparison.Ordinal)
             || image == null || image.Width != 2048 || image.Height != 1365)
             throw new InvalidDataException("Capture verification failed");
+        if (Camera?.Capabilities.Motion == true && ClipsEnabled)
+            await VerifyClipAsync(path, photo);
         Finish();
+    }
+
+    private async Task VerifyClipAsync(string path, Photo photo)
+    {
+        EnqueueDeliveryUploads([path]);
+        var photoId = store.PhotoId(photo.Hash)!;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (store.ByPhoto(photoId)?.GifPath == null)
+            await Task.Delay(100, deadline.Token);
+        LeaveCapture();
+        var clip = store.ByPhoto(photoId)!;
+        string gif = Path.Combine(root, clip.GifPath!);
+        using var codec = SKCodec.Create(gif);
+        using var first = SKBitmap.Decode(codec);
+        var uploads = store.DueOutbox("upload", long.MaxValue)
+            .Select(row => System.Text.Json.JsonSerializer.Deserialize<OutboxUploadPayload>(row.Payload)!);
+        if (clip.Frames is < 2 or > 100 || codec.FrameCount != clip.Frames ||
+            Math.Max(codec.Info.Width, codec.Info.Height) != 720 || codec.FrameInfo.Any(f => f.Duration != 50) ||
+            first.Pixels.Distinct().Take(257).Count() > 256 ||
+            uploads.Count(u => u.LocalOnly && u.PhotoId == photoId && u.Kind == "clip" && u.Path == clip.GifPath) != 1)
+            throw new InvalidDataException("Clip verification failed");
     }
 
     public async ValueTask DisposeAsync()
     {
+        LeaveCapture();
         stop.Cancel();
-        try { await Task.WhenAll(worker, recovery); }
+        try { await Task.WhenAll([worker, recovery, pump, renderer, .. bursts]); }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         finally
         {

@@ -5,6 +5,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Bykami.Booth.Core/Bykami.Booth.Core.csproj" />
     <PackageReference Include="FlaUI.UIA3" />
   </ItemGroup>
 </Project>
