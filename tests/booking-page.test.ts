@@ -83,6 +83,14 @@ describe("Studio booking page", () => {
     expect(booking).toContain('"/v1/booking/services"');
   });
 
+  it.skipIf(!exists)("formats card prices as Rp. and removes the per-card /orang suffix with a shared note", () => {
+    expect(booking).toContain("Harga photobox berlaku per orang.");
+    expect(booking).toContain('function rupiah(n) { return "Rp. " + idr.format(n); }');
+    expect(booking).not.toContain(" / orang</span>");
+    expect(booking).toContain("spec(s, photobox)");
+    expect(booking).toContain('if (photobox) return s.duration_minutes + " menit " + s.headcount_min + "-" + max + " orang";');
+  });
+
   it.skipIf(!exists)("replaces the horizontal day strip with an accessible month calendar", () => {
     expect(booking).toContain('data-prev-month');
     expect(booking).toContain('data-next-month');

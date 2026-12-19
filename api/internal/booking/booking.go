@@ -30,6 +30,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/bhaktiyudha/bykami/api/internal/store"
@@ -97,6 +98,15 @@ var (
 	// it has no calendar to poll or share. Chat-only rows (Fotografer) are agreed
 	// over WhatsApp and must stay out of the calendar checklist and mapping flow.
 	ErrNotCalendarResource = errors.New("booking: resource has no online booking calendar")
+	// ErrCalendarInUse means another bookable room already points at that
+	// calendar. Two rooms sharing one calendar block each other's availability.
+	ErrCalendarInUse = errors.New("booking: calendar is already connected to another room")
+	// ErrCalendarAccount means the room is managed by a different Google account
+	// than the one currently being connected.
+	ErrCalendarAccount = errors.New("booking: room belongs to a different Google account")
+	// ErrNotReschedulable means a Google-side move cannot be applied without
+	// breaking the booking grid or the room's open hours.
+	ErrNotReschedulable = errors.New("booking: calendar move is not reschedulable")
 )
 
 // Resource is something that can be occupied at one instant — a photobox, a
@@ -105,6 +115,9 @@ type Resource struct {
 	ID               string
 	Name             string
 	GoogleCalendarID string
+	// GoogleAccount is the owner account this room's calendar belongs to. Empty
+	// on a fresh seed until the console's Google connect flow claims it.
+	GoogleAccount string
 }
 
 // Service is one sellable session.
@@ -210,6 +223,10 @@ type Booking struct {
 	// GCalEventID is empty until the booking has been mirrored into the owner's
 	// Google Calendar. Empty is not a failed booking — see internal/gcal.
 	GCalEventID string
+	// GCalCalendarID is the calendar GCalEventID lives in. It lets a room be
+	// re-pointed to a dedicated calendar without orphaning the old event, and a
+	// cancellation delete from the calendar that actually holds the event.
+	GCalCalendarID string
 
 	CreatedAt   time.Time
 	CancelledAt time.Time
@@ -234,6 +251,11 @@ type Request struct {
 // Desk is the booking desk: what is free, and who has what.
 type Desk struct {
 	db *sql.DB
+	// onChange is called outside the transaction after a booking or calendar
+	// change commits, so the sync worker can be nudged without the HTTP handlers
+	// knowing that a worker exists. Nil in tests and when no calendar is set up.
+	onChangeMu sync.RWMutex
+	onChange   func()
 	// Injected so tests can sit at a fixed instant. Availability is defined
 	// relative to now, so a test that used the real clock would pass in the
 	// morning and fail after nine at night.
@@ -252,6 +274,23 @@ func New(db *sql.DB, window time.Duration) *Desk {
 		window = defaultWindow
 	}
 	return &Desk{db: db, now: time.Now, notice: defaultNotice, window: window}
+}
+
+// SetOnChange registers a callback invoked after a booking or mapping change
+// commits. It must be cheap and non-blocking: the worker's Nudge is both.
+func (d *Desk) SetOnChange(fn func()) {
+	d.onChangeMu.Lock()
+	d.onChange = fn
+	d.onChangeMu.Unlock()
+}
+
+func (d *Desk) notifyChange() {
+	d.onChangeMu.RLock()
+	fn := d.onChange
+	d.onChangeMu.RUnlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // Services lists what is on sale, grouped by resource and in display order.
@@ -485,6 +524,7 @@ func (d *Desk) Book(ctx context.Context, req Request) (Booking, error) {
 		}
 		return Booking{}, fmt.Errorf("booking: commit: %w", err)
 	}
+	d.notifyChange()
 	return b, nil
 }
 
@@ -546,6 +586,148 @@ func (d *Desk) Cancel(ctx context.Context, id, phone string) (Booking, error) {
 
 	b.Status = "cancelled"
 	b.CancelledAt = at
+	d.notifyChange()
+	return b, nil
+}
+
+// CancelFromGoogle cancels a booking whose mirrored event the owner deleted in
+// Google Calendar. The calendar is the admin's working surface, so removing the
+// event there is an intentional cancellation and must free the app slot.
+//
+// The event is already gone; clearing both calendar columns keeps the withdraw
+// queue from trying to delete it again.
+func (d *Desk) CancelFromGoogle(ctx context.Context, id string) (Booking, error) {
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Booking{}, fmt.Errorf("booking: begin: %w", err)
+	}
+	defer tx.Rollback()
+
+	row := tx.QueryRowContext(ctx, selectBooking+` WHERE b.id = ?`, id)
+	b, err := scanBooking(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Booking{}, ErrNoBooking
+	}
+	if err != nil {
+		return Booking{}, err
+	}
+	if b.Status == "cancelled" {
+		return b, nil
+	}
+
+	at := d.now().UTC().Truncate(time.Second)
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE bookings SET status = 'cancelled', cancelled_at = ?,
+		        gcal_event_id = NULL, gcal_calendar_id = '' WHERE id = ?`,
+		at.Unix(), id); err != nil {
+		return Booking{}, fmt.Errorf("booking: cancel from google: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM booking_slots WHERE booking_id = ?`, id); err != nil {
+		return Booking{}, fmt.Errorf("booking: release: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Booking{}, fmt.Errorf("booking: commit: %w", err)
+	}
+	b.Status = "cancelled"
+	b.CancelledAt = at
+	b.GCalEventID = ""
+	b.GCalCalendarID = ""
+	return b, nil
+}
+
+// RescheduleFromGoogle moves a confirmed booking to the new start time the
+// owner dragged its Google Calendar event to. The session duration stays the
+// booking's own — resizing an event is not a new package — and the move must
+// land on the room's booking grid without colliding with another booking or a
+// break, blackout or shared busy range.
+func (d *Desk) RescheduleFromGoogle(ctx context.Context, id string, startsAt time.Time) (Booking, error) {
+	b, err := d.Get(ctx, id)
+	if err != nil {
+		return Booking{}, err
+	}
+	if b.Status != "confirmed" {
+		return Booking{}, fmt.Errorf("%w: booking is %s", ErrNotReschedulable, b.Status)
+	}
+	newStart := startsAt.UTC().Truncate(time.Second)
+	if newStart.Equal(b.StartsAt.UTC().Truncate(time.Second)) {
+		return b, nil
+	}
+	if newStart.Truncate(slotMinutes*time.Minute) != newStart {
+		return Booking{}, fmt.Errorf("%w: %s is off the booking grid",
+			ErrNotReschedulable, newStart.In(WIB).Format("15:04"))
+	}
+	if newStart.Before(d.now().UTC()) {
+		return Booking{}, fmt.Errorf("%w: it would move into the past", ErrNotReschedulable)
+	}
+
+	svc, err := d.Service(ctx, b.ServiceID)
+	if err != nil {
+		return Booking{}, err
+	}
+	span := svc.span()
+	newEnd := newStart.Add(b.EndsAt.Sub(b.StartsAt))
+	points := gridPoints(newStart, span)
+
+	// Closed ranges only: the booking's own old slots are expected to overlap a
+	// nearby move and are removed inside the transaction below. A collision with
+	// another booking is caught by the booking_slots unique key.
+	sched, err := d.schedule(ctx, b.ResourceID, newStart, newStart.Add(span))
+	if err != nil {
+		return Booking{}, err
+	}
+	if !sched.open(newStart, span) {
+		return Booking{}, fmt.Errorf("%w: outside the room's open hours", ErrNotReschedulable)
+	}
+	for _, p := range points {
+		if sched.closed[p.Unix()] {
+			return Booking{}, fmt.Errorf("%w: the new time is closed or blocked", ErrNotReschedulable)
+		}
+	}
+
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Booking{}, fmt.Errorf("booking: begin: %w", err)
+	}
+	defer tx.Rollback()
+
+	var status string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM bookings WHERE id = ?`, id).Scan(&status); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Booking{}, ErrNoBooking
+		}
+		return Booking{}, err
+	}
+	if status != "confirmed" {
+		return Booking{}, fmt.Errorf("%w: booking is %s", ErrNotReschedulable, status)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM booking_slots WHERE booking_id = ?`, id); err != nil {
+		return Booking{}, fmt.Errorf("booking: reschedule release: %w", err)
+	}
+	for _, p := range points {
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO booking_slots (resource_id, starts_at, booking_id) VALUES (?, ?, ?)`,
+			b.ResourceID, p.Unix(), id)
+		if err != nil {
+			if store.IsConstraint(err) {
+				return Booking{}, fmt.Errorf("%w: the new time conflicts with another booking", ErrNotReschedulable)
+			}
+			return Booking{}, fmt.Errorf("booking: reschedule reserve: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE bookings SET starts_at = ?, ends_at = ? WHERE id = ? AND status = 'confirmed'`,
+		newStart.Unix(), newEnd.Unix(), id); err != nil {
+		return Booking{}, fmt.Errorf("booking: reschedule: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		if store.IsConstraint(err) {
+			return Booking{}, fmt.Errorf("%w: the new time conflicts with another booking", ErrNotReschedulable)
+		}
+		return Booking{}, fmt.Errorf("booking: commit: %w", err)
+	}
+	b.StartsAt = newStart
+	b.EndsAt = newEnd
 	return b, nil
 }
 
@@ -629,7 +811,7 @@ const selectBooking = `
 	       b.starts_at, b.ends_at, b.headcount,
 	       b.name, b.phone, b.email, b.notes,
 	       COALESCE(b.backdrop_id, ''), COALESCE(k.name, ''),
-	       b.status, COALESCE(b.gcal_event_id, ''),
+	       b.status, COALESCE(b.gcal_event_id, ''), COALESCE(b.gcal_calendar_id, ''),
 	       b.created_at, b.cancelled_at
 	FROM bookings b
 	LEFT JOIN booking_backdrops k ON k.id = b.backdrop_id`
@@ -646,7 +828,7 @@ func scanBooking(s scanner) (Booking, error) {
 		&starts, &ends, &b.Headcount,
 		&b.Name, &b.Phone, &b.Email, &b.Notes,
 		&b.BackdropID, &b.Backdrop,
-		&b.Status, &b.GCalEventID,
+		&b.Status, &b.GCalEventID, &b.GCalCalendarID,
 		&created, &cancelled); err != nil {
 		return Booking{}, err
 	}

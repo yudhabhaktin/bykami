@@ -233,6 +233,12 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// Nil when there is no credential, which both callers check — calendarFor
 	// returns a nil interface rather than a typed nil for exactly that reason.
 	calWorker := booking.NewWorker(desk, calendarFor(calendar), log, 0, studioLocation)
+	// Booking and cancellation commits wake the worker immediately. The hook is a
+	// single non-blocking send into a capacity-one channel; the periodic tick
+	// remains the fallback for Google-side changes and retries.
+	if calWorker != nil {
+		desk.SetOnChange(calWorker.Nudge)
+	}
 
 	api := httpapi.New(httpapi.Config{
 		Identity: ident, Loyalty: ledger, Frames: catalogue, Booths: booths, Booking: desk,

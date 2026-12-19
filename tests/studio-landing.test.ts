@@ -6,7 +6,7 @@ const html = readFileSync("sites/studio/dist/index.html", "utf8");
 
 it("serves four readable Studio groups with each offering exactly once before JS", () => {
   const groups = [...html.matchAll(/<section\b[^>]*data-group[^>]*>(.*?)<\/section>/gs)];
-  expect(groups.map(g => g[1]!.match(/data-offering=/g)?.length)).toEqual([7, 3, 3, 4]);
+  expect(groups.map(g => g[1]!.match(/data-offering=/g)?.length)).toEqual([7, 4, 3, 4]);
   for (const offering of byId("studio").offerings) {
     expect(html.split(`data-offering="${offering.id}"`)).toHaveLength(2);
   }
@@ -15,14 +15,20 @@ it("serves four readable Studio groups with each offering exactly once before JS
 
 it("keeps rates tied to their units and outdoor quotes on WhatsApp only", () => {
   const items = [...html.matchAll(/<li\b[^>]*data-offering="([^"]+)"[^>]*>(.*?)<\/li>/gs)];
-  expect(items).toHaveLength(17);
+  expect(items).toHaveLength(18);
   for (const [, id, body] of items) {
     if (/^(foto|video)grafer-/.test(id!)) {
       expect(body).toContain('href="https://wa.me/');
       expect(body).not.toMatch(/Rp|\/booking/);
     } else {
-      expect(body).toContain("Rp");
-      if (id!.startsWith("photobox-") || id === "pas-foto") expect(body).toContain("per orang");
+      expect(body).toContain("Rp. ");
+      if (id!.startsWith("photobox-")) {
+        expect(body).not.toContain("per orang");
+        expect(body).not.toContain("/ orang");
+        expect(body).toContain("10 menit 1-5 orang");
+        expect(body).toContain("2 strip print 2R tiap orang");
+      }
+      if (id === "pas-foto") expect(body).toContain("per orang");
       if (id === "marry-me" || id === "nikah-dinas") expect(body).toContain("per 2 orang");
     }
   }
@@ -95,4 +101,12 @@ it("renders the Studio header consistent with the footer", () => {
   expect(html).toContain('aria-label="Instagram @studiobykami"');
   expect(html).toContain('aria-label="TikTok @studiobykami"');
   expect(html).toMatch(/<svg class="sh-vector"[^>]*aria-hidden="true"/);
+});
+
+
+it("shows the fifth Photobox room LIGHTING with the four-line copy and a per-person note", () => {
+  const main = html.match(/<main\b[^>]*>(.*?)<\/main>/s)![1]!;
+  expect(main).toContain('data-offering="photobox-lighting"');
+  expect(main).toMatch(/<li\b[^>]*data-offering="photobox-lighting"[^>]*>(?:(?!<\/li>).)*LIGHTING(?:(?!<\/li>).)*Rp\. 30\.000(?:(?!<\/li>).)*10 menit 1-5 orang(?:(?!<\/li>).)*2 strip print 2R tiap orang/s);
+  expect(main).toContain("Harga photobox berlaku per orang.");
 });

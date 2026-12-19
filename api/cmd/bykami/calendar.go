@@ -68,6 +68,17 @@ func (a calendarAdapter) Insert(ctx context.Context, calendarID string, ev booki
 	})
 }
 
+func (a calendarAdapter) GetEvent(ctx context.Context, calendarID, eventID string) (booking.EventState, error) {
+	st, err := a.client.GetEvent(ctx, calendarID, eventID)
+	if errors.Is(err, gcal.ErrGone) {
+		return booking.EventState{}, booking.ErrEventGone
+	}
+	if err != nil {
+		return booking.EventState{}, err
+	}
+	return booking.EventState{Status: st.Status, StartsAt: st.StartsAt, EndsAt: st.EndsAt}, nil
+}
+
 func (a calendarAdapter) Delete(ctx context.Context, calendarID, eventID string) error {
 	err := a.client.Delete(ctx, calendarID, eventID)
 	// Translated rather than passed through. booking treats its own ErrEventGone as

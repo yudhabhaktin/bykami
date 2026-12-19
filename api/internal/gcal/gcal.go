@@ -85,6 +85,13 @@ type Event struct {
 	EndsAt      time.Time
 }
 
+// EventState is one existing event as the owner's calendar reports it.
+type EventState struct {
+	Status   string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
 // Client is an authenticated Calendar caller.
 type Client struct {
 	email string
@@ -276,6 +283,58 @@ func (c *Client) Delete(ctx context.Context, calendarID, eventID string) error {
 	return c.do(ctx, http.MethodDelete, path, nil, nil)
 }
 
+// GetEvent reads one event by id. A deleted or cancelled event is reported as
+// ErrGone so the booking worker can follow the owner's Google Calendar edits:
+// deleting a mirrored booking event cancels the booking, and a moved event
+// carries its new start time.
+func (c *Client) GetEvent(ctx context.Context, calendarID, eventID string) (EventState, error) {
+	var out struct {
+		Status string `json:"status"`
+		Start  struct {
+			DateTime string `json:"dateTime"`
+			Date     string `json:"date"`
+		} `json:"start"`
+		End struct {
+			DateTime string `json:"dateTime"`
+			Date     string `json:"date"`
+		} `json:"end"`
+	}
+	path := "/calendars/" + url.PathEscape(calendarID) + "/events/" + url.PathEscape(eventID)
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return EventState{}, err
+	}
+	if strings.EqualFold(out.Status, "cancelled") {
+		return EventState{}, ErrGone
+	}
+	start, err := parseEventTime(out.Start.DateTime, out.Start.Date)
+	if err != nil {
+		return EventState{}, fmt.Errorf("gcal: event start: %w", err)
+	}
+	end, err := parseEventTime(out.End.DateTime, out.End.Date)
+	if err != nil {
+		return EventState{}, fmt.Errorf("gcal: event end: %w", err)
+	}
+	return EventState{Status: out.Status, StartsAt: start, EndsAt: end}, nil
+}
+
+func parseEventTime(dateTime, date string) (time.Time, error) {
+	if dateTime != "" {
+		t, err := time.Parse(time.RFC3339, dateTime)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return t.UTC(), nil
+	}
+	if date != "" {
+		t, err := time.Parse("2006-01-02", date)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return t, nil
+	}
+	return time.Time{}, nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	token, err := c.accessToken(ctx)
 	if err != nil {
@@ -315,7 +374,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	// 410 is a deletion that had already happened, and 404 on a delete is the
 	// same thing said differently. Both are the desired state.
 	case res.StatusCode == http.StatusGone,
-		res.StatusCode == http.StatusNotFound && method == http.MethodDelete:
+		res.StatusCode == http.StatusNotFound && (method == http.MethodDelete || method == http.MethodGet):
 		return ErrGone
 	case res.StatusCode == http.StatusNoContent:
 		return nil

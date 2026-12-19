@@ -333,7 +333,7 @@ func TestUnmirroredIsTheRetryQueue(t *testing.T) {
 		t.Fatalf("queue held %d bookings, want the one just made", len(pending))
 	}
 
-	if err := d.AttachEvent(ctx, b.ID, "evt_123"); err != nil {
+	if err := d.AttachEvent(ctx, b.ID, "photobox@example.com", "evt_123"); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
 	pending, _ = d.Unmirrored(ctx, 10)
