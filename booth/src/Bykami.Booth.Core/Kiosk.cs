@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -48,16 +49,65 @@ public sealed class Kiosk
 public enum Access { None, Staff, Technician }
 public record PinHash(byte[] Salt, byte[] Digest)
 {
-    static byte[] Derive(string pin, byte[] salt) =>
-        Rfc2898DeriveBytes.Pbkdf2(pin, salt, 600000, HashAlgorithmName.SHA256, 32);
+    public const int DefaultIterations = 600000;
+    public const int MinCloudIterations = 600000;
+    public const int MaxCloudIterations = 9999999;
+
+    public int Iterations { get; init; } = DefaultIterations;
+
+    static byte[] Derive(string pin, byte[] salt, int iterations, int length) =>
+        Rfc2898DeriveBytes.Pbkdf2(pin, salt, iterations, HashAlgorithmName.SHA256, length);
 
     public static PinHash Create(string pin)
     {
         if (pin.Length is < 6 or > 12 || !pin.All(char.IsAsciiDigit)) throw new ArgumentException();
         var salt = RandomNumberGenerator.GetBytes(16);
-        return new(salt, Derive(pin, salt));
+        return new(salt, Derive(pin, salt, DefaultIterations, 32)) { Iterations = DefaultIterations };
     }
-    public bool Matches(string pin) => CryptographicOperations.FixedTimeEquals(Digest, Derive(pin, Salt));
+
+    /// <summary>
+    /// Parses the cloud PIN hash format
+    /// <c>pbkdf2-sha256$iterations$salt_base64$hash_base64</c> with 600000–9999999
+    /// iterations. Invalid input returns false without throwing.
+    /// </summary>
+    public static bool TryParse(string? encoded, out PinHash? hash)
+    {
+        hash = null;
+        if (string.IsNullOrEmpty(encoded)) return false;
+        string[] parts = encoded.Split('$');
+        if (parts.Length != 4 || parts[0] != "pbkdf2-sha256") return false;
+        string iterationText = parts[1];
+        if (iterationText.Length is < 6 or > 7 || iterationText[0] == '0' ||
+            !iterationText.All(char.IsAsciiDigit))
+            return false;
+        if (!int.TryParse(iterationText, NumberStyles.None, CultureInfo.InvariantCulture, out int iterations) ||
+            iterations < MinCloudIterations || iterations > MaxCloudIterations)
+            return false;
+        if (!TryDecodeBase64(parts[2], 16, out var salt) || !TryDecodeBase64(parts[3], 32, out var digest))
+            return false;
+        hash = new PinHash(salt, digest) { Iterations = iterations };
+        return true;
+    }
+
+    public bool Matches(string pin)
+    {
+        if (Salt is null || Digest is null || Salt.Length == 0 || Digest.Length == 0 || Iterations <= 0)
+            return false;
+        return CryptographicOperations.FixedTimeEquals(Digest, Derive(pin, Salt, Iterations, Digest.Length));
+    }
+
+    static bool TryDecodeBase64(string text, int minLength, out byte[] bytes)
+    {
+        bytes = [];
+        if (text.Length < minLength) return false;
+        foreach (char c in text)
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '='))
+                return false;
+        var buffer = new byte[text.Length];
+        if (!Convert.TryFromBase64String(text, buffer, out int written) || written == 0) return false;
+        bytes = buffer[..written];
+        return true;
+    }
 }
 
 // An enrolled host can supply both hashes together from its verified config snapshot.
