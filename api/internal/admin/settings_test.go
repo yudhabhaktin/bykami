@@ -341,7 +341,40 @@ func TestTheConsoleUsesTheLandingMark(t *testing.T) {
 	if strings.Contains(body, "/logo.png") {
 		t.Error("the old logo.png lockup is still rendered in the header")
 	}
-	if !strings.Contains(body, `class="brand-short"`) || !strings.Contains(body, `class="brand-full"`) {
-		t.Error("the brand lockup does not offer the phone and desktop wordmarks")
+	if !strings.Contains(body, `class="brand-name">studio by KAMI</span>`) {
+		t.Error("the brand lockup does not show the full studio by KAMI wordmark")
+	}
+}
+
+func TestTheAccountMenuHoldsIdentityAndLogout(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t)
+	body := f.get(t, "/settings", cookie).Body.String()
+
+	for _, want := range []string{
+		`<details class="account">`,
+		`aria-label="Akun saya"`,
+		`title="Akun saya"`,
+		`class="account-panel"`,
+		`Masuk sebagai`,
+		operatorLabel,
+		`action="/logout"`,
+		`class="quiet account-exit"`,
+		`Keluar`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the account menu is missing %q", want)
+		}
+	}
+	for _, gone := range []string{"operator-name", "logout-form"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the old header account markup %q is still rendered", gone)
+		}
+	}
+
+	// Signed-out pages never render another operator's account disclosure.
+	login := f.get(t, "/", "").Body.String()
+	if strings.Contains(login, `class="account"`) || strings.Contains(login, "Keluar") {
+		t.Error("a signed-out page rendered the account menu")
 	}
 }
