@@ -8,7 +8,12 @@ param(
     [string]$TimeZone = 'Singapore Standard Time', [string]$PublicKeyFile,
     [switch]$DryRun, [switch]$NoReboot, [switch]$NoKiosk, [switch]$Force
 )
-$ReleasePublicKeyPem = ''
+$ReleasePublicKeyPem = @'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfPXq5QkTlXPBZUT/9WbUirc8wZiY
+63sMCeoR3UKdGIB7pZup4YkiTQ5wgwmFIo4uGTyZyDySDW/JcXHTB1Dbwg==
+-----END PUBLIC KEY-----
+'@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 . "$PSScriptRoot\signature.ps1"
