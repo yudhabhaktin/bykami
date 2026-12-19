@@ -275,6 +275,7 @@
 | Sup→App | `config_available` | `{version}` (App fetches the config, applies it when idle) |
 | Sup→App | `update_status` | `{state, target}`, shown on the operator screen |
 | Sup→App | `exit` | `{reason: update\|restart}`. The App shows the maintenance screen, flushes, closes the DB and exits 0. |
+| Sup→App | `enroll_result` | **Addition (Stage 6a-1):** `{ok, booth_id?, outlet?, error?}` reply to `enroll`. `outlet` is the API outlet object on success; `error` is the API message on failure. See `booth/docs/control-protocol.md`. |
 
 - **Watchdog:** no `status` for 30 s → Supervisor kills the App → Launcher exits → Assigned Access restarts. The App resumes from DB state, the way the React kiosk resumed from `/api/state`.
 - If the pipe is down or the App is hung, the Supervisor reads `booth.db` **read-only** (WAL allows it) to check `sessions.state IN ('awaiting_payment','open')`.

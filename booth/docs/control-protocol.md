@@ -1,0 +1,82 @@
+# Booth control pipe protocol (Stage 6a-1 addition)
+
+Authority: `booth/docs/plan.md` §3.3 and `booth/docs/requirements.md` FR-PROC 3.
+The portable codec is `Bykami.Booth.Core.Protocol.PipeMessageCodec`.
+This note records the concrete nested shapes and the `enroll_result` addition.
+
+## Framing
+
+- Named pipe `bykami-booth`, UTF-8, one JSON object per line, compact JSON.
+- Every message carries `"t"` as its discriminator. Serialize with
+  `PipeMessageCodec.Serialize(message)` and append `\n` (or use
+  `SerializeLine`). `Parse`/`TryParse` accept a line with or without its line
+  ending, reject blank lines, unknown `t`, invalid JSON, wrong value types,
+  invalid enum values, missing required fields and semantically invalid
+  payloads without throwing. Unknown extra properties are ignored.
+- Timestamps are RFC 3339 UTC (`Z`). Enums serialize lowercase
+  (`snake_case` for multi-word values).
+- Optional properties are omitted when null. `update_status.target` is always
+  present and may be null.
+
+## Messages
+
+| Direction | `t` | Shape |
+|---|---|---|
+| App→Sup | `hello` | `{"t":"hello","version":"1.4.27","pid":4242}` |
+| App→Sup | `status` | `{"t":"status","state":"idle\|session\|printing\|maintenance\|closed","session_id"?: "...","live_since"?: "2027-01-10T08:00:00Z","devices":[{"role":"camera","driver":"canon-edsdk","model"?: "...","health":"ok","code"?: null,"local_override"?: false}],"media":{"sheets_remaining":312,"low":false},"outbox":{"outbox":0,"uploads":3,"print":0},"config_version":43}` |
+| App→Sup | `ack` | `{"t":"ack","id":"cmd_…","status":"done\|failed\|rejected","detail":"..."}` |
+| App→Sup | `enroll` | `{"t":"enroll","code":"ABCDEFGH"}` |
+| Sup→App | `command` | `{"t":"command","id":"cmd_…","kind":"reload_config\|…","args":{}}` (`args` must be a JSON object) |
+| Sup→App | `config_available` | `{"t":"config_available","version":43}` |
+| Sup→App | `update_status` | `{"t":"update_status","state":"downloading","target":"1.4.28"}` (`target` may be null, key always present) |
+| Sup→App | `exit` | `{"t":"exit","reason":"update\|restart"}` |
+| Sup→App | `enroll_result` | `{"t":"enroll_result","ok":true,"booth_id":"bth_…","outlet":{…}}` or `{"t":"enroll_result","ok":false,"error":"..."}` |
+
+### Enroll result addition to plan §3.3
+
+Plan §3.3 has App→Sup `enroll {code}` but no reply. The Supervisor owns the
+cloud token and enrollment call, so it returns one `enroll_result` to the App:
+
+- `ok` (required boolean).
+- `booth_id` (string, present when `ok` is true).
+- `outlet` (object, optional): the API's full `outlet` object as returned by
+  `POST /v1/booth/enroll` (`id`, `code`, `timezone`, `name`, `address`,
+  `latitude`, `longitude`, `active`), so the App can show the resolved outlet
+  before the next config snapshot arrives.
+- `error` (string, present when `ok` is false): API error message, e.g.
+  `code expired or used`.
+
+The codec rejects an `enroll_result` with `ok:true` but no `booth_id`, and one
+with `ok:false` but no `error`.
+
+### Nested status shapes
+
+Plan §3.3 fixes the `status` top-level keys but leaves `devices[]`, `media`
+and `outbox` as placeholders. They use the same keys as the heartbeat
+§7.3/API fields so the Supervisor can forward them directly:
+
+- `devices[]`: `role`, `driver`, optional `model`, `health`, optional `code`,
+  optional `local_override`.
+- `media`: `sheets_remaining`, `low`.
+- `outbox`: `outbox`, `uploads`, `print` (the three heartbeat queue depths).
+
+`role` uses the HAL `DeviceRole` values (`camera`, `trigger`, `printer`,
+`payment_terminal`, `scanner`) and `health` uses `HealthState` (`ok`,
+`degraded`, `faulted`, `missing`, `disabled`).
+
+## Cloud client shapes
+
+`Bykami.Booth.Core.Cloud.BoothApiClient` implements the API 4a contract:
+`EnrollAsync`, `HeartbeatAsync`, `GetConfigAsync`, `PostEventsAsync`,
+`PostDiagnosticsAsync`. Every request sends `Bykami-Booth-Version`,
+`Bykami-Booth-Component` and `User-Agent: bykami-booth/<version>`; booth
+requests send `Authorization: Bearer`; creating POSTs send `Idempotency-Key`
+(enroll derives a key from the code, events from the event IDs, diagnostics
+uses the command id); config sends `If-None-Match` when an ETag is supplied.
+`server_time` is read from the response body where present and falls back to
+`Bykami-Server-Time` for 304/config responses. The error envelope
+`{error, code?}` maps to `BoothApiException`; HTTP 426 or
+`code:"upgrade_required"` maps to `BoothUpgradeRequiredException`. Network
+errors and timeouts map to `BoothApiTransportException`; caller cancellation
+still propagates as `OperationCanceledException`; malformed successful
+responses map to `BoothApiProtocolException`.
