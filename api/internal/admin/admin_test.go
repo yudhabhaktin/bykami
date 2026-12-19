@@ -550,7 +550,7 @@ func TestAdjustValidation(t *testing.T) {
 func TestLogoutEndsTheSession(t *testing.T) {
 	f := newFixture(t)
 	token := f.signIn(t)
-	if w := f.post(t, "/logout", nil, token); w.Code != http.StatusSeeOther {
+	if w := f.post(t, "/logout", url.Values{"csrf": {csrfFrom(t, f.get(t, "/customers", token).Body.String())}}, token); w.Code != http.StatusSeeOther {
 		t.Fatalf("logout = %d, want 303", w.Code)
 	}
 	if w := f.get(t, "/customers", token); w.Code != http.StatusSeeOther {

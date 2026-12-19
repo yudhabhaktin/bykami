@@ -205,12 +205,22 @@ func New(ident *identity.Service, ledger *loyalty.Ledger, members *membership.Se
 // what answers for any path the API does not claim.
 func (c *Console) Handler() http.Handler {
 	mux := http.NewServeMux()
+	c.registerRoutes(mux)
+	return mux
+}
+
+type routeRegistrar interface {
+	HandleFunc(string, func(http.ResponseWriter, *http.Request))
+	Handle(string, http.Handler)
+}
+
+func (c *Console) registerRoutes(mux routeRegistrar) {
 	if c.fleet != nil {
 		c.fleetRoutes(mux)
 	}
 	mux.HandleFunc("GET /{$}", c.index)
 	mux.HandleFunc("POST /login", c.login)
-	mux.HandleFunc("GET /akun", c.staffOnly(c.account))
+	mux.HandleFunc("GET /akun", c.outletAccess(operator, c.account))
 	if c.configured() {
 		mux.HandleFunc("POST /auth/google/start", c.googleLoginStart)
 		mux.HandleFunc("GET /auth/google/callback", c.authCallback)
@@ -228,8 +238,8 @@ func (c *Console) Handler() http.Handler {
 	mux.HandleFunc("POST /stamps/purchase", c.staffOnly(c.stampsPurchase))
 	mux.HandleFunc("POST /stamps/redeem", c.staffOnly(c.stampsRedeem))
 	mux.HandleFunc("POST /stamps/void", c.staffOnly(c.stampsVoid))
-	mux.HandleFunc("GET /bookings", c.staffOnly(c.bookingDay))
-	mux.HandleFunc("POST /bookings/{id}/cancel", c.staffOnly(c.bookingCancel))
+	mux.HandleFunc("GET /bookings", c.outletAccess(operator, c.bookingDay))
+	mux.HandleFunc("POST /bookings/{id}/cancel", c.outletAccess(operator, c.bookingCancel))
 
 	mux.HandleFunc("GET /settings", c.staffOnly(c.settings))
 	mux.HandleFunc("POST /settings/sync", c.staffOnly(c.settingsSync))
@@ -319,7 +329,6 @@ func (c *Console) Handler() http.Handler {
 	mux.Handle("GET /icon.svg", brandAsset("icon.svg", "image/svg+xml"))
 	mux.Handle("GET /apple-touch-icon.png", brandAsset("apple-touch-icon.png", "image/png"))
 	mux.Handle("GET /geist.woff2", brandAsset("geist-latin.woff2", "font/woff2"))
-	return mux
 }
 
 // brandAsset serves one embedded brand file.
@@ -347,6 +356,7 @@ func brandAsset(name, mime string) http.Handler {
 // view: the shared chrome needs the same three fields on every page, and
 // keeping them in separate types means remembering to populate them separately.
 type page struct {
+	Scoped bool
 	outletPage
 	staffPage
 	attendancePage
@@ -545,7 +555,11 @@ type calendarRow struct {
 }
 
 func (c *Console) index(w http.ResponseWriter, r *http.Request) {
-	if _, _, _, _, ok := c.operator(r); ok {
+	if cred, ok := c.current(r); ok {
+		if cred.Scoped {
+			c.redirect(w, r, "/bookings")
+			return
+		}
 		// Already an operator, so the login form would be a dead end.
 		c.redirect(w, r, "/customers")
 		return
@@ -634,6 +648,10 @@ func (c *Console) sessionCookie(w http.ResponseWriter, token string) {
 }
 
 func (c *Console) logout(w http.ResponseWriter, r *http.Request) {
+	if !validCSRF(r) {
+		http.Error(w, "forbidden", 403)
+		return
+	}
 	if ck, err := r.Cookie(sessionCookie); err == nil {
 		if err := c.auth.EndSession(r.Context(), ck.Value); err != nil {
 			c.log.Error("admin: end session", "err", err)
@@ -1145,6 +1163,9 @@ func (c *Console) anyoneEnrolled(r *http.Request) bool {
 }
 
 func (c *Console) current(r *http.Request) (adminauth.Credential, bool) {
+	if cred, ok := r.Context().Value(principalKey{}).(adminauth.Credential); ok {
+		return cred, true
+	}
 	ck, err := r.Cookie(sessionCookie)
 	if err != nil || ck.Value == "" {
 		return adminauth.Credential{}, false
@@ -1173,18 +1194,7 @@ func actorFor(cred adminauth.Credential) string {
 type staffHandler func(w http.ResponseWriter, r *http.Request, op string)
 
 func (c *Console) staffOnly(h staffHandler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		op, _, mustChange, _, ok := c.operator(r)
-		if !ok {
-			c.redirect(w, r, "/")
-			return
-		}
-		if mustChange && r.URL.Path != "/password/set" {
-			c.redirect(w, r, "/password/set")
-			return
-		}
-		h(w, r, op)
-	}
+	return c.outletAccess(globalStaff, h)
 }
 
 func (c *Console) managerOnly(h staffHandler) http.HandlerFunc {
@@ -1296,7 +1306,15 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 	}
 }
 
-func (c *Console) render(w http.ResponseWriter, _ *http.Request, status int, name string, p page) {
+func (c *Console) render(w http.ResponseWriter, r *http.Request, status int, name string, p page) {
+	if p.Operator != "" {
+		cred, _ := c.current(r)
+		p.Scoped = cred.Scoped
+		if p.Scoped {
+			p.CanManage = false
+		}
+		p.CSRF = csrfToken(r)
+	}
 	p.AttendanceEnabled = c.Attendance != nil
 	p.LoginConfigured = c.configured()
 	p.CallbackHost = c.CallbackHost

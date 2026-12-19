@@ -30,3 +30,31 @@ settings. An installation grants no access.
 
 The console reads only installation metadata. Even a disabled row prevents
 outlet deletion. Deactivate the outlet to retain its history.
+
+## Console access and booking rooms
+
+Migration 0029 adds two independent relationships. Neither is populated during
+migration. A global manager makes both selections in the console.
+
+* In **Outlet → Ruang booking**, select active rooms. Saving moves checked
+  rooms to this outlet and clears this outlet’s unchecked mappings.
+  A room has one nullable `booking_resources.outlet_id`. Global users retain
+  access to unmapped rooms. Outlet managers see only active calendar rooms
+  mapped to their outlets. Moving a room changes access to its existing bookings.
+* In **Staf → Akses outlet (konsol)**, select outlets for an active STAFF
+  person. Each change to `outlet_grants` records the actor and outlet in
+  `attendance_audit_logs` as `console_grant.add` or `console_grant.remove`.
+  The primary key permits one role per person, app and outlet. The console
+  recognizes only `console/manager`. Future apps must validate their own roles.
+
+**Manajer outlet** uses Google and can open Booking, Outlet and Staf. Each
+request checks live grants. Global credentials and active Absensi ADMIN access
+take precedence. Removing the final grant ends scoped access on the next
+request. Deactivating a person suspends their grants. Deleting them cascades
+to their grants. A disabled console credential still blocks sign-in.
+
+Staff visibility follows shift and legacy assignments. Shared staff retain
+their other outlets’ assignments, and only a manager covering all assignments
+can change status or revoke access. Admins, grant holders and global console
+accounts are read-only for outlet managers. Outlet deletion is blocked while
+grants, room mappings or booth records reference it.

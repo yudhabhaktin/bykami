@@ -26,14 +26,15 @@
     {{if legacyCode .Code}}<p class="small">Kode lama mengandung garis bawah.</p>{{end}}
     <p>{{.Address}}</p>
     <p class="small muted">Absensi · {{(index $.Usage .ID).Staff}} staf · {{activeShifts .Shifts}} dari {{len .Shifts}} shift aktif</p>
+    {{with index $.Usage .ID}}<p class="small muted">{{.Rooms}} ruang booking · {{.Grants}} hak akses outlet</p>{{end}}
     {{template "outlet-links" .}}
   </article>
   {{else}}<p>Belum ada outlet.</p>{{end}}
 </div>
-<details class="card outlet-panel mt-4" {{if .Error}}open{{end}}>
+{{if not .Scoped}}<details class="card outlet-panel mt-4" {{if .Error}}open{{end}}>
   <summary>Tambah outlet</summary>
   {{template "outlet-form" .}}
-</details>
+</details>{{end}}
 {{template "foot" .}}
 {{end}}
 
@@ -45,7 +46,7 @@
   <p class="small muted">Dipakai semua aplikasi.</p>
   <div class="outlet-grid">
     <label>Nama outlet<input name="name" value="{{.Name}}" required></label>
-    <label>Kode<input name="code" minlength="2" maxlength="32" required value="{{.Code}}">
+    <label>Kode<input name="code" {{if $.Scoped}}readonly{{end}} minlength="2" maxlength="32" required value="{{.Code}}">
       {{if legacyCode .Code}}Kode lama mengandung garis bawah. {{end}}Untuk kode baru, gunakan huruf, angka, dan tanda hubung.</label>
   </div>
   <label>Alamat<textarea name="address">{{.Address}}</textarea></label>

@@ -13,7 +13,13 @@ import (
 	"github.com/bhaktiyudha/bykami/api/internal/attendance"
 )
 
+type roomChoice struct {
+	ID, Name, Current string
+	Checked           bool
+}
 type outletPage struct {
+	Rooms    []roomChoice
+	Managers []string
 	Apps     []attendance.OutletApp
 	Usage    map[string]attendance.OutletUsage
 	Outlets  []attendance.Outlet
@@ -50,13 +56,16 @@ func shiftDays(sh attendance.Shift) []shiftDay {
 	return days
 }
 
-func (c *Console) outletRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /outlets", c.managerOnly(c.outlets))
-	mux.HandleFunc("GET /outlets/{id}", c.managerOnly(c.outlets))
+func (c *Console) outletRoutes(mux routeRegistrar) {
+	mux.HandleFunc("GET /outlets", c.outletAccess(manager, c.outlets))
+	mux.HandleFunc("GET /outlets/{id}", c.outletAccess(manager, c.outlets))
 	for _, path := range []string{
-		"/outlets", "/outlets/{id}", "/outlets/{id}/active", "/outlets/{id}/delete",
+		"/outlets/{id}",
 		"/outlets/{id}/shifts", "/outlets/{id}/shifts/{shift}", "/outlets/{id}/shifts/{shift}/delete",
 	} {
+		mux.HandleFunc("POST "+path, c.outletAccess(manager, c.saveOutlet))
+	}
+	for _, path := range []string{"/outlets", "/outlets/{id}/active", "/outlets/{id}/delete", "/outlets/{id}/rooms"} {
 		mux.HandleFunc("POST "+path, c.managerOnly(c.saveOutlet))
 	}
 }
@@ -71,7 +80,13 @@ func (c *Console) outlets(w http.ResponseWriter, r *http.Request, op string) {
 	name := "outlets.html"
 	var err error
 	ctx := r.Context()
+	cred, _ := c.current(r)
+	s := c.scopeOf(cred)
 	if id := r.PathValue("id"); id != "" {
+		if !s.allows(id) {
+			http.NotFound(w, r)
+			return
+		}
 		name = "outlet-edit.html"
 		p.Outlet, err = c.Attendance.OutletByID(ctx, id)
 		if err == nil {
@@ -80,8 +95,12 @@ func (c *Console) outlets(w http.ResponseWriter, r *http.Request, op string) {
 		if err == nil {
 			p.Apps, err = c.Attendance.OutletApps(ctx, id)
 		}
+		if err == nil {
+			err = c.outletLinks(r, &p, s)
+		}
 	} else {
 		p.Outlets, err = c.Attendance.ListOutlets(ctx)
+		p.Outlets = s.filter(p.Outlets)
 	}
 	if err == nil {
 		p.Usage, err = c.Attendance.OutletUsage(ctx)
@@ -104,11 +123,24 @@ func (c *Console) saveOutlet(w http.ResponseWriter, r *http.Request, _ string) {
 		return
 	}
 	cred, ok := c.current(r)
-	if !ok || !cred.CanManage {
+	if !ok || (!cred.CanManage && !cred.Scoped) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
 	id := r.PathValue("id")
+	if cred.Scoped {
+		if !c.scopeOf(cred).allows(id) {
+			http.NotFound(w, r)
+			return
+		}
+		if sid := r.PathValue("shift"); sid != "" {
+			shifts, err := c.Attendance.ListShifts(r.Context(), id)
+			if err != nil || !slices.ContainsFunc(shifts, func(sh attendance.Shift) bool { return sh.ID == sid }) {
+				http.Error(w, "forbidden", 403)
+				return
+			}
+		}
+	}
 	dest := "/outlets"
 	if id != "" {
 		dest += "/" + url.PathEscape(id)
@@ -130,6 +162,15 @@ func (c *Console) changeOutlet(r *http.Request, actor, id string) error {
 	f := r.PostForm
 	svc := c.Attendance
 	switch r.Pattern {
+	case "POST /outlets/{id}/rooms":
+		if c.booking == nil {
+			return formError("BAD_REQUEST")
+		}
+		if err := c.booking.SetResourceOutlets(ctx, id, f["rooms[]"]); err != nil {
+			return err
+		}
+		c.log.Info("admin: room mapping", "actor", actor, "outlet", id, "rooms", f["rooms[]"])
+		return nil
 	case "POST /outlets/{id}/active":
 		active := f.Get("active")
 		if active != "0" && active != "1" {
@@ -147,7 +188,10 @@ func (c *Console) changeOutlet(r *http.Request, actor, id string) error {
 		if err != nil {
 			return err
 		}
-		if legacyCode(*in.Code) {
+		if cred, _ := c.current(r); cred.Scoped {
+			in.Code = nil
+			in.IsActive = nil
+		} else if legacyCode(*in.Code) {
 			if id == "" {
 				return formError("OUTLET_CODE_INVALID")
 			}
@@ -290,4 +334,37 @@ func mapsCoordinates(raw string) (string, string, bool) {
 		}
 	}
 	return "", "", false
+}
+
+func (c *Console) outletLinks(r *http.Request, p *page, s scope) error {
+	ctx := r.Context()
+	names, err := c.auth.OutletManagers(ctx, p.Outlet.ID)
+	if err != nil {
+		return err
+	}
+	p.Managers = names
+	if c.booking == nil {
+		return nil
+	}
+	rooms, err := c.booking.Resources(ctx)
+	if err != nil {
+		return err
+	}
+	codes := map[string]string{}
+	if s.global {
+		outlets, err := c.Attendance.ListOutlets(ctx)
+		if err != nil {
+			return err
+		}
+		for _, o := range outlets {
+			codes[o.ID] = o.Code + " — " + o.Name
+		}
+	}
+	for _, room := range rooms {
+		checked := room.OutletID == p.Outlet.ID
+		if s.global || checked {
+			p.Rooms = append(p.Rooms, roomChoice{room.ID, room.Name, codes[room.OutletID], checked})
+		}
+	}
+	return nil
 }

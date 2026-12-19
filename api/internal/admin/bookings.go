@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/bhaktiyudha/bykami/api/internal/booking"
@@ -43,13 +44,15 @@ func (c *Console) bookingDay(w http.ResponseWriter, r *http.Request, op string) 
 	local := day.In(wib)
 	dayISO := local.Format("2006-01-02")
 
-	_, canManage, _, _, _ := c.operator(r)
+	cred, _ := c.current(r)
+	s := c.scopeOf(cred)
+	canManage := cred.CanManage
 
 	resources, err := c.booking.CalendarResources(r.Context())
 	if err != nil {
 		c.log.Error("admin: bookings resources", "err", err)
 	}
-	allRooms := sortedCalendarRooms(resources)
+	allRooms := sortedCalendarRooms(slices.DeleteFunc(resources, func(room booking.Resource) bool { return !s.allows(room.OutletID) }))
 	visibleRooms, filterActive, selectedIDs := selectedRooms(r, allRooms)
 
 	p := page{
@@ -83,12 +86,29 @@ func (c *Console) bookingDay(w http.ResponseWriter, r *http.Request, op string) 
 		p.Error = msg
 	}
 
+	if cred.Scoped && len(allRooms) == 0 {
+		p.Notice = "Belum ada ruang booking yang ditautkan ke outlet Anda. Minta manajer menautkan ruang di halaman Outlet."
+	}
 	list, err := c.booking.Day(r.Context(), local)
 	if err != nil {
 		c.log.Error("admin: list bookings", "err", err)
 		p.Error = "Gagal memuat booking."
 		c.render(w, r, http.StatusInternalServerError, "bookings.html", p)
 		return
+	}
+
+	if cred.Scoped || filterActive {
+		allowed := make(map[string]bool, len(visibleRooms))
+		for _, res := range visibleRooms {
+			allowed[res.ID] = true
+		}
+		filtered := make([]booking.Booking, 0, len(list))
+		for _, b := range list {
+			if allowed[b.ResourceID] {
+				filtered = append(filtered, b)
+			}
+		}
+		list = filtered
 	}
 
 	// The service name, not its id. An operator reading "self-midi" has to
@@ -120,19 +140,6 @@ func (c *Console) bookingDay(w http.ResponseWriter, r *http.Request, op string) 
 		if svc, ok := serviceByID[list[i].ServiceID]; ok {
 			list[i].ServiceID = svc.Name
 		}
-	}
-	if filterActive {
-		allowed := make(map[string]bool, len(visibleRooms))
-		for _, res := range visibleRooms {
-			allowed[res.ID] = true
-		}
-		filtered := make([]booking.Booking, 0, len(list))
-		for _, b := range list {
-			if allowed[b.ResourceID] {
-				filtered = append(filtered, b)
-			}
-		}
-		list = filtered
 	}
 	p.Bookings = list
 
@@ -191,7 +198,20 @@ func (c *Console) bookingCancel(w http.ResponseWriter, r *http.Request, op strin
 	}
 
 	id := r.PathValue("id")
-	b, err := c.booking.Cancel(r.Context(), id, "")
+	cred, _ := c.current(r)
+	var b booking.Booking
+	if cred.Scoped {
+		s := c.scopeOf(cred)
+		item, getErr := c.booking.Get(r.Context(), id)
+		rooms, roomErr := c.booking.CalendarResources(r.Context())
+		if getErr != nil || roomErr != nil || !slices.ContainsFunc(rooms, func(room booking.Resource) bool { return room.ID == item.ResourceID && s.allows(room.OutletID) }) {
+			c.backToBookings(w, r, day, "Booking tidak ditemukan.")
+			return
+		}
+		b, err = c.booking.CancelAtOutlets(r.Context(), id, cred.Outlets)
+	} else {
+		b, err = c.booking.Cancel(r.Context(), id, "")
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, booking.ErrNoBooking):

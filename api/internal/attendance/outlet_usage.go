@@ -32,8 +32,8 @@ func (s *Service) OutletApps(ctx context.Context, id string) ([]OutletApp, error
 }
 
 type OutletUsage struct {
-	Staff     int
-	FirstDate string
+	Staff, Rooms, Grants int
+	FirstDate            string
 }
 
 // OutletUsage counts each person once across legacy and shift assignments.
@@ -45,7 +45,10 @@ func (s *Service) OutletUsage(ctx context.Context) (map[string]OutletUsage, erro
  ), history AS (
  SELECT outlet_id,MIN(attendance_date) first_date FROM attendance_logs GROUP BY outlet_id
  )
- SELECT o.id,COUNT(a.user_id),COALESCE(h.first_date,'') FROM outlets o
+ SELECT o.id,COUNT(a.user_id),COALESCE(h.first_date,''),
+ (SELECT COUNT(*) FROM booking_resources r WHERE r.outlet_id=o.id),
+ (SELECT COUNT(*) FROM outlet_grants g WHERE g.outlet_id=o.id)
+ FROM outlets o
  LEFT JOIN assigned a ON a.outlet_id=o.id LEFT JOIN history h ON h.outlet_id=o.id GROUP BY o.id`)
 	if err != nil {
 		return nil, err
@@ -55,7 +58,7 @@ func (s *Service) OutletUsage(ctx context.Context) (map[string]OutletUsage, erro
 	for rows.Next() {
 		var id string
 		var u OutletUsage
-		if err := rows.Scan(&id, &u.Staff, &u.FirstDate); err != nil {
+		if err := rows.Scan(&id, &u.Staff, &u.FirstDate, &u.Rooms, &u.Grants); err != nil {
 			return nil, err
 		}
 		usage[id] = u

@@ -8,33 +8,39 @@
   {{if eq .StaffUser.User.Status "PENDING"}}
   <p class="notice warn">Akun Google baru mendaftar dan menunggu persetujuan. Periksa email lalu setujui.</p>
   {{end}}
+  {{if .ReadOnly}}
+  <p>{{.StaffUser.User.FullName}} · {{.StaffUser.StatusLabel}} · {{.StaffUser.ConsoleRole}}</p>
+  <p>{{.StaffUser.ShiftsLabel}}</p>
+  {{else}}
   <form method="post" action="/staff/{{.StaffUser.User.ID}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="shift_ids_sent" value="1">
     <div class="outlet-grid">
       <label>Nama lengkap<input name="full_name" value="{{.StaffUser.User.FullName}}"></label>
       <label>Kode staf<input name="employee_code" value="{{.StaffUser.User.EmployeeCode}}" placeholder="STF-001"></label>
-      <label>Peran
+      {{if not .Scoped}}<label>Peran
         <select name="role">
           <option value="STAFF"{{if eq .StaffUser.User.Role "STAFF"}} selected{{end}}>Staf</option>
           <option value="ADMIN"{{if eq .StaffUser.User.Role "ADMIN"}} selected{{end}}>Admin</option>
         </select>
         <span class="small muted">Admin = akses manajer penuh di admin.bykami.id (harga, booking, operator) saat login Google konsol diaktifkan.</span>
-      </label>
-      <label>Status
+      </label>{{end}}
+      {{if not .Shared}}<label>Status
         <select name="status">
           <option value="PENDING"{{if eq .StaffUser.User.Status "PENDING"}} selected{{end}}>Menunggu</option>
           <option value="ACTIVE"{{if eq .StaffUser.User.Status "ACTIVE"}} selected{{end}}>Aktif</option>
           <option value="DISABLED"{{if eq .StaffUser.User.Status "DISABLED"}} selected{{end}}>Nonaktif</option>
         </select>
-      </label>
+      </label>{{end}}
     </div>
     {{template "staff-shift-picker" .}}
     <div class="outlet-actions mt-4">
       <button type="submit">Simpan perubahan</button>
     </div>
   </form>
+  {{end}}
 </div>
+{{if not .Scoped}}
 <section class="card outlet-panel">
   <h2>Akses konsol</h2>
   {{with .StaffUser}}
@@ -55,6 +61,8 @@
     </div>
   {{else if eq .ConsoleRole "Manajer (via Admin)"}}
     <p>{{.ConsoleRole}} · Akan jadi manajer otomatis saat pertama masuk admin.bykami.id dengan Google ({{email .User.Email}}).</p>
+  {{else if $.Granted}}
+    <p>{{.ConsoleRole}}</p>
   {{else}}
     <p>Tidak punya akses konsol.</p>
     <div class="outlet-actions"><a href="/operators?invite={{.User.Email}}">Beri akses konsol</a></div>
@@ -70,6 +78,20 @@
 </div>
 {{end}}
 <section class="card outlet-panel">
+  <h2>Akses outlet (konsol)</h2>
+  {{if .GrantBlocked}}<p>{{.GrantBlocked}}</p>{{else}}
+  <p>Manajer outlet masuk dengan Google dan bisa membuka Booking, Staf, dan pengaturan Outlet untuk outlet yang dicentang.</p>
+  {{if and .StaffUser.Credential .StaffUser.Credential.Disabled}}<p>Akses konsol dinonaktifkan. Perubahan ini tidak mengaktifkan kembali akun.</p>{{end}}
+  <form method="post" action="/staff/{{.StaffUser.User.ID}}/grants">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{range .Outlets}}<label class="outlet-check"><input type="checkbox" name="outlets[]" value="{{.ID}}" {{if index $.Granted .ID}}checked{{end}}>{{.Code}} — {{.Name}}</label>{{end}}
+    <button>Simpan akses outlet</button>
+  </form>
+  {{end}}
+</section>
+{{end}}
+{{if not (or .ReadOnly .Shared)}}
+<section class="card outlet-panel">
   <h2>Hapus akses</h2>
   <p class="small muted">Cabut akses {{.StaffUser.User.Email}}? Semua sesi diakhiri, shift dilepas, dan status menjadi Nonaktif. Riwayat absensi tetap tersimpan.</p>
   <form method="post" action="/staff/{{.StaffUser.User.ID}}/revoke">
@@ -78,6 +100,7 @@
     <button class="danger" type="submit">Hapus akses</button>
   </form>
 </section>
+{{end}}{{if not .Scoped}}
 <section class="card outlet-panel">
   <h2>Hapus permanen</h2>
   {{if .StaffUser.User.HasAttendance}}
@@ -92,5 +115,5 @@
   </form>
   {{end}}
 </section>
-{{template "foot" .}}
+{{end}}{{template "foot" .}}
 {{end}}

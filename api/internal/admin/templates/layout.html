@@ -2004,7 +2004,7 @@ table.data-table tr:target { background: var(--accent-soft); }
 <a class="skip-link" href="#main">Lewati ke konten</a>
 <header class="bar{{if .AuthPage}} bar--focused{{end}}">
   <div class="wrap bar-inner">
-    <a class="brand" href="{{if .Operator}}/customers{{else}}/{{end}}">
+    <a class="brand" href="{{if .Scoped}}/bookings{{else if .Operator}}/customers{{else}}/{{end}}">
       <img class="brand-mark" src="/icon.svg" alt="" width="28" height="28">
       <span class="brand-name">studio by KAMI</span>
       <span class="brand-tag">admin</span>
@@ -2012,6 +2012,11 @@ table.data-table tr:target { background: var(--accent-soft); }
     {{if .Operator}}
       {{if not .AuthPage}}
       <nav class="main-nav" aria-label="Navigasi utama">
+        {{if .Scoped}}
+        <a href="/bookings"{{if eq .Nav "bookings"}} aria-current="page"{{end}}>Booking</a>
+        <a href="/outlets"{{if eq .Nav "outlet"}} aria-current="page"{{end}}>Outlet</a>
+        <a href="/staff"{{if eq .Nav "staff"}} aria-current="page"{{end}}>Staf</a>
+        {{else}}
         <a href="/customers"{{if eq .Nav "customers"}} aria-current="page"{{end}}>Pelanggan</a>
         <a href="/stamps"{{if eq .Nav "stamps"}} aria-current="page"{{end}}>Stempel</a>
         <a href="/bookings"{{if eq .Nav "bookings"}} aria-current="page"{{end}}>Booking</a>
@@ -2027,7 +2032,7 @@ table.data-table tr:target { background: var(--accent-soft); }
         {{else if .CanManage}}
         <a href="/operators"{{if eq .Nav "staff"}} aria-current="page"{{end}}>Staf</a>
         {{end}}
-        <a href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Pengaturan</a>
+        <a href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Pengaturan</a>{{end}}
       </nav>
       {{end}}
       <details class="account">
@@ -2042,10 +2047,11 @@ table.data-table tr:target { background: var(--accent-soft); }
           <div class="account-info">
             <span class="account-kicker">Masuk sebagai</span>
             <strong class="account-name">{{email .Operator}}</strong>
-            <span class="account-role">{{if .CanManage}}Manajer{{else}}Operator{{end}}</span>
+            <span class="account-role">{{if .Scoped}}Manajer outlet{{else if .CanManage}}Manajer{{else}}Operator{{end}}</span>
           </div>
           <a class="button account-exit" href="/akun">Akun saya</a>
           <form method="post" action="/logout">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
             <button type="submit" class="quiet account-exit">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -2077,7 +2083,7 @@ table.data-table tr:target { background: var(--accent-soft); }
 {{define "staff-subnav"}}
 <nav class="outlet-actions staff-subnav" aria-label="Staf">
   {{if .AttendanceEnabled}}<a href="/staff"{{if eq .SubTab "tim"}} aria-current="page"{{end}}>Tim</a>{{end}}
-  <a href="/operators"{{if eq .SubTab "akses"}} aria-current="page"{{end}}>Akses konsol</a>
+  {{if not .Scoped}}<a href="/operators"{{if eq .SubTab "akses"}} aria-current="page"{{end}}>Akses konsol</a>{{end}}
 </nav>
 {{end}}
 
