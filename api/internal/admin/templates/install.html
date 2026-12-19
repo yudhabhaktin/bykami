@@ -1,0 +1,38 @@
+{{define "install.html"}}
+{{template "head" .}}
+<header class="page-head"><h1>{{.Title}}</h1></header>
+{{$v := .Install}}
+{{if not $v.Version}}<p>Belum ada rilis booth.</p>
+{{else}}
+<section class="card">
+<h2>Rilis stabil {{$v.Version}}</h2>
+<p>Versi aman minimum {{$v.Minimum}}</p>
+{{if $v.Digest}}<p>SHA-256 ZIP Windows<br><code style="overflow-wrap:anywhere">{{$v.Digest}}</code></p>{{end}}
+{{range $v.Assets}}<p><a href="/booth-install/asset/{{.}}">Unduh {{.}}</a></p>
+{{else}}<p>Tautan unduhan tidak tersedia.</p>{{end}}
+</section>
+{{if $v.Base}}
+<section class="card">
+<h2>Instalasi di PC booth</h2>
+<p>Buka PowerShell sebagai administrator. Perintah instalasi mengunduh dan mengekstrak paket installer, lalu menjalankan <code>install-booth.ps1</code> dengan kode pendaftaran <code>-EnrollCode</code>.</p>
+<p>Untuk WIB, gunakan <code>-TimeZone 'SE Asia Standard Time'</code>. Tambahkan <code>-DryRun</code> di akhir baris yang memanggil skrip untuk melihat rencana instalasi.</p>
+<p>Installer mengambil rilis stabil dari app.bykami.id dan memeriksa tanda tangan manifes dengan kunci publik bawaan.</p>
+{{if .CanManage}}
+{{if .Fleet.Code}}
+<p>Kode untuk {{.Fleet.ScopeID}} hanya ditampilkan sekali dan berlaku 1 jam.</p>
+<h2><code>{{.Fleet.Code}}</code></h2>
+<label>Salin seluruh perintah ini ke PowerShell<textarea readonly rows="11" style="width:100%;font-family:monospace">{{$v.Command}}</textarea></label>
+{{else if .Fleet.Booths}}
+<p>Kode berlaku 1 jam. Kode baru membatalkan kode sebelumnya untuk booth yang sama.</p>
+<form method="post" action="/booth-install/code">
+{{template "fleet-csrf" .}}
+<label>Booth <select name="scope_id" required><option value="">Pilih booth</option>
+{{range .Fleet.Booths}}<option value="{{.id}}">{{.name}} · {{.id}}</option>{{end}}</select></label>
+{{template "fleet-password" .}}
+<button>Buat kode &amp; perintah instalasi</button></form>
+{{else}}<p>Belum ada booth yang bisa dipilih.</p>{{end}}
+{{else}}<p>Minta kode dan perintah instalasi kepada manajer.</p>{{end}}
+</section>
+{{end}}{{end}}
+{{template "foot" .}}
+{{end}}

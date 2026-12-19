@@ -14,7 +14,9 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/ecdsa"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -30,6 +32,7 @@ import (
 	"github.com/bhaktiyudha/bykami/api/internal/adminauth"
 	"github.com/bhaktiyudha/bykami/api/internal/attendance"
 	"github.com/bhaktiyudha/bykami/api/internal/booking"
+	native "github.com/bhaktiyudha/bykami/api/internal/booths"
 	"github.com/bhaktiyudha/bykami/api/internal/frames"
 	"github.com/bhaktiyudha/bykami/api/internal/gcal"
 	"github.com/bhaktiyudha/bykami/api/internal/httpapi"
@@ -37,6 +40,7 @@ import (
 	"github.com/bhaktiyudha/bykami/api/internal/instagram"
 	"github.com/bhaktiyudha/bykami/api/internal/loyalty"
 	"github.com/bhaktiyudha/bykami/api/internal/membership"
+	"github.com/bhaktiyudha/bykami/api/internal/releases"
 	"github.com/bhaktiyudha/bykami/api/internal/store"
 )
 
@@ -191,9 +195,29 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// EnvironmentFile can be mode 0600. The agent reads its half of this pair
 	// the same way, for the same reason.
 	//
-	// Empty leaves /v1/booth/* answering 503, which is the default and means a
-	// deployment that was never given a secret serves no catalogue rather than
-	// serving it to anyone.
+	// Native enrollment works independently of the legacy secret.
+	releaseKey, err := boothPublicKey(os.Getenv("BOOTH_RELEASE_PUBKEY"))
+	if err != nil {
+		return fmt.Errorf("BOOTH_RELEASE_PUBKEY: %w", err)
+	}
+	vendorKey, err := boothPublicKey(os.Getenv("BOOTH_VENDOR_PUBKEY"))
+	if err != nil {
+		return fmt.Errorf("BOOTH_VENDOR_PUBKEY: %w", err)
+	}
+	if releaseKey != nil && vendorKey != nil && releaseKey.Equal(vendorKey) {
+		return errors.New("separate vendor signing key required")
+	}
+	poller := &releases.Poller{DB: db, Key: releaseKey, VendorKey: vendorKey, Repo: os.Getenv("BOOTH_RELEASE_REPO")}
+	boothSender, err := wuzapiFromEnv(http.DefaultClient)
+	if err != nil {
+		return err
+	}
+	fleet := &native.Fleet{
+		Sender: boothSender,
+		Store:  native.R2FromEnv(), GalleryBase: os.Getenv("GALLERY_BASE_URL"), DB: db, Releases: poller, MinVersion: os.Getenv("BOOTH_MIN_VERSION")}
+	if fleet.MinVersion != "" && !releases.Version(fleet.MinVersion) {
+		return errors.New("invalid BOOTH_MIN_VERSION")
+	}
 	boothToken := os.Getenv("BYKAMI_BOOTH_TOKEN")
 	log.Info("booth sync configured", "enabled", boothToken != "")
 
@@ -245,7 +269,7 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 		Membership: members,
 		Instagram:  mirror, InstagramAccount: igAccount,
 		Health: db.PingContext, Log: log,
-		AuthEnabled: authEnabled, BoothToken: boothToken,
+		AuthEnabled: authEnabled, BoothToken: boothToken, Fleet: fleet,
 		BookingOrigins: splitOrigins(bookingOrigins),
 	})
 
@@ -289,8 +313,13 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 		Repository: os.Getenv("BYKAMI_GITHUB_REPOSITORY"),
 		StudioURL:  cmp.Or(os.Getenv("BYKAMI_STUDIO_URL"), "https://studio.bykami.id"),
 	}
+
+	// The attendance PWA + API for absensi.bykami.id. It knows nothing about the
+	// console or the platform API; the host switch below is the only place the
+	// three surfaces meet.
 	attendanceSvc := newAttendanceService(db, dsn, log)
 	console.GoogleLogin = adminGoogleLogin(attendanceSvc)
+	console.ConfigureFleet(fleet, attendanceSvc)
 	consoleHandler := console.Handler()
 	attendanceHandler := attendanceSvc.Handler()
 
@@ -298,6 +327,7 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	root.Handle("/", consoleHandler)
 	root.Handle("/healthz", api)
 	root.Handle("/v1/", api)
+	root.Handle("/g/", api)
 
 	srv := &http.Server{
 		Addr:    addr,
@@ -318,6 +348,9 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// The attendance scheduler: outbox retries every 30 seconds and the daily
 	// photo purge. It owns no goroutines that outlive ctx.
 	go attendanceSvc.Run(ctx)
+	go poller.Run(ctx, log)
+	go fleet.Run(ctx, log)
+	go fleet.RunDeliveries(ctx, log)
 
 	// Nil when no token is configured, which is the normal state of a
 	// deployment nobody has connected to Instagram. The mirror still serves
@@ -444,4 +477,28 @@ func adminGoogleLogin(svc *attendance.Service) admin.GoogleLogin {
 		return admin.GoogleLogin{Attendance: svc}
 	}
 	return admin.GoogleLogin{Attendance: svc, OAuth: &attendance.GoogleOAuthClient{ClientID: id, ClientSecret: secret, RedirectURI: redirect}}
+}
+
+func boothPublicKey(value string) (*ecdsa.PublicKey, error) {
+	value = strings.TrimSpace(value)
+	if value != "" && !strings.HasPrefix(value, "-----BEGIN") {
+		raw, err := base64.StdEncoding.DecodeString(value)
+		if err != nil || len(raw) == 0 {
+			return nil, errors.New("expected PEM or base64-encoded PEM")
+		}
+		value = string(raw)
+	}
+	return releases.PublicKey(value)
+}
+
+// wuzapiFromEnv fails startup when only one variable is set or when the pair
+// is malformed, mirroring the BOOTH_MIN_VERSION check below. An empty pair is
+// S0 (not configured) and is not an error.
+func wuzapiFromEnv(client *http.Client) (*native.WuzAPI, error) {
+	base, token := os.Getenv("WUZAPI_URL"), os.Getenv("WUZAPI_TOKEN")
+	sender := native.NewWuzAPI(base, token, client)
+	if !sender.Configured() && (base != "" || token != "") {
+		return nil, errors.New("invalid WUZAPI_URL or WUZAPI_TOKEN")
+	}
+	return sender, nil
 }

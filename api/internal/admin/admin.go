@@ -46,6 +46,7 @@ import (
 
 	"github.com/bhaktiyudha/bykami/api/internal/adminauth"
 	"github.com/bhaktiyudha/bykami/api/internal/booking"
+	"github.com/bhaktiyudha/bykami/api/internal/booths"
 	"github.com/bhaktiyudha/bykami/api/internal/frames"
 	"github.com/bhaktiyudha/bykami/api/internal/gcal"
 	"github.com/bhaktiyudha/bykami/api/internal/identity"
@@ -93,6 +94,7 @@ type Console struct {
 	oauthMu    sync.Mutex
 	states     map[string]authState
 	Publishing Publishing
+	fleet      *booths.Fleet
 	identity   *identity.Service
 	loyalty    *loyalty.Ledger
 	// members is the studio's stamp card: the paper card as a view over the
@@ -129,6 +131,12 @@ type Console struct {
 	reauthMu     sync.Mutex
 	reauthTokens map[string]reauthGrant
 
+	// One pairing window at a time, and the test-send rate limiter. Both are
+	// in-memory on purpose: a restart fails closed (no window) and resets limits.
+	waPair  waPairing
+	waTests waLimiter
+	now     func() time.Time
+
 	// secure omits the Secure attribute in tests, which speak plain HTTP. It is
 	// never false in production — main.go does not expose it.
 	secure bool
@@ -152,8 +160,9 @@ func New(ident *identity.Service, ledger *loyalty.Ledger, members *membership.Se
 		// Banyuwangi, so every one of these converts before it formats. A
 		// template that printed a stored instant directly would tell an operator
 		// a 14:00 session starts at seven in the morning.
-		"wib":   tanggalWIB,
-		"clock": func(t time.Time) string { return t.In(wib).Format("15:04") },
+		"wib":     tanggalWIB,
+		"clock":   func(t time.Time) string { return t.In(wib).Format("15:04") },
+		"tanggal": tanggalWaktu,
 		// wa.me wants the number with no plus.
 		"wa": func(s string) string { return strings.TrimPrefix(s, "+") },
 		// Cloudflare's Email Address Obfuscation rewrites every address in the
@@ -196,6 +205,9 @@ func New(ident *identity.Service, ledger *loyalty.Ledger, members *membership.Se
 // what answers for any path the API does not claim.
 func (c *Console) Handler() http.Handler {
 	mux := http.NewServeMux()
+	if c.fleet != nil {
+		c.fleetRoutes(mux)
+	}
 	mux.HandleFunc("GET /{$}", c.index)
 	mux.HandleFunc("POST /login", c.login)
 	mux.HandleFunc("GET /akun", c.staffOnly(c.account))
@@ -338,6 +350,9 @@ type page struct {
 	outletPage
 	staffPage
 	attendancePage
+	Install           installView
+	WhatsApp          whatsappView
+	Fleet             fleetView
 	AttendanceEnabled bool
 	LoginConfigured   bool
 	Account           adminauth.Credential
@@ -983,7 +998,20 @@ func (c *Console) operatorsReauth(w http.ResponseWriter, r *http.Request, op str
 		c.startAuth(w, r, authState{purpose: "reauth", session: sessionDigest(r), action: action, label: label})
 		return
 	}
+	ip := callerIP(r)
+	locked, err := c.auth.IsLockedOut(r.Context(), ip)
+	if err != nil {
+		c.log.Error("admin: check lockout", "err", err)
+	}
+	if locked {
+		p.Error = "Terlalu banyak percobaan. Coba lagi dalam 15 menit."
+		c.render(w, r, 401, "reauth.html", p)
+		return
+	}
 	if _, err := c.auth.VerifyByLabel(r.Context(), op, strings.TrimSpace(r.FormValue("password"))); err != nil {
+		if recordErr := c.auth.RecordAttempt(r.Context(), ip); recordErr != nil {
+			c.log.Error("admin: record attempt", "err", recordErr)
+		}
 		p.Error = "Kata sandi salah."
 		c.render(w, r, 401, "reauth.html", p)
 		return
@@ -1032,6 +1060,7 @@ func (c *Console) operatorsConfirm(action string) staffHandler {
 type reauthGrant struct {
 	session       [32]byte
 	action, label string
+	binding       string
 	expires       time.Time
 }
 
@@ -1045,8 +1074,25 @@ func (c *Console) confirmURL(session [32]byte, action, label string) string {
 			delete(c.reauthTokens, k)
 		}
 	}
-	c.reauthTokens[tok] = reauthGrant{session, action, label, now.Add(120 * time.Second)}
+	c.reauthTokens[tok] = reauthGrant{session: session, action: action, label: label, expires: now.Add(120 * time.Second)}
 	return "/operators/" + action + "?" + url.Values{"label": {label}, "reauth": {tok}}.Encode()
+}
+
+// mintFleetToken binds a fleet confirmation to the session and to a hash of the
+// request's path, CSRF token, scope, id and body. Fleet confirmations expire
+// faster (60s) than operator grants because they cover destructive actions.
+func (c *Console) mintFleetToken(session [32]byte, binding string) string {
+	tok := randomKey()
+	now := time.Now()
+	c.reauthMu.Lock()
+	defer c.reauthMu.Unlock()
+	for k, g := range c.reauthTokens {
+		if !now.Before(g.expires) {
+			delete(c.reauthTokens, k)
+		}
+	}
+	c.reauthTokens[tok] = reauthGrant{session: session, action: "fleet", binding: binding, expires: now.Add(60 * time.Second)}
+	return tok
 }
 
 func (c *Console) consumeReauthToken(r *http.Request) bool {
@@ -1054,7 +1100,19 @@ func (c *Console) consumeReauthToken(r *http.Request) bool {
 	c.reauthMu.Lock()
 	defer c.reauthMu.Unlock()
 	g, ok := c.reauthTokens[tok]
-	if !ok || !time.Now().Before(g.expires) || g.session != sessionDigest(r) || r.URL.Path != "/operators/"+g.action || g.label != strings.TrimSpace(r.FormValue("label")) {
+	if !ok || !time.Now().Before(g.expires) || g.binding != "" || g.session != sessionDigest(r) || r.URL.Path != "/operators/"+g.action || g.label != strings.TrimSpace(r.FormValue("label")) {
+		return false
+	}
+	delete(c.reauthTokens, tok)
+	return true
+}
+
+func (c *Console) consumeFleetToken(r *http.Request, binding string) bool {
+	tok := r.PostFormValue("reauth")
+	c.reauthMu.Lock()
+	defer c.reauthMu.Unlock()
+	g, ok := c.reauthTokens[tok]
+	if !ok || !time.Now().Before(g.expires) || g.action != "fleet" || g.binding != binding || g.session != sessionDigest(r) {
 		return false
 	}
 	delete(c.reauthTokens, tok)
@@ -1201,6 +1259,12 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 		return "stamps", "shell--wide", false
 	case "bookings.html":
 		return "bookings", "shell--wide", false
+	case "install.html":
+		return "install", "shell--settings", false
+	case "whatsapp.html":
+		return "whatsapp", "shell--settings", false
+	case "fleet.html":
+		return "booths", "shell--wide", false
 	case "frames.html":
 		return "frames", "shell--wide", false
 	case "masterdata.html":
@@ -1253,6 +1317,11 @@ func (c *Console) render(w http.ResponseWriter, _ *http.Request, status int, nam
 	h.Set("Content-Security-Policy",
 		"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; font-src 'self'; "+
 			"form-action 'self' https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'")
+	if name == "whatsapp.html" && p.WhatsApp.QR != "" {
+		// Only validated raster QR data may be embedded on this page.
+		const policy = "Content-Security-Policy"
+		h.Set(policy, strings.Replace(h.Get(policy), "img-src 'self'", "img-src 'self' data:", 1))
+	}
 	h.Set("Referrer-Policy", "same-origin")
 	if name == "auth-handoff.html" || name == "confirm.html" {
 		h.Set("Referrer-Policy", "no-referrer")

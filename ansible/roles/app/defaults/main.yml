@@ -119,13 +119,13 @@ app_backup_oncalendar: "*-*-* 03:30:00"
 #
 # Off by default because it needs credentials. Enable with a vars file:
 #   app_r2_enabled: true
-#   app_r2_access_key_id: "..."
-#   app_r2_secret_access_key: "..."
+#   app_backup_r2_access_key_id: "..."
+#   app_backup_r2_secret_access_key: "..."
 app_r2_enabled: false
-app_r2_bucket: bykami-backups
-app_r2_endpoint: ""
-app_r2_access_key_id: ""
-app_r2_secret_access_key: ""
+app_backup_r2_bucket: bykami-backups
+app_backup_r2_endpoint: ""
+app_backup_r2_access_key_id: ""
+app_backup_r2_secret_access_key: ""
 
 # 30 daily copies. At the current ~72 KB per backup that is ~2 MB; the count
 # matters only once the database has real customers in it.
@@ -196,3 +196,17 @@ app_attendance_telegram_chat_id: ""
 
 # Daily photo purge, HH:MM UTC. 19:15 UTC = 02:15 WIB.
 app_attendance_cleanup_utc: "19:15"
+
+# Booth API. Encode both public PEM files as single-line standard base64.
+app_booth_release_pubkey_b64: ""  # Release verification key
+app_booth_vendor_pubkey_b64: ""  # Vendor verification key
+app_booth_min_version: ""  # Minimum booth version
+app_booth_release_repo: ""  # GitHub owner/repository
+app_wuzapi_url: ""  # Private WhatsApp gateway
+app_wuzapi_token: ""  # Gateway user token
+app_r2_endpoint: ""  # Gallery storage endpoint
+app_r2_bucket: ""  # Private gallery bucket
+app_r2_access_key_id: ""  # Gallery access key ID
+app_r2_secret_access_key: ""  # Gallery secret key
+app_r2_region: ""  # Storage signing region
+app_gallery_base_url: ""  # Public gallery origin
