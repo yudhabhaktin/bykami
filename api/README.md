@@ -493,6 +493,27 @@ purged after 7 days. The React/Vite PWA in `apps/attendance` is built into
   Location/Camera permission status, requests them and shows how to re-enable
   a denied permission. The CSP allows `tiles.openfreemap.org`,
   `nominatim.openstreetmap.org` and blob workers.
+- **Multi-shift outlets** — each outlet owns its shifts
+  (`attendance_shifts`: name, same-day `start_time`/`end_time`, grace 0–60,
+  ISO-weekday `days` mask Mon=1…Sun=7, active), managed on the Outlet page
+  (Outlet → Shift): add/edit/deactivate/delete. Staff are assigned per shift
+  on the Staf card (`shift_ids`; outlet access follows assigned active
+  shifts, `outlet_ids` is derived and the legacy outlet-assignment table is
+  mirrored for rollback). Routes: `POST /api/v1/admin/outlets/{id}/shifts`,
+  `PATCH /api/v1/admin/shifts/{id}`, `DELETE /api/v1/admin/shifts/{id}`.
+  Deactivating or deleting the last active shift is `409 LAST_SHIFT`;
+  deleting a shift with attendance history is `409 SHIFT_HAS_ATTENDANCE`.
+  `attendance_logs` snapshots `shift_label`, `scheduled_shift_start`,
+  `scheduled_shift_end` and `coverage_shift_ids`. Check-in accepts
+  `shift_ids` (one shift, or every assigned shift running today = the
+  "Semua shift" one-pair full-day combo; empty defaults only when one shift
+  runs today): `NO_SHIFT_TODAY`, `SHIFT_REQUIRED`, `SHIFT_NOT_AVAILABLE`,
+  `SHIFT_SELECTION_INVALID`. Window = outlet "Buka sebelum" before the
+  earliest start until the earliest shift end; lateness vs earliest start +
+  that shift's grace; one pair per staff/outlet/day and check-out inherits
+  the check-in's coverage snapshot. Migration 0015 creates one "Shift 1" per
+  existing outlet (end = start + old close-after, same-day clamp) and moves
+  existing outlet assignments to it; legacy outlet columns stay mirrored.
 - **Config** — all `BYKAMI_ATTENDANCE_*` variables live in `/etc/bykami.env`
   (see `ansible/roles/app/defaults/main.yml`). An empty Google client id/secret
   leaves sign-in at 503. `BYKAMI_ATTENDANCE_INSECURE_COOKIES=1` is for local

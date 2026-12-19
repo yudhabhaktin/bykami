@@ -23,6 +23,10 @@ interface PhotoState {
 interface Props {
   outlet: Outlet;
   mode: Mode;
+  /** For check-in: one shift id, or several for the "Semua shift" combo. */
+  shiftIds?: string[];
+  /** Shown above the form, e.g. the shift coverage being recorded. */
+  shiftLabel?: string;
   onDone: (receipt: Receipt) => void;
 }
 
@@ -72,7 +76,7 @@ async function encodeJpeg(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return best;
 }
 
-export function CaptureFlow({ outlet, mode, onDone }: Props) {
+export function CaptureFlow({ outlet, mode, shiftIds, shiftLabel, onDone }: Props) {
   const [gps, setGps] = useState<GpsState>({ status: "idle" });
   const [camera, setCamera] = useState<"off" | "starting" | "live" | "captured" | "error">("off");
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -274,6 +278,10 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
       // The actual shutter time, not the submit time, so a delayed submission
       // still shows up honestly to the server's drift heuristic.
       fd.append("client_captured_at", new Date(photo.capturedAt).toISOString());
+      if (mode === "check_in" && shiftIds && shiftIds.length > 0) {
+        // Coverage is fixed per check-in; check-out inherits this snapshot.
+        fd.append("shift_ids", shiftIds.join(","));
+      }
       fd.append("photo", photo.blob, "photo.jpg");
       const path = mode === "check_in" ? "/api/v1/attendance/check-in" : "/api/v1/attendance/check-out";
       const res = await fetch(path, {
@@ -305,6 +313,11 @@ export function CaptureFlow({ outlet, mode, onDone }: Props) {
 
   return (
     <div className="stack">
+      {shiftLabel && (
+        <p className="notice">
+          {mode === "check_in" ? "Absen untuk" : "Keluar dari"}: <strong>{shiftLabel}</strong> · {outlet.name}
+        </p>
+      )}
       <section className="card">
         <div className="step-head">
           <span className="step-no">1</span>

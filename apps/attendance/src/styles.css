@@ -697,11 +697,11 @@ label.check input {
 }
 
 .table {
-  min-width: 920px;
+  min-width: 1080px;
 }
 
 .table.outlets-table {
-  min-width: 1000px;
+  min-width: 1240px;
 }
 
 .table.system-table {
@@ -710,7 +710,7 @@ label.check input {
 
 .tr {
   display: grid;
-  grid-template-columns: 104px 1.4fr 1.2fr 1.5fr 0.9fr 0.6fr 1.2fr 1fr 0.9fr;
+  grid-template-columns: 100px 1.3fr 0.9fr 1.1fr 1.45fr 0.9fr 0.55fr 1.15fr 1fr 0.9fr;
   gap: 10px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--line);
@@ -719,7 +719,15 @@ label.check input {
 }
 
 .outlets-table .tr {
-  grid-template-columns: 0.8fr 1.3fr 1.1fr 1fr 1fr 0.75fr 1.55fr;
+  grid-template-columns: 0.75fr 1.2fr 1fr 0.95fr 1.75fr 0.7fr 1.75fr;
+}
+
+.shifts-table {
+  min-width: 820px;
+}
+
+.shifts-table .tr {
+  grid-template-columns: 1.1fr 1.2fr 0.9fr 0.8fr 0.7fr 2.1fr;
 }
 
 .system-table .tr {
@@ -1080,4 +1088,79 @@ label.check input {
 
 .btn.danger:hover:not(:disabled) {
   border-color: var(--bad);
+}
+
+
+/* ---- multi-shift management & assignment ---- */
+
+.shift-first {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.shift-first h3,
+.shift-manager h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.shift-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shift-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.checks.day-checks {
+  align-items: center;
+  gap: 6px;
+}
+
+label.check.compact {
+  padding: 5px 9px;
+  min-height: 34px;
+  font-size: 0.8rem;
+  gap: 5px;
+}
+
+.shift-assign {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.assign-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.assign-group .checks {
+  margin-top: 0;
+}
+
+.shift-option .hero-grid strong {
+  overflow-wrap: anywhere;
+}
+
+.shift-option .card {
+  background: var(--paper);
 }

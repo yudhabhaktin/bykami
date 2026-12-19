@@ -159,6 +159,7 @@ export function AdminAttendance() {
               <span>Tanggal</span>
               <span>Staf</span>
               <span>Outlet</span>
+              <span>Shift</span>
               <span>Waktu (lokal)</span>
               <span>Status</span>
               <span>Telat</span>
@@ -174,6 +175,7 @@ export function AdminAttendance() {
                   <small className="muted"> {it.employee_code}</small>
                 </span>
                 <span>{it.outlet_name}</span>
+                <span>{it.shift_label || "—"}</span>
                 <span>{it.local_time_display}</span>
                 <span>
                   <span className={`badge ${it.check_type === "CHECK_OUT" ? "muted" : it.is_late ? "warn" : "ok"}`}>

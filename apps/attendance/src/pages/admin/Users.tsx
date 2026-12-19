@@ -1,17 +1,74 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errMessage, type ListResponse, type Outlet, type User } from "../../api";
+import { api, errMessage, type ListResponse, type Outlet, type Shift, type User } from "../../api";
+
+function ShiftPicker({
+  outlets,
+  selected,
+  onToggle,
+}: {
+  outlets: Outlet[];
+  selected: string[];
+  onToggle: (shiftId: string) => void;
+}) {
+  const groups = outlets
+    .map((o) => ({
+      outlet: o,
+      shifts: (o.shifts ?? []).filter((s) => s.is_active || selected.includes(s.id)),
+    }))
+    .filter((g) => g.shifts.length > 0);
+
+  if (groups.length === 0) {
+    return (
+      <div className="span-2">
+        <span className="muted small">Outlet &amp; shift yang ditugaskan</span>
+        <p className="hint small">Belum ada shift aktif. Tambahkan shift dulu di halaman Outlet.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="span-2">
+      <span className="muted small">Outlet &amp; shift yang ditugaskan</span>
+      <p className="hint small">
+        Pilih shift yang dikerjakan staf ini; akses ke outlet mengikuti shift yang dipilih. Boleh lebih dari satu shift
+        (mis. Shift 1 dan Shift 2) untuk satu staf.
+      </p>
+      <div className="shift-assign">
+        {groups.map(({ outlet, shifts }) => (
+          <div className="assign-group" key={outlet.id}>
+            <strong className="small">
+              {outlet.name} <span className="muted">({outlet.code})</span>
+            </strong>
+            <div className="checks">
+              {shifts.map((s: Shift) => (
+                <label className="check" key={s.id}>
+                  <input type="checkbox" checked={selected.includes(s.id)} onChange={() => onToggle(s.id)} />
+                  {s.name}
+                  <span className="muted small">
+                    {s.start_time}–{s.end_time}
+                    {s.is_active ? "" : " · nonaktif"}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function RegisterForm({ outlets, onCreated }: { outlets: Outlet[]; onCreated: () => void }) {
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [employeeCode, setEmployeeCode] = useState("");
   const [role, setRole] = useState<"STAFF" | "ADMIN">("STAFF");
-  const [outletIds, setOutletIds] = useState<string[]>([]);
+  const [shiftIds, setShiftIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const toggle = (id: string) =>
-    setOutletIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+    setShiftIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
   const submit = async () => {
     setBusy(true);
@@ -24,14 +81,14 @@ function RegisterForm({ outlets, onCreated }: { outlets: Outlet[]; onCreated: ()
           full_name: fullName.trim(),
           employee_code: employeeCode.trim(),
           role,
-          outlet_ids: outletIds,
+          shift_ids: shiftIds,
         },
       });
       setEmail("");
       setFullName("");
       setEmployeeCode("");
       setRole("STAFF");
-      setOutletIds([]);
+      setShiftIds([]);
       onCreated();
     } catch (e) {
       setError(errMessage(e));
@@ -45,7 +102,7 @@ function RegisterForm({ outlets, onCreated }: { outlets: Outlet[]; onCreated: ()
       <h2>Daftarkan Staf</h2>
       <p className="hint">
         Masukkan alamat Google staf. Mereka langsung aktif dan bisa masuk dengan akun Google tersebut; admin tetap
-        memilih peran dan outlet.
+        memilih peran dan shift yang ditugaskan.
       </p>
       {error && <p className="error">{error}</p>}
       <div className="form-grid">
@@ -68,17 +125,7 @@ function RegisterForm({ outlets, onCreated }: { outlets: Outlet[]; onCreated: ()
             <option value="ADMIN">Admin</option>
           </select>
         </label>
-        <div className="span-2">
-          <span className="muted small">Outlet yang ditugaskan</span>
-          <div className="checks">
-            {outlets.map((o) => (
-              <label className="check" key={o.id}>
-                <input type="checkbox" checked={outletIds.includes(o.id)} onChange={() => toggle(o.id)} />
-                {o.name}
-              </label>
-            ))}
-          </div>
-        </div>
+        <ShiftPicker outlets={outlets} selected={shiftIds} onToggle={toggle} />
       </div>
       <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || !email.trim()}>
         {busy ? "Mendaftarkan…" : "Daftarkan Staf"}
@@ -92,13 +139,13 @@ function UserCard({ user, outlets, onSaved }: { user: User; outlets: Outlet[]; o
   const [status, setStatus] = useState(user.status);
   const [fullName, setFullName] = useState(user.full_name);
   const [employeeCode, setEmployeeCode] = useState(user.employee_code);
-  const [outletIds, setOutletIds] = useState<string[]>(user.outlet_ids);
+  const [shiftIds, setShiftIds] = useState<string[]>(user.shift_ids ?? []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
 
   const toggle = (id: string) =>
-    setOutletIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+    setShiftIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
   const save = async (nextStatus?: User["status"]) => {
     setBusy(true);
@@ -113,7 +160,7 @@ function UserCard({ user, outlets, onSaved }: { user: User; outlets: Outlet[]; o
           employee_code: employeeCode.trim(),
           role,
           status: targetStatus,
-          outlet_ids: outletIds,
+          shift_ids: shiftIds,
         },
       });
       setStatus(targetStatus);
@@ -129,7 +176,7 @@ function UserCard({ user, outlets, onSaved }: { user: User; outlets: Outlet[]; o
   const revoke = async () => {
     if (
       !window.confirm(
-        `Cabut akses ${user.email}? Semua sesi diakhiri, outlet dilepas, dan status menjadi Nonaktif. Riwayat absensi tetap tersimpan.`,
+        `Cabut akses ${user.email}? Semua sesi diakhiri, shift dilepas, dan status menjadi Nonaktif. Riwayat absensi tetap tersimpan.`,
       )
     ) {
       return;
@@ -205,17 +252,7 @@ function UserCard({ user, outlets, onSaved }: { user: User; outlets: Outlet[]; o
             <option value="DISABLED">Nonaktif</option>
           </select>
         </label>
-        <div className="span-2">
-          <span className="muted small">Outlet yang ditugaskan</span>
-          <div className="checks">
-            {outlets.map((o) => (
-              <label className="check" key={o.id}>
-                <input type="checkbox" checked={outletIds.includes(o.id)} onChange={() => toggle(o.id)} />
-                {o.name}
-              </label>
-            ))}
-          </div>
-        </div>
+        <ShiftPicker outlets={outlets} selected={shiftIds} onToggle={toggle} />
       </div>
       <div className="row gap wrap">
         <button type="button" className="btn" onClick={() => void save()} disabled={busy}>

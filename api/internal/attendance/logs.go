@@ -19,6 +19,7 @@ type LogItem struct {
 	OutletID            string   `json:"outlet_id"`
 	OutletName          string   `json:"outlet_name"`
 	OutletCode          string   `json:"outlet_code"`
+	ShiftLabel          string   `json:"shift_label"`
 	AttendanceDate      string   `json:"attendance_date"`
 	CheckType           string   `json:"check_type"`
 	ServerTimestampUTC  string   `json:"server_timestamp_utc"`
@@ -50,6 +51,9 @@ type logRecord struct {
 	AccuracyMeters   float64
 	DistanceMeters   float64
 	ShiftStart       string
+	ShiftEnd         string
+	ShiftLabel       string
+	CoverageShiftIDs string
 	GraceMinutes     int
 	IsLate           bool
 	LateMinutes      int
@@ -81,6 +85,7 @@ l.client_captured_at_utc, l.latitude, l.longitude, l.gps_accuracy_meters, l.dist
 l.scheduled_shift_start, l.grace_minutes_snapshot, l.is_late, l.late_minutes, l.camera_facing,
 l.photo_storage_key, l.photo_storage, l.photo_mime, l.photo_size_bytes, l.photo_sha256, l.photo_status, l.photo_expires_at,
 l.photo_deleted_at, l.suspicious_flags, l.user_agent, l.ip_address,
+l.shift_label, l.scheduled_shift_end, l.coverage_shift_ids,
 u.full_name, u.employee_code, u.email, o.name, o.code, o.timezone`
 
 const logFrom = ` FROM attendance_logs l
@@ -103,6 +108,7 @@ func scanLog(r scanner) (logRecord, error) {
 		&rec.ShiftStart, &rec.GraceMinutes, &isLate, &rec.LateMinutes, &rec.CameraFacing,
 		&photoKey, &photoStore, &photoMime, &photoSize, &photoSHA, &rec.PhotoStatus, &expiresAt,
 		&deletedAt, &flags, &ua, &ip,
+		&rec.ShiftLabel, &rec.ShiftEnd, &rec.CoverageShiftIDs,
 		&rec.StaffName, &code, &rec.Email, &rec.OutletName, &rec.OutletCode, &rec.OutletTimezone); err != nil {
 		return logRecord{}, err
 	}
@@ -148,6 +154,7 @@ func (rec logRecord) item() LogItem {
 		OutletID:           rec.OutletID,
 		OutletName:         rec.OutletName,
 		OutletCode:         rec.OutletCode,
+		ShiftLabel:         rec.ShiftLabel,
 		AttendanceDate:     rec.AttendanceDate,
 		CheckType:          rec.CheckType,
 		ServerTimestampUTC: FormatUTC(rec.ServerTimestamp),

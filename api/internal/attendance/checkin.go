@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -24,9 +25,14 @@ type CheckInParams struct {
 	AccuracyMeters   string
 	CameraFacing     string
 	ClientCapturedAt string // optional RFC3339; heuristic only
-	Photo            []byte
-	UserAgent        string
-	IP               string
+	// ShiftIDs is the check-in shift selection: one shift id, or several
+	// (the "Semua shift" full-day combo). Empty defaults to the staff
+	// member's only shift running today; check-out ignores it and inherits
+	// the check-in's coverage.
+	ShiftIDs  []string
+	Photo     []byte
+	UserAgent string
+	IP        string
 }
 
 // Receipt is the 201 response for a check-in or check-out.
@@ -34,6 +40,7 @@ type Receipt struct {
 	ID                 string   `json:"id"`
 	OutletID           string   `json:"outlet_id"`
 	OutletName         string   `json:"outlet_name"`
+	ShiftLabel         string   `json:"shift_label"`
 	AttendanceDate     string   `json:"attendance_date"`
 	CheckType          string   `json:"check_type"`
 	ServerTimestampUTC string   `json:"server_timestamp_utc"`
@@ -145,36 +152,67 @@ func (s *Service) submit(ctx context.Context, userID, checkType string, p CheckI
 	if err != nil {
 		return Receipt{}, err
 	}
-	sw, err := EvaluateShiftWindow(serverNow, loc, outlet.ShiftStartTime, outlet.GraceMinutes,
-		outlet.CheckinOpenBeforeMinutes, outlet.CheckinCloseAfterMinutes)
-	if err != nil {
-		return Receipt{}, err
-	}
+	localNow := serverNow.In(loc)
+	today := localNow.Format("2006-01-02")
 
-	// 10. Shift window, for arrivals only. A check-out is gated by its
-	// check-in on the same attendance date and may happen after the arrival
-	// window has closed (e.g. a later shift end).
-	if checkType == CheckIn && !sw.InWindow {
-		return Receipt{}, apiErrDetails(422, "SHIFT_WINDOW_CLOSED",
-			fmt.Sprintf("The shift window is closed. It opens %s and closes %s (local).",
-				sw.WindowOpen.In(loc).Format("15:04"), sw.WindowClose.In(loc).Format("15:04")),
-			map[string]any{"window_open_utc": FormatUTC(sw.WindowOpen), "window_close_utc": FormatUTC(sw.WindowClose)})
-	}
-
-	// 11. Duplicate / check-in prerequisites.
-	hasIn, err := s.hasLog(ctx, userID, outletID, sw.AttendanceDate, CheckIn)
-	if err != nil {
-		return Receipt{}, err
-	}
+	// 10. Shift selection. A check-in names the shift(s) it covers: one
+	// assigned shift, or "Semua shift" (all shifts assigned to this staff
+	// member that run today at this outlet). A check-out inherits the
+	// coverage snapshot of today's check-in.
+	var coverage coveragePlan
 	if checkType == CheckIn {
+		shifts, err := s.assignedShiftsForDay(ctx, userID, outletID, isoWeekday(localNow))
+		if err != nil {
+			return Receipt{}, err
+		}
+		ids := p.ShiftIDs
+		if len(ids) == 0 {
+			switch len(shifts) {
+			case 0:
+				return Receipt{}, apiErr(422, "NO_SHIFT_TODAY", "Tidak ada shift untuk Anda di outlet ini hari ini.")
+			case 1:
+				ids = []string{shifts[0].ID}
+			default:
+				return Receipt{}, apiErr(422, "SHIFT_REQUIRED", "Pilih shift Anda atau Semua shift.")
+			}
+		}
+		coverage, err = planCoverage(localNow, loc, outlet, shifts, ids)
+		if err != nil {
+			return Receipt{}, err
+		}
+		// Arrivals are gated by their coverage window; a check-out is gated by
+		// the check-in on the same attendance date and may happen after the
+		// arrival window has closed.
+		if !coverage.Window.InWindow {
+			return Receipt{}, apiErrDetails(422, "SHIFT_WINDOW_CLOSED",
+				fmt.Sprintf("Jendela %s sudah tutup. Absen masuk dibuka %s dan ditutup %s (waktu lokal).",
+					coverage.Label, coverage.Window.WindowOpen.In(loc).Format("15:04"), coverage.Window.WindowClose.In(loc).Format("15:04")),
+				map[string]any{"window_open_utc": FormatUTC(coverage.Window.WindowOpen), "window_close_utc": FormatUTC(coverage.Window.WindowClose), "shift_label": coverage.Label})
+		}
+		hasIn, err := s.hasLog(ctx, userID, outletID, today, CheckIn)
+		if err != nil {
+			return Receipt{}, err
+		}
 		if hasIn {
 			return Receipt{}, errAlreadyIn
 		}
 	} else {
-		if !hasIn {
+		ci, err := s.checkInForDay(ctx, userID, outletID, today)
+		if errors.Is(err, errNotFound) {
 			return Receipt{}, errCheckInRequired
 		}
-		hasOut, err := s.hasLog(ctx, userID, outletID, sw.AttendanceDate, CheckOut)
+		if err != nil {
+			return Receipt{}, err
+		}
+		coverage = coveragePlan{
+			ShiftIDs:       splitIDList(ci.CoverageShiftIDs),
+			Label:          ci.ShiftLabel,
+			StartTime:      ci.ShiftStart,
+			EndTime:        ci.ShiftEnd,
+			Grace:          ci.GraceMinutes,
+			AttendanceDate: today,
+		}
+		hasOut, err := s.hasLog(ctx, userID, outletID, today, CheckOut)
 		if err != nil {
 			return Receipt{}, err
 		}
@@ -183,10 +221,10 @@ func (s *Service) submit(ctx context.Context, userID, checkType string, p CheckI
 		}
 	}
 
-	// 12. Lateness: only a check-in is late or on time.
+	// 11. Lateness: only a check-in is late or on time.
 	isLate, lateMinutes := false, 0
 	if checkType == CheckIn {
-		isLate, lateMinutes = sw.IsLate, sw.LateMinutes
+		isLate, lateMinutes = coverage.Window.IsLate, coverage.Window.LateMinutes
 	}
 
 	// 13. Informational flags — never reject on these.
@@ -197,7 +235,7 @@ func (s *Service) submit(ctx context.Context, userID, checkType string, p CheckI
 			clientAt = &u
 		}
 	}
-	flags, err := s.suspiciousFlags(ctx, userID, outlet, sw.AttendanceDate, lat, lng, acc, p.UserAgent, clientAt, serverNow)
+	flags, err := s.suspiciousFlags(ctx, userID, outlet, today, lat, lng, acc, p.UserAgent, clientAt, serverNow)
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -247,12 +285,14 @@ func (s *Service) submit(ctx context.Context, userID, checkType string, p CheckI
 			id, user_id, outlet_id, attendance_date, check_type, server_timestamp_utc, client_captured_at_utc,
 			latitude, longitude, gps_accuracy_meters, distance_meters, scheduled_shift_start, grace_minutes_snapshot,
 			is_late, late_minutes, camera_facing, photo_storage_key, photo_storage, photo_mime, photo_size_bytes, photo_sha256,
-			photo_status, photo_expires_at, suspicious_flags, user_agent, ip_address, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', ?, ?, ?, ?, ?)`,
-		id, userID, outletID, sw.AttendanceDate, checkType, serverNow.Unix(), clientAtArg,
-		lat, lng, acc, distance, outlet.ShiftStartTime, outlet.GraceMinutes,
+			photo_status, photo_expires_at, suspicious_flags, user_agent, ip_address, shift_label, scheduled_shift_end,
+			coverage_shift_ids, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, userID, outletID, today, checkType, serverNow.Unix(), clientAtArg,
+		lat, lng, acc, distance, coverage.StartTime, coverage.Grace,
 		boolInt(isLate), lateMinutes, cameraFacing, photoKey, s.storageDriver, "image/jpeg", len(jpeg), sha256Hex(jpeg),
-		expires.Unix(), flagsArg, nullableText(p.UserAgent, 512), nullableText(p.IP, 64), serverNow.Unix()); err != nil {
+		expires.Unix(), flagsArg, nullableText(p.UserAgent, 512), nullableText(p.IP, 64),
+		coverage.Label, coverage.EndTime, coverageCSV(coverage.ShiftIDs), serverNow.Unix()); err != nil {
 		// Roll back before the network call: store.Open gives the whole
 		// monolith a single SQLite connection, so holding the transaction
 		// open while deleting from R2 would stall every other request.
@@ -294,10 +334,11 @@ func (s *Service) submit(ctx context.Context, userID, checkType string, p CheckI
 		ID:                 id,
 		OutletID:           outlet.ID,
 		OutletName:         outlet.Name,
-		AttendanceDate:     sw.AttendanceDate,
+		ShiftLabel:         coverage.Label,
+		AttendanceDate:     today,
 		CheckType:          checkType,
 		ServerTimestampUTC: FormatUTC(serverNow),
-		LocalTimeDisplay:   sw.LocalTimeDisplay,
+		LocalTimeDisplay:   localNow.Format("2006-01-02 15:04:05 MST"),
 		DistanceMeters:     round1(distance),
 		GPSAccuracyMeters:  round1(acc),
 		IsLate:             isLate,
@@ -437,25 +478,33 @@ func (s *Service) GetPhoto(ctx context.Context, requester User, logID string) ([
 	return data, mime, nil
 }
 
-// ShiftStatus is today's shift evaluation for the staff home screen.
-type ShiftStatus struct {
-	AttendanceDate   string `json:"attendance_date"`
-	ShiftStartUTC    string `json:"shift_start_utc"`
-	WindowOpenUTC    string `json:"window_open_utc"`
-	WindowCloseUTC   string `json:"window_close_utc"`
-	GraceDeadlineUTC string `json:"grace_deadline_utc"`
-	InWindow         bool   `json:"in_window"`
-	IsLate           bool   `json:"is_late"`
-	LateMinutes      int    `json:"late_minutes"`
-	LocalTimeDisplay string `json:"local_time_display"`
+// ShiftOption is one selectable attendance coverage on the staff home
+// screen: a single assigned shift that runs today, or the "Semua shift"
+// full-day combo (all of today's assigned shifts, earliest start to latest
+// end).
+type ShiftOption struct {
+	ShiftIDs         []string `json:"shift_ids"`
+	Name             string   `json:"name"`
+	StartTime        string   `json:"start_time"`
+	EndTime          string   `json:"end_time"`
+	GraceMinutes     int      `json:"grace_minutes"`
+	IsCombo          bool     `json:"is_combo"`
+	AttendanceDate   string   `json:"attendance_date"`
+	ShiftStartUTC    string   `json:"shift_start_utc"`
+	WindowOpenUTC    string   `json:"window_open_utc"`
+	WindowCloseUTC   string   `json:"window_close_utc"`
+	GraceDeadlineUTC string   `json:"grace_deadline_utc"`
+	InWindow         bool     `json:"in_window"`
+	IsLate           bool     `json:"is_late"`
+	LateMinutes      int      `json:"late_minutes"`
 }
 
-// TodayOutlet is one assigned outlet on the staff home screen.
+// TodayOutlet is one outlet the staff member has shifts at today/at all.
 type TodayOutlet struct {
 	Outlet
-	Shift    ShiftStatus `json:"shift"`
-	CheckIn  *LogItem    `json:"check_in"`
-	CheckOut *LogItem    `json:"check_out"`
+	Shifts   []ShiftOption `json:"shifts"`
+	CheckIn  *LogItem      `json:"check_in"`
+	CheckOut *LogItem      `json:"check_out"`
 }
 
 // StaffToday is everything the check-in page needs to render itself.
@@ -465,8 +514,9 @@ type StaffToday struct {
 	Outlets    []TodayOutlet `json:"outlets"`
 }
 
-// Today evaluates the assigned outlets' shift windows against the server clock
-// and returns today's check-in/check-out for each.
+// Today evaluates the staff member's assigned shifts for today against the
+// server clock and returns the selectable coverage options plus today's
+// check-in/check-out for each outlet reachable through their shifts.
 func (s *Service) Today(ctx context.Context, user User) (StaffToday, error) {
 	now := s.now()
 	out := StaffToday{ServerTime: FormatUTC(now), User: user, Outlets: []TodayOutlet{}}
@@ -486,28 +536,65 @@ func (s *Service) Today(ctx context.Context, user User) (StaffToday, error) {
 		if err != nil {
 			return StaffToday{}, err
 		}
-		sw, err := EvaluateShiftWindow(now, loc, o.ShiftStartTime, o.GraceMinutes,
-			o.CheckinOpenBeforeMinutes, o.CheckinCloseAfterMinutes)
+		localNow := now.In(loc)
+		attDate := localNow.Format("2006-01-02")
+		defs, err := s.assignedShiftsForDay(ctx, user.ID, o.ID, isoWeekday(localNow))
 		if err != nil {
 			return StaffToday{}, err
 		}
-		today := TodayOutlet{
-			Outlet: o,
-			Shift: ShiftStatus{
-				AttendanceDate:   sw.AttendanceDate,
-				ShiftStartUTC:    FormatUTC(sw.ShiftStart),
-				WindowOpenUTC:    FormatUTC(sw.WindowOpen),
-				WindowCloseUTC:   FormatUTC(sw.WindowClose),
-				GraceDeadlineUTC: FormatUTC(sw.GraceDeadline),
-				InWindow:         sw.InWindow,
-				IsLate:           sw.IsLate,
-				LateMinutes:      sw.LateMinutes,
-				LocalTimeDisplay: sw.LocalTimeDisplay,
-			},
+		options := make([]ShiftOption, 0, len(defs)+1)
+		for _, sh := range defs {
+			win, err := EvaluateCoverageWindow(now, loc, sh.StartTime, sh.EndTime, sh.GraceMinutes, o.CheckinOpenBeforeMinutes)
+			if err != nil {
+				return StaffToday{}, err
+			}
+			options = append(options, ShiftOption{
+				ShiftIDs:         []string{sh.ID},
+				Name:             sh.Name,
+				StartTime:        sh.StartTime,
+				EndTime:          sh.EndTime,
+				GraceMinutes:     sh.GraceMinutes,
+				AttendanceDate:   win.AttendanceDate,
+				ShiftStartUTC:    FormatUTC(win.ShiftStart),
+				WindowOpenUTC:    FormatUTC(win.WindowOpen),
+				WindowCloseUTC:   FormatUTC(win.WindowClose),
+				GraceDeadlineUTC: FormatUTC(win.GraceDeadline),
+				InWindow:         win.InWindow,
+				IsLate:           win.IsLate,
+				LateMinutes:      win.LateMinutes,
+			})
 		}
+		if len(defs) >= 2 {
+			all := make([]string, len(defs))
+			for i, sh := range defs {
+				all[i] = sh.ID
+			}
+			cov, err := planCoverage(localNow, loc, o, defs, all)
+			if err != nil {
+				return StaffToday{}, err
+			}
+			win := cov.Window
+			options = append(options, ShiftOption{
+				ShiftIDs:         cov.ShiftIDs,
+				Name:             cov.Label,
+				StartTime:        cov.StartTime,
+				EndTime:          cov.EndTime,
+				GraceMinutes:     cov.Grace,
+				IsCombo:          true,
+				AttendanceDate:   win.AttendanceDate,
+				ShiftStartUTC:    FormatUTC(win.ShiftStart),
+				WindowOpenUTC:    FormatUTC(win.WindowOpen),
+				WindowCloseUTC:   FormatUTC(win.WindowClose),
+				GraceDeadlineUTC: FormatUTC(win.GraceDeadline),
+				InWindow:         win.InWindow,
+				IsLate:           win.IsLate,
+				LateMinutes:      win.LateMinutes,
+			})
+		}
+		today := TodayOutlet{Outlet: o, Shifts: options}
 		rows, err := s.db.QueryContext(ctx,
 			`SELECT `+logColumns+logFrom+` WHERE l.user_id = ? AND l.outlet_id = ? AND l.attendance_date = ?
-			 ORDER BY l.server_timestamp_utc ASC, l.id ASC`, user.ID, o.ID, sw.AttendanceDate)
+			 ORDER BY l.server_timestamp_utc ASC, l.id ASC`, user.ID, o.ID, attDate)
 		if err != nil {
 			return StaffToday{}, err
 		}
@@ -535,6 +622,35 @@ func (s *Service) Today(ctx context.Context, user User) (StaffToday, error) {
 		out.Outlets = append(out.Outlets, today)
 	}
 	return out, nil
+}
+
+// splitIDList parses the comma-joined shift id snapshot.
+func splitIDList(csv string) []string {
+	out := []string{}
+	for _, part := range strings.Split(csv, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// coverageCSV canonicalizes a coverage id set for storage.
+func coverageCSV(ids []string) string {
+	cp := append([]string(nil), ids...)
+	sort.Strings(cp)
+	return strings.Join(cp, ",")
+}
+
+// checkInForDay returns today's check-in log at the outlet, if any.
+func (s *Service) checkInForDay(ctx context.Context, userID, outletID, attendanceDate string) (logRecord, error) {
+	rec, err := scanLog(s.db.QueryRowContext(ctx, `SELECT `+logColumns+logFrom+`
+		 WHERE l.user_id = ? AND l.outlet_id = ? AND l.attendance_date = ? AND l.check_type = 'CHECK_IN'
+		 ORDER BY l.server_timestamp_utc DESC, l.id DESC LIMIT 1`, userID, outletID, attendanceDate))
+	if errors.Is(err, sql.ErrNoRows) {
+		return logRecord{}, errNotFound
+	}
+	return rec, err
 }
 
 func nullableText(s string, max int) any {

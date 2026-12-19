@@ -43,7 +43,8 @@ export function HistoryPage() {
             <div>
               <strong>{it.attendance_date}</strong>
               <div className="muted small">
-                {it.outlet_name} · {it.check_type === "CHECK_OUT" ? "Keluar" : "Masuk"}
+                {it.outlet_name}
+                {it.shift_label ? ` · ${it.shift_label}` : ""} · {it.check_type === "CHECK_OUT" ? "Keluar" : "Masuk"}
               </div>
             </div>
             <span className={`badge ${it.check_type === "CHECK_OUT" ? "muted" : it.is_late ? "warn" : "ok"}`}>
