@@ -16,6 +16,17 @@ public class CompatibilityTests : Domain
         Assert.NotNull(packages);
         var offer = new Catalog(packages).Only;
         Assert.Equal(Mini, offer);
+        // Studio moved its inline MINI offering into the published self-photo catalog.
+        string catalog = Path.Combine(repo.FullName, "packages/content/src/catalog/studio.json");
+        if (File.Exists(catalog))
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(catalog));
+            var service = Assert.Single(document.RootElement.GetProperty("services").EnumerateArray(),
+                item => item.GetProperty("package_id").GetString() == $"self-{offer.Id}");
+            Assert.Equal(offer.PriceIdr, service.GetProperty("price_idr").GetInt32());
+            Assert.Equal(offer.DurationMinutes, service.GetProperty("duration_minutes").GetInt32());
+            return;
+        }
         var studio = File.ReadAllText(Path.Combine(repo.FullName, "packages/content/src/verticals/studio.ts"));
         var block = studio.Split($"id: \"{offer.Id}\"")[1].Split("id:")[0];
         int Value(string key) => int.Parse(Regex.Match(block, key + @":\s*(?:un)?verified\(([\d_]+),")
