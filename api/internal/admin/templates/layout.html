@@ -1976,6 +1976,19 @@ table.data-table tr:target { background: var(--accent-soft); }
 .assign-group { display:grid; gap:4px; }
 .staff-badges { display:flex; flex-wrap:wrap; gap:6px; }
 .staff-badges .state { margin:0; }
+.attendance-filter-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:12px; align-items:end; }
+.attendance-filter-grid label { min-width:0; margin-bottom:0; }
+.attendance-filter input, .attendance-filter select, .attendance-filter button, .attendance-filter .button { min-height:48px; }
+.attendance-filter-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:12px; }
+.attendance-filter-actions a, .attendance-filter-actions button { min-height:48px; }
+.attendance-today { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:12px; margin-bottom:16px; }
+.attendance-today-card { margin:0; }
+.attendance-today-card h3 { margin:0 0 4px; }
+.attendance-today-stats { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+.attendance-today-stats .state { margin:0; }
+.attendance-missing { margin:8px 0 0; padding-left:18px; font-size:14px; }
+.attendance-photo-meta { display:grid; gap:4px; margin:12px 0; }
+.attendance-photo-link { display:inline-flex; align-items:center; min-height:48px; }
 </style>
 </head>
 <body>
@@ -2051,5 +2064,6 @@ table.data-table tr:target { background: var(--accent-soft); }
 <nav class="outlet-actions absensi-subnav" aria-label="Absensi">
   <a href="/outlets"{{if eq .AbsensiTab "outlet"}} aria-current="page"{{end}}>Outlet</a>
   <a href="/staff"{{if eq .AbsensiTab "staff"}} aria-current="page"{{end}}>Staf</a>
+  <a href="/attendance"{{if eq .AbsensiTab "attendance"}} aria-current="page"{{end}}>Kehadiran</a>
 </nav>
 {{end}}

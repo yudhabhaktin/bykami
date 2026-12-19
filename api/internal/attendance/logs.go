@@ -198,9 +198,9 @@ func (w *whereBuilder) sql() string {
 	return " WHERE " + strings.Join(w.clauses, " AND ")
 }
 
-// logFilter is the attendance log query shared by the admin table, the CSV
-// export and the staff history endpoint.
-type logFilter struct {
+// LogFilter is the attendance log query shared by the admin table, the CSV
+// export, the staff history endpoint and the manager-only console.
+type LogFilter struct {
 	DateFrom string
 	DateTo   string
 	OutletID string
@@ -211,7 +211,7 @@ type logFilter struct {
 	HasFlags *bool
 }
 
-func (f logFilter) where() whereBuilder {
+func (f LogFilter) where() whereBuilder {
 	var w whereBuilder
 	if f.DateFrom != "" {
 		w.add("l.attendance_date >= ?", f.DateFrom)
@@ -246,7 +246,7 @@ func (f logFilter) where() whereBuilder {
 }
 
 // Logs returns a page of attendance rows plus the total matching the filter.
-func (s *Service) Logs(ctx context.Context, f logFilter, limit, offset int) ([]LogItem, int, error) {
+func (s *Service) Logs(ctx context.Context, f LogFilter, limit, offset int) ([]LogItem, int, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
@@ -278,7 +278,7 @@ func (s *Service) Logs(ctx context.Context, f logFilter, limit, offset int) ([]L
 
 // ForEachLog streams every row matching the filter in chronological order (for
 // CSV export). No row limit: the caller is an authenticated admin.
-func (s *Service) ForEachLog(ctx context.Context, f logFilter, fn func(LogItem) error) error {
+func (s *Service) ForEachLog(ctx context.Context, f LogFilter, fn func(LogItem) error) error {
 	w := f.where()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+logColumns+logFrom+w.sql()+` ORDER BY l.attendance_date ASC, l.server_timestamp_utc ASC, l.id ASC`, w.args...)
@@ -300,7 +300,7 @@ func (s *Service) ForEachLog(ctx context.Context, f logFilter, fn func(LogItem) 
 
 // History is the staff member's own attendance list.
 func (s *Service) History(ctx context.Context, userID string, limit, offset int) ([]LogItem, int, error) {
-	return s.Logs(ctx, logFilter{UserID: userID}, limit, offset)
+	return s.Logs(ctx, LogFilter{UserID: userID}, limit, offset)
 }
 
 func (s *Service) logByID(ctx context.Context, id string) (logRecord, error) {
@@ -309,4 +309,14 @@ func (s *Service) logByID(ctx context.Context, id string) (logRecord, error) {
 		return logRecord{}, errNotFound
 	}
 	return rec, err
+}
+
+// LogByID returns one attendance row for the manager-only console. Storage
+// keys, hashes and other internals stay out of the returned LogItem.
+func (s *Service) LogByID(ctx context.Context, id string) (LogItem, error) {
+	rec, err := s.logByID(ctx, id)
+	if err != nil {
+		return LogItem{}, err
+	}
+	return rec.item(), nil
 }

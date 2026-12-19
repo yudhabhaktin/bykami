@@ -274,6 +274,7 @@ func (c *Console) Handler() http.Handler {
 	if c.Attendance != nil {
 		c.outletRoutes(mux)
 		c.staffRoutes(mux)
+		c.attendanceRoutes(mux)
 	}
 
 	// Operator management. Protected by managerOnly: only an operator with
@@ -348,6 +349,7 @@ func brandAsset(name, mime string) http.Handler {
 type page struct {
 	outletPage
 	staffPage
+	attendancePage
 	Install           installView
 	WhatsApp          whatsappView
 	Fleet             fleetView
@@ -1270,6 +1272,8 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 	case "outlets.html", "outlet-edit.html":
 		return "absensi", "shell--wide", false
 	case "staff.html", "staff-edit.html":
+		return "absensi", "shell--wide", false
+	case "attendance.html", "attendance-photo.html":
 		return "absensi", "shell--wide", false
 	case "operators.html":
 		return "operators", "shell--wide", false

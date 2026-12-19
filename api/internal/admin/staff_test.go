@@ -168,8 +168,8 @@ func TestStaffAccessAndNilService(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `href="/staff" aria-current="page"`) {
 		t.Fatal("subnav does not mark Staf")
 	}
-	if strings.Contains(w.Body.String(), "Kehadiran") {
-		t.Fatal("dead subnav link")
+	if !strings.Contains(w.Body.String(), `href="/attendance"`) {
+		t.Fatal("subnav missing Kehadiran")
 	}
 	w = f.get(t, "/staff", manager)
 	assertPage(t, w, 200, ">Absensi</a>")
