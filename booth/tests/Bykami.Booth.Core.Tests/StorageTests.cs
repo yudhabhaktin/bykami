@@ -53,6 +53,7 @@ public class StorageTests : Fixture
             cmd.CommandText = File.ReadAllText(file);
             cmd.ExecuteNonQuery();
         }
+        Assert.Equal(6, Db.Number("SELECT count(*) FROM schema_migrations WHERE name GLOB 'migrations/0*.sql'"));
         var legacy = Dump();
         foreach (var file in Directory.GetFiles(native, "1*.sql").Order(StringComparer.Ordinal))
         {
@@ -89,7 +90,7 @@ public class StorageTests : Fixture
             {
                 old.Open();
                 using var cmd = old.CreateCommand();
-                cmd.CommandText = "DROP TABLE sessions_ui; DELETE FROM schema_migrations WHERE name LIKE '1005%'";
+                cmd.CommandText = "DROP TABLE sessions_ui; DELETE FROM schema_migrations WHERE name LIKE 'migrations/1005%'";
                 cmd.ExecuteNonQuery();
             }
             using var upgraded = Store.Open(PathOf("booth.db"));

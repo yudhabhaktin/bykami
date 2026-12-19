@@ -37,7 +37,7 @@ public sealed partial class Store : IDisposable
         var assembly = typeof(Store).Assembly;
         var names = assembly.GetManifestResourceNames().Where(n => n.EndsWith(".sql", StringComparison.Ordinal)).Order(StringComparer.Ordinal);
         var applied = Number("SELECT count(*) FROM sqlite_master WHERE name='schema_migrations'") == 0
-            ? [] : Query("SELECT name FROM schema_migrations", r => r.GetString(0));
+            ? [] : Query("SELECT name FROM schema_migrations", r => Path.GetFileName(r.GetString(0)));
         var pending = names.Except(applied).ToArray();
         if (pending.Length == 0) return;
         if (root != null)
@@ -54,7 +54,7 @@ public sealed partial class Store : IDisposable
             {
                 Execute("CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT");
                 Execute(reader.ReadToEnd());
-                Execute("INSERT INTO schema_migrations VALUES ($0, unixepoch())", name);
+                Execute("INSERT INTO schema_migrations VALUES ($0, unixepoch())", "migrations/" + name);
             });
         }
     }
