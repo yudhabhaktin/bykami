@@ -1,0 +1,82 @@
+{{define "outlet-head"}}
+{{template "head" .}}
+<nav class="outlet-actions" aria-label="Absensi"><a href="/outlets" aria-current="page">Outlet</a></nav>
+<header class="page-head">
+  <h1>{{if .Outlet.ID}}{{.Outlet.Name}}{{else}}Outlet{{end}}</h1>
+  <p class="page-lede">Atur lokasi, batas jarak absensi, dan jadwal shift.</p>
+</header>
+{{template "messages" .}}
+{{end}}
+
+{{define "outlet-links"}}
+<div class="outlet-actions">
+  <a target="_blank" rel="noopener" href="https://www.google.com/maps?q={{.Latitude}},{{.Longitude}}">Google Maps</a>
+  <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat={{.Latitude}}&amp;mlon={{.Longitude}}#map=18/{{.Latitude}}/{{.Longitude}}">OSM</a>
+</div>
+{{end}}
+
+{{define "outlets.html"}}
+{{template "outlet-head" .}}
+<div class="scroll-x record-wrap">
+<table class="data-table data-table--records">
+  <thead><tr><th>Nama</th><th>Kode</th><th>Alamat</th><th>Lokasi</th><th>Radius</th><th>Shift aktif</th><th>Status</th></tr></thead>
+  <tbody>
+  {{range .Outlets}}
+    <tr>
+      <td class="cell-primary" data-label="Nama"><div class="outlet-actions"><a href="/outlets/{{.ID}}">{{.Name}}</a></div></td>
+      <td data-label="Kode">{{.Code}}{{if legacyCode .Code}}<div class="small">Kode lama mengandung garis bawah.</div>{{end}}</td>
+      <td data-label="Alamat">{{.Address}}</td>
+      <td data-label="Lokasi">{{template "outlet-links" .}}</td>
+      <td data-label="Radius">{{.RadiusMeters}} m</td>
+      <td data-label="Shift aktif">{{activeShifts .Shifts}}</td>
+      <td data-label="Status">{{if .IsActive}}<span class="state on">Aktif</span>{{else}}<span class="state off">Nonaktif</span>{{end}}</td>
+    </tr>
+  {{else}}<tr><td colspan="7">Belum ada outlet.</td></tr>{{end}}
+  </tbody>
+</table>
+</div>
+<details class="card outlet-panel mt-4" {{if .Error}}open{{end}}>
+  <summary>Tambah outlet</summary>
+  {{template "outlet-form" .}}
+</details>
+{{template "foot" .}}
+{{end}}
+
+{{define "outlet-form"}}
+<form method="post" action="/outlets{{if .Outlet.ID}}/{{.Outlet.ID}}{{end}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{with .Outlet}}
+  <div class="outlet-grid">
+    <label>Nama outlet<input name="name" value="{{.Name}}" required></label>
+    <label>Kode<input name="code" minlength="2" maxlength="32" required value="{{.Code}}">
+      {{if legacyCode .Code}}Kode lama mengandung garis bawah. {{end}}Untuk kode baru, gunakan huruf, angka, dan tanda hubung.</label>
+  </div>
+  <label>Alamat<textarea name="address">{{.Address}}</textarea></label>
+  <h3>Lokasi</h3>
+  {{if .ID}}{{template "outlet-links" .}}{{end}}
+  <p class="small muted">Di Google Maps, tekan lama titik lokasi → salin koordinat. Atau kosongkan kedua koordinat dan tempel link panjang. Link pendek tidak didukung.</p>
+  <label>Tempel link Google Maps<input type="url" name="maps_url"></label>
+  <label class="outlet-check"><input type="checkbox" name="use_maps" value="1">Pakai koordinat dari link untuk mengganti isian</label>
+  <div class="outlet-grid">
+    <label>Lintang<input type="number" step="any" inputmode="decimal" name="latitude" value="{{if .ID}}{{.Latitude}}{{end}}"></label>
+    <label>Bujur<input type="number" step="any" inputmode="decimal" name="longitude" value="{{if .ID}}{{.Longitude}}{{end}}"></label>
+    <label>Zona waktu<select name="timezone">{{range $.Zones}}<option {{if eq . $.Outlet.Timezone}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  </div>
+  <h3>Aturan absensi</h3>
+  <div class="outlet-grid">
+    <label>Radius (m)<input type="number" name="radius_meters" min="20" max="500" required value="{{.RadiusMeters}}"></label>
+    <label>Batas akurasi GPS (m)<input type="number" name="max_accuracy_meters" min="20" max="300" required value="{{.MaxAccuracyMeters}}"></label>
+    <label>Buka sebelum shift (menit)<input type="number" name="checkin_open_before_minutes" required min="0" max="720" value="{{.CheckinOpenBeforeMinutes}}"></label>
+  </div>
+  <label class="outlet-check"><input type="checkbox" name="require_checkout" value="1" {{if .RequireCheckout}}checked{{end}}>Wajib absen pulang</label>
+  {{end}}
+  {{if not .Outlet.ID}}
+  <details>
+    <summary>Shift pertama (opsional)</summary>
+    <p class="small muted">Jika kosong, Shift 1 berlaku setiap hari pukul 11.00–17.00.</p>
+    {{template "shift-fields" .NewShift}}
+  </details>
+  {{end}}
+  <button type="submit">{{if .Outlet.ID}}Simpan perubahan{{else}}Tambah outlet{{end}}</button>
+</form>
+{{end}}

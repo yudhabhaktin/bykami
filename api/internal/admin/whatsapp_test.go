@@ -329,6 +329,18 @@ func TestWhatsAppAuthorisationHeadersAndFlashCodes(t *testing.T) {
 			t.Fatalf("%s without csrf = %d", path, w.Code)
 		}
 	}
+	if w := f.post(t, "/whatsapp/connect", url.Values{"csrf": {csrf}}, cookie); w.Code != http.StatusForbidden {
+		t.Fatalf("connect without password = %d", w.Code)
+	}
+	if w := f.post(t, "/whatsapp/logout", url.Values{"csrf": {csrf}}, cookie); w.Code != http.StatusForbidden {
+		t.Fatalf("logout without password = %d", w.Code)
+	}
+	if w := f.post(t, "/whatsapp/template", url.Values{"csrf": {csrf}, "body": {"Halo {link}"}}, cookie); w.Code != http.StatusForbidden {
+		t.Fatalf("template save without password = %d", w.Code)
+	}
+	if w := f.post(t, "/whatsapp/test", url.Values{"csrf": {csrf}, "phone": {"bad"}}, cookie); w.Code != http.StatusSeeOther {
+		t.Fatalf("test send should not ask for a password: %d", w.Code)
+	}
 	crafted := waGet(t, f, cookie, "/whatsapp?ok=%3Cscript%3Ealert(1)%3C%2Fscript%3E&err=%3Cb%3Ebad%3C%2Fb%3E")
 	if strings.Contains(crafted.Body.String(), "alert(1)") || strings.Contains(crafted.Body.String(), "<script") ||
 		strings.Contains(crafted.Body.String(), "&lt;script") || strings.Contains(crafted.Body.String(), "&lt;b&gt;bad") {

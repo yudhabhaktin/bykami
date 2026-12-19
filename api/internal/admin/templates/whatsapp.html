@@ -12,7 +12,7 @@
     <li>Ketuk ⋮ atau Setelan/Pengaturan → <strong>Perangkat tertaut</strong> → <strong>Tautkan perangkat</strong>.</li>
     <li>Arahkan kamera ke kode ini.</li>
   </ol>
-  <img src="{{$v.QR}}" alt="Kode QR WhatsApp" style="max-width:100%">
+  <img {{$v.QRAttr}} alt="Kode QR WhatsApp" style="max-width:100%">
   <p><em>Kode berganti sekitar setiap 20 detik dan halaman ini diperbarui otomatis. Sesi penautan berakhir pukul {{clock $v.PairUntil}}.</em></p>
 {{else if eq $v.State "preparing"}}
   <h2>Menyiapkan kode QR…</h2>
@@ -21,8 +21,8 @@
   <h2>Kode QR kedaluwarsa karena belum dipindai.</h2>
   <form method="post" action="/whatsapp/connect">{{template "fleet-csrf" .}}<button>Mulai ulang</button></form>
 {{else if eq $v.State "exhausted"}}
-  <h2>Sudah 3 kali dimulai ulang.</h2>
-  <p><a href="/whatsapp">Kembali ke halaman WhatsApp</a> untuk mencoba lagi.</p>
+  <p>Sudah 3 kali dimulai ulang. Kembali ke halaman WhatsApp untuk mencoba lagi.</p>
+  <p><a href="/whatsapp">Halaman WhatsApp</a></p>
 {{else if eq $v.State "unreachable"}}
   <h2>Layanan WhatsApp tidak dapat dihubungi.</h2>
   <p>Mencoba lagi…</p>
@@ -30,8 +30,8 @@
   <h2>Token WhatsApp ditolak layanan.</h2>
   <p>Periksa <code>WUZAPI_TOKEN</code> di server dan pastikan pengguna WuzAPI sudah dibuat.</p>
 {{else if eq $v.State "no-window"}}
-  <h2>Tidak ada sesi penautan aktif untuk Anda.</h2>
-  <p>Mulai dari <a href="/whatsapp">halaman WhatsApp</a>.</p>
+  <p>Tidak ada sesi penautan aktif untuk Anda. Mulai dari halaman WhatsApp.</p>
+  <p><a href="/whatsapp">Halaman WhatsApp</a></p>
 {{end}}
 </section>
 {{else}}

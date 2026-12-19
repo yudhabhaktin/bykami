@@ -537,7 +537,7 @@ func (s *Service) CreateUser(ctx context.Context, actorID string, in UserInput) 
 	defer tx.Rollback()
 	var approvedBy any
 	if status == StatusActive {
-		approvedBy = nullableActor(actorID)
+		approvedBy = approverRef(actorID)
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO attendance_users (id, google_sub, email, full_name, employee_code, role, status, created_at, updated_at, approved_at, approved_by)
@@ -631,7 +631,7 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID string, in Use
 	if u.ApprovedBy != "" {
 		approvedBy = u.ApprovedBy
 	} else if u.Status == StatusActive && actorID != "" {
-		approvedBy = actorID
+		approvedBy = approverRef(actorID)
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -683,8 +683,9 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID string, in Use
 	return s.userWithOutlets(ctx, u.ID)
 }
 
-func nullableActor(id string) any {
-	if id == "" {
+// Console labels belong in audit logs but cannot reference attendance_users.
+func approverRef(id string) any {
+	if id == "" || strings.HasPrefix(id, "admin:") {
 		return nil
 	}
 	return id
@@ -1293,6 +1294,45 @@ func (s *Service) UpdateOutlet(ctx context.Context, actorID, id string, in Outle
 		"is_active": next.IsActive, "checkin_open_before_minutes": next.CheckinOpenBeforeMinutes,
 	})
 	return s.outletWithShifts(ctx, id)
+}
+
+// DeleteOutlet only removes unused outlets. Assigned staff and attendance
+// history must survive, even when assignments would otherwise cascade.
+func (s *Service) DeleteOutlet(ctx context.Context, actorID, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var logged, assigned bool
+	err = tx.QueryRowContext(ctx, `SELECT
+ EXISTS(SELECT 1 FROM attendance_logs WHERE outlet_id = ?1),
+ EXISTS(SELECT 1 FROM attendance_outlet_assignments WHERE outlet_id = ?1)
+ OR EXISTS(SELECT 1 FROM attendance_shift_staff ss JOIN attendance_shifts sh
+ ON sh.id = ss.shift_id WHERE sh.outlet_id = ?1)
+ FROM outlets WHERE id = ?1`, id).Scan(&logged, &assigned)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errOutletNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if logged {
+		return apiErr(409, "OUTLET_HAS_ATTENDANCE", "Outlet has attendance records.")
+	}
+	if assigned {
+		return apiErr(409, "OUTLET_HAS_STAFF", "Outlet has assigned staff.")
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM outlets WHERE id = ?`, id); err != nil {
+		if store.IsConstraint(err) {
+			return apiErr(409, "OUTLET_IN_USE", "Outlet is still in use.")
+		}
+		return err
+	}
+	if err = auditTx(ctx, tx, actorID, "outlet.delete", "outlet", id, nil); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func boolInt(b bool) int {

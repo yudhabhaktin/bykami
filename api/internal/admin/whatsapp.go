@@ -66,6 +66,7 @@ type whatsappView struct {
 	PhoneDigits string
 	OwnWindow   bool
 	QR          template.URL
+	QRAttr      template.HTMLAttr
 	Refresh     bool
 	PairUntil   time.Time
 	PairStarted time.Time
@@ -338,6 +339,7 @@ func (c *Console) whatsappPair(w http.ResponseWriter, r *http.Request, op string
 		qr, qerr := c.fleet.Sender.QR(ctx)
 		if qerr == nil && qr != "" && rasterQR.MatchString(qr) {
 			v.QR = template.URL(qr)
+			v.QRAttr = template.HTMLAttr(`src="` + qr + `"`)
 			v.State = waPairQR
 			v.Refresh = true
 		} else {

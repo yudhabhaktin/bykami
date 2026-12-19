@@ -105,10 +105,6 @@ func (c *Console) fleetPage(w http.ResponseWriter, r *http.Request, op string) {
 		v.Mode = "vendor"
 		p.Title = "Paket vendor"
 		v.Packs = query("SELECT name,version,sha256,uploaded_by,datetime(uploaded_at,'unixepoch') AS uploaded FROM booth_vendor_packs ORDER BY uploaded_at DESC")
-	case "GET /outlets":
-		v.Mode = "outlets"
-		p.Title = "Outlet"
-		v.Outlets, err = c.outlets.ListOutlets(ctx)
 	case "GET /booth-settings":
 		v.Mode = "settings"
 		p.Title = "Konfigurasi"
@@ -130,11 +126,11 @@ func (c *Console) fleetPage(w http.ResponseWriter, r *http.Request, op string) {
 		}
 		v.Booths = query("SELECT id,name FROM booths ORDER BY name")
 		if err == nil {
-			v.Outlets, err = c.outlets.ListOutlets(ctx)
+			v.Outlets, err = c.Attendance.ListOutlets(ctx)
 		}
 	default:
 		v.Mode = "list"
-		v.Outlets, err = c.outlets.ListOutlets(ctx)
+		v.Outlets, err = c.Attendance.ListOutlets(ctx)
 		v.Booths = query(fleetSummary)
 		if id := r.PathValue("id"); id != "" && err == nil {
 			v.Mode = "detail"

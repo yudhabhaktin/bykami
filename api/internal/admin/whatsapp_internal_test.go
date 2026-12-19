@@ -102,7 +102,7 @@ func newInternalWhatsApp(t *testing.T, clock *time.Time) internalWhatsApp {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake := &internalFake{qr: "data:image/png;base64,YQ==", jid: "6281234567890:12@s.whatsapp.net"}
+	fake := &internalFake{qr: "data:image/png;base64,YQ+b/w==", jid: "6281234567890:12@s.whatsapp.net"}
 	server := httptest.NewServer(fake.serve(t))
 	t.Cleanup(server.Close)
 	c.ConfigureFleet(&booths.Fleet{DB: db, Sender: booths.NewWuzAPI(server.URL, "fixture", server.Client()), GalleryBase: "https://gallery.bykami.id"}, nil)
@@ -157,7 +157,7 @@ func TestWhatsAppPairWindowClockAndExpiry(t *testing.T) {
 	w = fx.get("/whatsapp/pair")
 	if w.Code != 200 || w.Header().Get("Refresh") != "4; url=/whatsapp/pair" ||
 		!strings.Contains(w.Header().Get("Content-Security-Policy"), "img-src 'self' data:") ||
-		!strings.Contains(w.Body.String(), `src="data:image/png;base64,YQ=="`) {
+		!strings.Contains(w.Body.String(), `src="data:image/png;base64,YQ+b/w=="`) {
 		t.Fatalf("QR state = %d %q", w.Code, w.Header().Get("Refresh"))
 	}
 
@@ -197,6 +197,20 @@ func TestWhatsAppPairWindowClockAndExpiry(t *testing.T) {
 		!strings.Contains(w.Body.String(), "Mencoba lagi…") || w.Header().Get("Refresh") != "4; url=/whatsapp/pair" ||
 		strings.Contains(w.Header().Get("Content-Security-Policy"), "data:") {
 		t.Fatalf("unreachable pair = %d %q", w.Code, w.Header().Get("Refresh"))
+	}
+	fx.fake.mu.Lock()
+	fx.fake.statusCode = 0
+	fx.fake.mu.Unlock()
+
+	// A rejected token is terminal even while the window lasts.
+	fx.fake.mu.Lock()
+	fx.fake.statusCode = 401
+	fx.fake.mu.Unlock()
+	fx.c.waPair.start(owner, clock)
+	w = fx.get("/whatsapp/pair")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Token WhatsApp ditolak layanan.") ||
+		w.Header().Get("Refresh") != "" || strings.Contains(w.Header().Get("Content-Security-Policy"), "data:") {
+		t.Fatalf("rejected pair = %d %q", w.Code, w.Header().Get("Refresh"))
 	}
 	fx.fake.mu.Lock()
 	fx.fake.statusCode = 0

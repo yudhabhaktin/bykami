@@ -124,24 +124,6 @@
 {{else if eq $v.Mode "vendor"}}
   <form method="post" action="/booth-vendor">{{template "fleet-csrf" .}}{{template "fleet-password" .}}<button>Siapkan unggahan</button></form>
   {{range $v.Packs}}<div class="card"><h2>{{.name}} · {{.version}}</h2><p>{{.uploaded_by}} · {{.uploaded}} UTC</p><code>{{.sha256}}</code></div>{{end}}
-{{else if eq $v.Mode "outlets"}}
-  <p>Perubahan juga berlaku di Absensi. Nonaktifkan outlet yang memiliki riwayat.</p>
-  <details class="card"><summary>Tambah outlet</summary>
-  <form method="post" action="/outlets">{{template "fleet-csrf" .}}
-    <label>Kode<input name="code" pattern="[a-z0-9][a-z0-9\-]{1,31}" required></label><label>Nama<input name="name" required></label>
-    <label>Alamat<input name="address"></label><label>Zona waktu<input name="timezone" value="Asia/Jakarta" required></label>
-    <label>Lintang<input type="number" step="any" name="latitude" required></label><label>Bujur<input type="number" step="any" name="longitude" required></label>
-    <label>Aktif<input type="checkbox" name="active" value="yes" checked></label><button>Buat outlet</button>
-  </form></details>
-  {{range $v.Outlets}}<details class="card"><summary>{{.Name}} · {{.Code}} · {{.Timezone}} {{if not .IsActive}}· Nonaktif{{end}}</summary>
-  <form method="post" action="/outlets/{{.ID}}">{{template "fleet-csrf" $}}
-    <label>Kode<input name="code" value="{{.Code}}" required></label><label>Nama<input name="name" value="{{.Name}}" required></label>
-    <label>Alamat<input name="address" value="{{.Address}}"></label><label>Zona waktu<input name="timezone" value="{{.Timezone}}" required></label>
-    <label>Lintang<input type="number" step="any" name="latitude" value="{{.Latitude}}" required></label><label>Bujur<input type="number" step="any" name="longitude" value="{{.Longitude}}" required></label>
-    <label>Aktif<input type="checkbox" name="active" value="yes" {{if .IsActive}}checked{{end}}></label><button>Simpan</button>
-  </form>
-  <form method="post" action="/outlets/{{.ID}}/delete">{{template "fleet-csrf" $}}<label>Hapus outlet dan shift bawaan<input type="checkbox" name="confirm" value="yes" required></label><button>Hapus</button></form>
-  </details>{{end}}
 {{end}}
 </div>
 {{template "foot" .}}

@@ -51,7 +51,11 @@ func TestFleetConsole(t *testing.T) {
 	for _, path := range []string{"/outlets", "/booth-releases", "/booth-vendor", "/booth-settings"} {
 		page(path)
 	}
-	in := url.Values{"name": {"Test"}, "code": {"test-id"}, "latitude": {"-7"}, "longitude": {"112"}, "timezone": {"Asia/Jakarta"}, "active": {"yes"}}
+	in := url.Values{
+		"name": {"Test"}, "code": {"test-id"}, "latitude": {"-7"}, "longitude": {"112"},
+		"timezone": {"Asia/Jakarta"}, "radius_meters": {"75"}, "max_accuracy_meters": {"100"},
+		"checkin_open_before_minutes": {"60"},
+	}
 	post("/outlets", in, 303)
 	ctx := context.Background()
 	list, err := svc.ListOutlets(ctx)
@@ -78,7 +82,11 @@ func TestFleetConsole(t *testing.T) {
 	if !strings.Contains(page(path), "Desk") {
 		t.Fatal("detail")
 	}
-	post("/outlets/"+list[0].ID+"/delete", url.Values{"confirm": {"yes"}}, 409)
+	// The outlet editor (#122) redirects conflicts back to the list with an err.
+	deleteBlocked := post("/outlets/"+list[0].ID+"/delete", url.Values{"confirm": {"yes"}}, 303)
+	if loc, parseErr := url.Parse(deleteBlocked.Header().Get("Location")); parseErr != nil || loc.Query().Get("err") == "" {
+		t.Fatalf("linked outlet delete = %q", deleteBlocked.Header().Get("Location"))
+	}
 	confirm := func(target string, form url.Values) string {
 		t.Helper()
 		form.Set("password", f.password)

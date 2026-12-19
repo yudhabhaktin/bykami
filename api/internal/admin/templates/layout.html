@@ -1956,6 +1956,16 @@ table.data-table tr:target { background: var(--accent-soft); }
   .cal-filter-actions button, .cal-filter-actions .button { flex: 1 1 140px; }
 }
 
+
+.outlet-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; }
+.outlet-actions, .outlet-check { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.outlet-check, .outlet-actions a, .outlet-panel summary { min-height:48px; margin:0; cursor:pointer; }
+.outlet-actions a { display:inline-flex; align-items:center; }
+.outlet-panel summary { line-height:48px; font-weight:600; }
+.outlet-panel { margin-bottom:16px; overflow-wrap:anywhere; --control-h:48px; }
+.outlet-panel button { min-height:48px; }
+.outlet-grid label { min-width:0; }
+.outlet-check input { width:20px; height:20px; }
 </style>
 </head>
 <body>
@@ -1978,6 +1988,7 @@ table.data-table tr:target { background: var(--accent-soft); }
         {{if .CanManage}}<a href="/whatsapp"{{if eq .Nav "whatsapp"}} aria-current="page"{{end}}>WhatsApp</a>{{end}}
         <a href="/frames"{{if eq .Nav "frames"}} aria-current="page"{{end}}>Frame</a>
         <a href="/master-data"{{if eq .Nav "master-data"}} aria-current="page"{{end}}>Master data</a>
+        {{if and .CanManage .AttendanceEnabled}}<a href="/outlets"{{if eq .Nav "absensi"}} aria-current="page"{{end}}>Absensi</a>{{end}}
         <a href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Pengaturan</a>
         {{if .CanManage}}<a href="/operators"{{if eq .Nav "operators"}} aria-current="page"{{end}}>Operator</a>{{end}}
       </nav>

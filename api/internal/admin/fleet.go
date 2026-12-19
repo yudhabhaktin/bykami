@@ -10,8 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,7 +22,11 @@ import (
 
 func (c *Console) ConfigureFleet(f *booths.Fleet, outlets *attendance.Service) {
 	c.fleet = f
-	c.outlets = outlets
+	if outlets != nil {
+		// The outlet editor (#122) reads the embedded GoogleLogin.Attendance
+		// field; keep both references on the same service.
+		c.Attendance = outlets
+	}
 }
 
 func (c *Console) fleetRoutes(m *http.ServeMux) {
@@ -39,11 +41,11 @@ func (c *Console) fleetRoutes(m *http.ServeMux) {
 	for _, path := range []string{"/booths", "/booths/{id}", "/booth-settings"} {
 		m.HandleFunc("GET "+path, c.staffOnly(c.fleetPage))
 	}
-	for _, path := range []string{"/outlets", "/booth-releases", "/booth-vendor"} {
+	for _, path := range []string{"/booth-releases", "/booth-vendor"} {
 		m.HandleFunc("GET "+path, c.managerOnly(c.fleetPage))
 	}
 	m.HandleFunc("GET /booth-diagnostics/{id}", c.staffOnly(c.downloadDiagnostics))
-	for _, path := range []string{"/booths", "/booths/{id}/enroll", "/booths/{id}/revoke", "/booths/{id}/outlet", "/booths/{id}/devices", "/booths/{id}/release", "/booth-releases/refresh", "/booth-releases/{v}/channel", "/booth-vendor", "/outlets", "/outlets/{id}", "/outlets/{id}/delete"} {
+	for _, path := range []string{"/booths", "/booths/{id}/enroll", "/booths/{id}/revoke", "/booths/{id}/outlet", "/booths/{id}/devices", "/booths/{id}/release", "/booth-releases/refresh", "/booth-releases/{v}/channel", "/booth-vendor"} {
 		m.HandleFunc("POST "+path, c.managerOnly(c.fleetWrite))
 	}
 	m.HandleFunc("POST /booths/{id}/commands", c.staffOnly(c.fleetWrite))
@@ -230,9 +232,6 @@ func (c *Console) fleetWrite(w http.ResponseWriter, r *http.Request, op string) 
 		}
 		err = c.uploadVendor(r, op)
 		back = "/booth-vendor"
-	case "POST /outlets", "POST /outlets/{id}", "POST /outlets/{id}/delete":
-		err = c.saveOutlet(r, id)
-		back = "/outlets"
 	default:
 		http.NotFound(w, r)
 		return
@@ -243,8 +242,6 @@ func (c *Console) fleetWrite(w http.ResponseWriter, r *http.Request, op string) 
 	}
 	c.redirect(w, r, back)
 }
-
-var outletSlug = regexp.MustCompile("^[a-z0-9][a-z0-9-]{1,31}$")
 
 func (c *Console) place(ctx context.Context, id, name, outlet, placement string, create bool) error {
 	// Check active status and slug compatibility in the assignment itself
@@ -265,46 +262,6 @@ func (c *Console) place(ctx context.Context, id, name, outlet, placement string,
 		return booths.ErrInvalid
 	}
 	return nil
-}
-
-func (c *Console) saveOutlet(r *http.Request, id string) error {
-	ctx := r.Context()
-	f := r.PostFormValue
-	if r.Pattern == "POST /outlets/{id}/delete" {
-		// Never cascade away staff assignments or multiple shifts.
-		if f("confirm") != "yes" {
-			return booths.ErrInvalid
-		}
-		res, err := c.fleet.DB.ExecContext(ctx, `DELETE FROM outlets WHERE id=?
- AND NOT EXISTS(SELECT 1 FROM attendance_outlet_assignments WHERE outlet_id=outlets.id)
- AND NOT EXISTS(SELECT 1 FROM attendance_shift_staff a JOIN attendance_shifts s ON a.shift_id=s.id WHERE s.outlet_id=outlets.id)
- AND (SELECT count(*) FROM attendance_shifts WHERE outlet_id=outlets.id)<=1`, id)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return sql.ErrNoRows
-		}
-		return nil
-	}
-	code, name, address, zone, active := strings.ToLower(f("code")), f("name"), f("address"), f("timezone"), f("active") == "yes"
-	lat, e1 := strconv.ParseFloat(f("latitude"), 64)
-	lon, e2 := strconv.ParseFloat(f("longitude"), 64)
-	if e1 != nil || e2 != nil || !outletSlug.MatchString(code) || zone == "" {
-		return booths.ErrInvalid
-	}
-	if _, err := time.LoadLocation(zone); err != nil {
-		return booths.ErrInvalid
-	}
-	in := attendance.OutletInput{Code: &code, Name: &name, Address: &address, Timezone: &zone, Latitude: &lat, Longitude: &lon, IsActive: &active}
-	// Console operators have no attendance_users id. The service accepts a
-	// null audit actor and maintains the default shift and attendance settings.
-	if id == "" {
-		_, err := c.outlets.CreateOutlet(ctx, "", in)
-		return err
-	}
-	_, err := c.outlets.UpdateOutlet(ctx, "", id, in)
-	return err
 }
 
 func (c *Console) uploadVendor(r *http.Request, op string) error {
