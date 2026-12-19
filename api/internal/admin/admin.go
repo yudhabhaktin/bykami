@@ -273,6 +273,7 @@ func (c *Console) Handler() http.Handler {
 
 	if c.Attendance != nil {
 		c.outletRoutes(mux)
+		c.staffRoutes(mux)
 	}
 
 	// Operator management. Protected by managerOnly: only an operator with
@@ -346,6 +347,7 @@ func brandAsset(name, mime string) http.Handler {
 // keeping them in separate types means remembering to populate them separately.
 type page struct {
 	outletPage
+	staffPage
 	Install           installView
 	WhatsApp          whatsappView
 	Fleet             fleetView
@@ -365,6 +367,8 @@ type page struct {
 	Nav       string
 	MainClass string
 	AuthPage  bool
+	// AbsensiTab marks the active item in the shared Absensi sub-nav.
+	AbsensiTab string
 
 	// Login. Enrolled is whether any credential exists at all — none means
 	// the console cannot be signed in to by anybody, and the page says which
@@ -1264,6 +1268,8 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 	case "masterdata.html":
 		return "master-data", "shell--wide", false
 	case "outlets.html", "outlet-edit.html":
+		return "absensi", "shell--wide", false
+	case "staff.html", "staff-edit.html":
 		return "absensi", "shell--wide", false
 	case "operators.html":
 		return "operators", "shell--wide", false

@@ -1966,6 +1966,16 @@ table.data-table tr:target { background: var(--accent-soft); }
 .outlet-panel button { min-height:48px; }
 .outlet-grid label { min-width:0; }
 .outlet-check input { width:20px; height:20px; }
+.absensi-subnav, .staff-tabs { margin-bottom:16px; }
+.absensi-subnav a[aria-current="page"], .staff-tabs a[aria-current="page"] {
+  font-weight:600;
+  text-decoration:underline;
+  text-underline-offset:4px;
+}
+.shift-assign { display:grid; gap:12px; margin-top:8px; }
+.assign-group { display:grid; gap:4px; }
+.staff-badges { display:flex; flex-wrap:wrap; gap:6px; }
+.staff-badges .state { margin:0; }
 </style>
 </head>
 <body>
@@ -2035,4 +2045,11 @@ table.data-table tr:target { background: var(--accent-soft); }
 {{define "messages"}}
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
+{{end}}
+
+{{define "absensi-subnav"}}
+<nav class="outlet-actions absensi-subnav" aria-label="Absensi">
+  <a href="/outlets"{{if eq .AbsensiTab "outlet"}} aria-current="page"{{end}}>Outlet</a>
+  <a href="/staff"{{if eq .AbsensiTab "staff"}} aria-current="page"{{end}}>Staf</a>
+</nav>
 {{end}}

@@ -1,0 +1,72 @@
+{{define "staff-edit.html"}}
+{{template "staff-head" .}}
+<div class="card outlet-panel">
+  <p class="small muted">Email Google: {{email .StaffUser.User.Email}}</p>
+  <div class="staff-badges">
+    {{if .StaffUser.ManagerConsole}}<span class="state on">manajer konsol</span>{{end}}
+    {{if .StaffUser.ConsoleDisabled}}<span class="state danger">akses konsol dinonaktifkan</span>{{else if .StaffUser.ConsoleLinked}}<span class="state off">operator konsol</span>{{end}}
+    {{if .StaffUser.User.HasAttendance}}<span class="state warn">punya riwayat</span>{{end}}
+  </div>
+  {{if eq .StaffUser.User.Status "PENDING"}}
+  <p class="notice warn">Akun Google baru mendaftar dan menunggu persetujuan. Periksa email lalu setujui.</p>
+  {{end}}
+  <form method="post" action="/staff/{{.StaffUser.User.ID}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="shift_ids_sent" value="1">
+    <div class="outlet-grid">
+      <label>Nama lengkap<input name="full_name" value="{{.StaffUser.User.FullName}}"></label>
+      <label>Kode staf<input name="employee_code" value="{{.StaffUser.User.EmployeeCode}}" placeholder="STF-001"></label>
+      <label>Peran
+        <select name="role">
+          <option value="STAFF"{{if eq .StaffUser.User.Role "STAFF"}} selected{{end}}>Staf</option>
+          <option value="ADMIN"{{if eq .StaffUser.User.Role "ADMIN"}} selected{{end}}>Admin</option>
+        </select>
+        <span class="small muted">Admin = akses manajer penuh di admin.bykami.id (harga, booking, operator) saat login Google konsol diaktifkan.</span>
+      </label>
+      <label>Status
+        <select name="status">
+          <option value="PENDING"{{if eq .StaffUser.User.Status "PENDING"}} selected{{end}}>Menunggu</option>
+          <option value="ACTIVE"{{if eq .StaffUser.User.Status "ACTIVE"}} selected{{end}}>Aktif</option>
+          <option value="DISABLED"{{if eq .StaffUser.User.Status "DISABLED"}} selected{{end}}>Nonaktif</option>
+        </select>
+      </label>
+    </div>
+    {{template "staff-shift-picker" .}}
+    <div class="outlet-actions mt-4">
+      <button type="submit">Simpan perubahan</button>
+    </div>
+  </form>
+</div>
+{{if eq .StaffUser.User.Status "PENDING"}}
+<div class="card outlet-panel">
+  <form method="post" action="/staff/{{.StaffUser.User.ID}}/approve">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Setujui &amp; aktifkan</button>
+  </form>
+</div>
+{{end}}
+<section class="card outlet-panel">
+  <h2>Hapus akses</h2>
+  <p class="small muted">Cabut akses {{.StaffUser.User.Email}}? Semua sesi diakhiri, shift dilepas, dan status menjadi Nonaktif. Riwayat absensi tetap tersimpan.</p>
+  <form method="post" action="/staff/{{.StaffUser.User.ID}}/revoke">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="outlet-check"><input type="checkbox" name="confirm" required value="yes">Cabut akses {{.StaffUser.User.Email}}</label>
+    <button class="danger" type="submit">Hapus akses</button>
+  </form>
+</section>
+<section class="card outlet-panel">
+  <h2>Hapus permanen</h2>
+  {{if .StaffUser.User.HasAttendance}}
+  <p class="small muted">Punya riwayat absensi — penghapusan permanen tidak tersedia; gunakan &ldquo;Hapus akses&rdquo;.</p>
+  <button class="danger" type="button" disabled>Hapus permanen</button>
+  {{else}}
+  <p class="small muted">Hapus permanen akun {{.StaffUser.User.Email}}? Tindakan ini tidak dapat dibatalkan.</p>
+  <form method="post" action="/staff/{{.StaffUser.User.ID}}/delete">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="outlet-check"><input type="checkbox" name="confirm" required value="yes">Hapus permanen {{.StaffUser.User.Email}}</label>
+    <button class="danger" type="submit">Hapus permanen</button>
+  </form>
+  {{end}}
+</section>
+{{template "foot" .}}
+{{end}}
