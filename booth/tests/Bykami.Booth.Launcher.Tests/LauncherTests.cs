@@ -343,7 +343,7 @@ public sealed class LauncherProcessTests
     [Fact]
     public async Task VersionPrintsLauncherVersion()
     {
-        Assert.Equal("1.0.0", LauncherInfo.Version);
+        Assert.Equal("1.0.1", LauncherInfo.Version);
         Assert.True(Version.TryParse(LauncherInfo.Version, out Version? parsed));
         Assert.Equal(3, parsed!.ToString().Split('.').Length);
         ProcessResult result = await LauncherCli.RunAsync(["--version"]);

@@ -46,7 +46,7 @@ Gate: 4R, strip, 6×8 printed and measured; paper-out/door-open observed; DEVMOD
 ## Stage 6 — OTA, installer, lockdown (2–3 pw)
 - `booth.yml` release workflow, signer, updater state machine, Launcher, install-booth.ps1, Assigned Access, hardening (no BitLocker).
 Gate: update drills (a)–(i) logged; fresh-PC install timed; no live session interrupted.
-- Status: 6c-1a (signer + release job), 6c-1b1 (Launcher, Supervisor `--self-test`, release-key placeholder) and 6c-1b2 (Supervisor updater, `state/update.json`, `--restart-service`) have landed; updates fail closed until the owner fills `ReleaseKeys.ReleasePublicKeyPem`. Remaining: 6c-2 installer/Assigned Access/hardening/SCM failure actions and the real-hardware drills.
+- Status: 6c-1a (signer + release job), 6c-1b1 (Launcher, Supervisor `--self-test`, release-key placeholder) and 6c-1b2 (Supervisor updater, `state/update.json`, `--restart-service`) have landed; updates fail closed until the owner fills `ReleaseKeys.ReleasePublicKeyPem`. Stage 6c-2 adds [first install, enrollment, Assigned Access, hardening and SCM recovery](../installer/README.md). Owner gates include key distribution, physical kiosk and printer checks, and drills (a)–(i).
 
 ## Stage 7 — pilot and cutover (after a payment-path decision)
 - Pilot 1 booth (≥300 sessions or 14 days) once a payment path exists (Xendit, or a cashier/staff-unlock provider); reconcile payments/prints/ledger.

@@ -7,5 +7,5 @@ public static class LauncherInfo
     /// <c>booth/version.txt</c> plus the workflow run number; the Launcher
     /// identifies a build by its <c>launcher_sha256</c> in the manifest.
     /// </summary>
-    public const string Version = "1.0.0";
+    public const string Version = "1.0.1";
 }

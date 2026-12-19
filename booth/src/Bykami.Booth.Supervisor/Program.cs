@@ -78,7 +78,7 @@ internal static class Program
     {
         try
         {
-            if (args.Length < 2 || args[1].Trim().Length != 8)
+            if (args.Length < 2 || !EnrollmentCode.TryNormalize(args[1], out string code))
                 throw new ArgumentException();
             string root = SupervisorOptions.ResolveRoot(args);
             if (!SupervisorOptions.TryParseApiBaseUrl(DeviceSettings.Load(root).ApiBaseUrl, out var url))
@@ -92,7 +92,7 @@ internal static class Program
             {
                 Component = BoothComponent.Supervisor, BaseUrl = url, Version = options.SupervisorVersion
             });
-            var result = await api.EnrollAsync(args[1].Trim(), SupervisorInfo.Machine(options));
+            var result = await api.EnrollAsync(code, SupervisorInfo.Machine(options));
             var outlet = result.Outlet;
             (store ?? new DpapiCredentialStore(root)).Save(new BoothCredential(result.BoothId, result.Token,
                 new CredentialOutlet(outlet.Id, outlet.Code, outlet.Timezone), DateTimeOffset.UtcNow));

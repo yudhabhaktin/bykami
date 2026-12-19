@@ -22,7 +22,20 @@ internal static class LauncherRunner
             startInfo.ArgumentList.Add("--root");
             startInfo.ArgumentList.Add(File.ReadAllText(marker).Trim());
         }
-        foreach (string arg in forwardedArgs) startInfo.ArgumentList.Add(arg);
+        foreach (string arg in forwardedArgs)
+        {
+            if (arg == "--kiosk" && OperatingSystem.IsWindows())
+            {
+                // Assigned Access starts us in the kiosk profile. HKCU during setup
+                // would instead change the technician's notification preferences.
+                const string settings = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion";
+                Microsoft.Win32.Registry.SetValue(settings + @"\PushNotifications", "ToastEnabled", 0);
+                Microsoft.Win32.Registry.SetValue(settings + @"\ContentDeliveryManager", "SoftLandingEnabled", 0);
+                Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\TabletTip\1.7",
+                    "EnableDesktopModeAutoInvoke", 0);
+            }
+            else startInfo.ArgumentList.Add(arg);
+        }
         using Process process = Process.Start(startInfo)
             ?? throw new InvalidOperationException($"could not start App: {appPath}");
         process.WaitForExit();

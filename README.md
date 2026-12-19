@@ -311,6 +311,7 @@ what is waiting on somebody.
 |---|---|
 | `design/platform-architecture.md` | Vertical map, subdomain strategy, shared identity + loyalty, SEO approach |
 | `design/kiosk.md` | The booth: capture, print, delivery, the franchise argument, the competitive read |
+| [Native booth installer](booth/installer/README.md) | Windows pilot setup, enrollment, kiosk and return to Go |
 | `design/native-booth.md` | Native Windows .NET booth rewrite: decision record, pointing at `booth/docs/` |
 | `design/infrastructure.md` | VPS memory budget, Cloudflare Tunnel, Terraform/Ansible split, CI/CD |
 | `design/booking-phase2.md` | Self-hosted booking to replace YouCanBook.me, QRIS via Xendit |

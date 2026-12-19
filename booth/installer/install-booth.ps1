@@ -19,7 +19,8 @@ function Invoke-Step([string]$Description, [scriptblock]$Action) {
     if (!$DryRun) { & $Action }
 }
 function Invoke-Checked {
-    $exe,$arguments = $args
+    $exe = $args[0]
+    $arguments = $args[1..($args.Count-1)]
     & $exe @arguments
     if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)" }
 }
@@ -30,6 +31,7 @@ function Assert-Version([string]$Value) {
 function Assert-Preflight {
     $identity = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if (!$identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run as administrator' }
+    if ($EnrollCode -and $EnrollCode.Trim() -notmatch '^[A-Za-z2-7]{8}$') { throw 'Expected 8 enrollment characters A-Z or 2-7' }
     $os = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     if ($os.EditionID -ne 'Professional' -or [int]$os.CurrentBuildNumber -lt 22621 -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
         throw 'Requires x64 Windows PowerShell on Windows 11 Pro build 22621 or newer'
@@ -46,6 +48,12 @@ function Assert-Preflight {
     }
     [void][TimeZoneInfo]::FindSystemTimeZoneById($TimeZone)
     if ((Get-TimeZone).Id -ne $TimeZone) { Write-Warning "Changing outlet time zone to $TimeZone" }
+    if (Test-Path -LiteralPath "$DataRoot\state") {
+        $existingState = Get-Item -LiteralPath "$DataRoot\state" -Force
+        if ($existingState.LinkType -ne 'Junction' -or @($existingState.Target)[0] -ne $state) {
+            throw 'Conflicting DataRoot\state. Inspect and preserve existing state before installation.'
+        }
+    }
     if (Get-Process Bykami.Booth.App,Bykami.Booth.Launcher -ErrorAction SilentlyContinue) { throw 'Sign out the kiosk first.' }
     foreach ($queue in $queues) {
         if (!(Get-Printer -Name $queue -ErrorAction SilentlyContinue)) { throw "Install DNP driver and create '$queue' first. See hil-printer.md." }
@@ -159,13 +167,12 @@ function Set-Hardening {
     $update = @{ SetActiveHours=1; ActiveHoursStart=6; ActiveHoursEnd=0
         DeferFeatureUpdates=1; DeferFeatureUpdatesPeriodInDays=30 }
     foreach ($item in $update.GetEnumerator()) { Set-PolicyValue "$policy\WindowsUpdate" $item.Key $item.Value }
+    Set-PolicyValue "$policy\Camera" AllowCamera 1
     Set-PolicyValue "$policy\AppPrivacy" LetAppsAccessCamera 1
     $camera = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam'
     if (!(Test-Path $camera)) { New-Item $camera -Force | Out-Null }
     Set-ItemProperty $camera -Name Value -Value Allow
     Set-PolicyValue "$policy\CloudContent" DisableSoftLanding 1
-    Set-PolicyValue "$policy\TabletPC" DisableTouchKeyboardAutoInvoke 1
-    Set-PolicyValue "$policy\CurrentVersion\PushNotifications" NoToastApplicationNotification 1
     foreach ($part in 'App','Supervisor','Launcher') {
         $wer = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Bykami.Booth.$part.exe"
         Set-PolicyValue $wer DumpCount 5
@@ -236,6 +243,9 @@ Invoke-Step "Secure $Root and versions (Users RX), state (Users read). Check exi
     Set-BoothDirectory $Root ReadAndExecute
     Set-BoothDirectory $versions ReadAndExecute
     Set-BoothDirectory $state Read
+    if (Test-Path -LiteralPath "$state\data-root") {
+        if ([IO.File]::ReadAllText("$state\data-root").Trim() -ne $DataRoot) { throw 'Existing installation uses another DataRoot' }
+    }
     if (Test-Path -LiteralPath "$state\update.json") {
         $prior = [IO.File]::ReadAllText("$state\update.json") | ConvertFrom-Json
         if ($prior.current -ne $Version -or $prior.pending -or $prior.stage -ne 'idle' -or
@@ -274,16 +284,29 @@ Invoke-Step "Promote verified release, copy $launcher, set current-version and d
     }
     if ([IO.Directory]::Exists($backup)) { [IO.Directory]::Delete($backup,$true) }
 }
-Invoke-Step "Prepare $DataRoot writable data directories, read-only secrets and device.json API $ApiBaseUrl" {
+Invoke-Step "Prepare $DataRoot writable data directories, read-only secrets, state junction and device.json API $ApiBaseUrl" {
     Set-BoothDirectory $DataRoot ReadAndExecute
     Set-BoothDirectory "$DataRoot\secrets" Read
+    # Expose the same atomic OTA state through the FR-OTA ProgramData path.
+    $aliasPath = "$DataRoot\state"
+    if (!(Test-Path -LiteralPath $aliasPath)) {
+        New-Item -ItemType Junction -Path $aliasPath -Target $state | Out-Null
+    }
     foreach ($dir in 'hot','sessions','unassigned','derived','sheets','clips','frames','logs') {
         Set-BoothDirectory "$DataRoot\$dir" Modify
     }
     $device = "$DataRoot\device.json"
+    if ([IO.File]::Exists($device) -and ((Get-Item -LiteralPath $device -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Unexpected device.json link'
+    }
     $settings = if ([IO.File]::Exists($device)) { [IO.File]::ReadAllText($device) | ConvertFrom-Json } else { [pscustomobject]@{} }
-    $settings | Add-Member -NotePropertyName api_base_url -NotePropertyValue $ApiBaseUrl -Force
-    [IO.File]::WriteAllText($device,($settings | ConvertTo-Json -Depth 50))
+    if ($settings.api_base_url -cne $ApiBaseUrl) {
+        $settings | Add-Member -NotePropertyName api_base_url -NotePropertyValue $ApiBaseUrl -Force
+        $newDevice = "$DataRoot\$([guid]::NewGuid()).json"
+        [IO.File]::WriteAllText($newDevice,($settings | ConvertTo-Json -Depth 50))
+        if ([IO.File]::Exists($device)) { [IO.File]::Replace($newDevice,$device,"$newDevice.bak"); [IO.File]::Delete("$newDevice.bak") }
+        else { [IO.File]::Move($newDevice,$device) }
+    }
 }
 Invoke-Step "Configure automatic LocalSystem BykamiBooth ($supervisor), failureflag 1, reset 3600, restart 5s/10s then Launcher --rollback 60s" {
     $verb = if (Get-Service BykamiBooth -ErrorAction SilentlyContinue) { 'config' } else { 'create' }
