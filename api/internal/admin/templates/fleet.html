@@ -34,8 +34,9 @@
   <p>Konfirmasi dalam 60 detik.</p>
   <form method="post" action="{{.ReauthTarget}}" {{if eq .ReauthTarget "/booth-vendor"}}enctype="multipart/form-data"{{end}}>
     {{template "fleet-csrf" .}}<input type="hidden" name="reauth" value="{{.ReauthToken}}">
-    {{if $v.Scope}}<input type="hidden" name="scope" value="{{$v.Scope}}">{{end}}{{if $v.ScopeID}}<input type="hidden" name="scope_id" value="{{$v.ScopeID}}">
-    {{end}}{{if $v.Body}}<textarea readonly rows="14" name="body">{{$v.Body}}</textarea>{{end}}
+    {{if $v.Scope}}<input type="hidden" name="scope" value="{{$v.Scope}}">{{end}}
+    {{if $v.ScopeID}}<input type="hidden" name="scope_id" value="{{$v.ScopeID}}">{{end}}
+    {{if $v.Body}}<textarea readonly rows="14" name="body">{{$v.Body}}</textarea>{{end}}
     {{if eq .ReauthTarget "/booth-vendor"}}
       <label>Manifest JSON <input type="file" name="manifest" required></label>
       <label>Tanda tangan <input type="file" name="signature" required></label>
@@ -101,7 +102,7 @@
   <p>Masukkan perubahan JSON. Kunci utama yang tidak dikirim tetap sama. Gunakan null untuk kembali ke nilai induk di outlet atau booth.</p>
   {{if not .CanManage}}<p>Staf dapat mengubah texts, opening_hours, closed_dates dan open_override.</p>{{end}}
   <form method="post" action="/booth-settings">{{template "fleet-csrf" .}}
-    <input type="hidden" name="scope" value="{{$v.Scope}}">{{end}}{{if $v.ScopeID}}<input type="hidden" name="scope_id" value="{{$v.ScopeID}}">
+    <input type="hidden" name="scope" value="{{$v.Scope}}"><input type="hidden" name="scope_id" value="{{$v.ScopeID}}">
     <textarea rows="18" name="body" aria-label="Konfigurasi JSON" required>{{$v.Body}}</textarea>
     {{if .CanManage}}<label>Kata sandi untuk perubahan yang memuat catalog<input type="password" name="password" autocomplete="current-password"></label>{{end}}
     <button>Terbitkan</button>

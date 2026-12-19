@@ -39,6 +39,9 @@ func TestFleetConsole(t *testing.T) {
 		}
 		return w.Body.String()
 	}
+	if !strings.Contains(page("/booth-settings"), "Konfigurasi JSON") {
+		t.Fatal("missing global editor")
+	}
 	csrf := csrfFrom(t, page("/booths"))
 	post := func(path string, form url.Values, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -84,6 +87,12 @@ func TestFleetConsole(t *testing.T) {
 		t.Helper()
 		form.Set("password", f.password)
 		w := post(target, form, 200)
+		if form.Get("scope_id") != "" && !strings.Contains(w.Body.String(), `name="scope_id" value="`+form.Get("scope_id")+`"`) {
+			t.Fatal("missing booth in confirmation")
+		}
+		if form.Get("body") != "" && !strings.Contains(w.Body.String(), `name="body"`) {
+			t.Fatal("missing body in confirmation")
+		}
 		match := regexp.MustCompile(`name="reauth" value="([^"]+)"`).FindStringSubmatch(w.Body.String())
 		if len(match) != 2 {
 			t.Fatal("missing reauth token")
@@ -147,6 +156,7 @@ func TestFleetConsole(t *testing.T) {
 	}
 	post(code, selectBooth, 403)
 	selectBooth.Set("reauth", confirm(code, selectBooth))
+	post(code, url.Values{"scope_id": {"different"}, "reauth": {selectBooth.Get("reauth")}}, 403)
 	result := post(code, selectBooth, 200)
 	command := html.UnescapeString(result.Body.String())
 	if result.Header().Get("Cache-Control") != "no-store" || !strings.Contains(command, base+stem+"-installer.zip") || !strings.Contains(command, "Expand-Archive") || !regexp.MustCompile(`install-booth.ps1'\) -EnrollCode '[A-Z2-7]{8}' -TimeZone 'SE Asia Standard Time'`).MatchString(command) {
@@ -167,6 +177,10 @@ func TestFleetConsole(t *testing.T) {
 		case "GET /session/status":
 			fmt.Fprintf(w, `{"data":{"connected":%t,"loggedIn":%t,"jid":"demo"}}`, state.Load() > 0, state.Load() == 2)
 		case "GET /session/qr":
+			if state.Load() == 3 {
+				fmt.Fprint(w, `{"data":{"qrcode":""}}`)
+				return
+			}
 			if state.Load() != 1 {
 				t.Error("unexpected QR")
 			}
@@ -207,6 +221,13 @@ func TestFleetConsole(t *testing.T) {
 	if status.Code != 200 || status.Header().Get("Cache-Control") != "no-store" || strings.TrimSpace(status.Body.String()) != `{"configured":true,"connected":true,"loggedIn":false,"jid":"demo"}` {
 		t.Fatal("status")
 	}
+	if f.get(t, wa+"?edit=1", session).Header().Get("Refresh") != "" {
+		t.Fatal("editing refresh")
+	}
+	state.Store(3)
+	if !strings.Contains(page(wa), "Mencoba menyiapkan QR") {
+		t.Fatal("QR pending")
+	}
 	state.Store(2)
 	if got := page(wa); strings.Contains(got, qr) || !strings.Contains(got, "WhatsApp terhubung") {
 		t.Fatal("logged in")
@@ -222,6 +243,7 @@ func TestFleetConsole(t *testing.T) {
 	save := url.Values{"body": {"Lihat {link}"}}
 	post(wa+"/template", save, 403)
 	save.Set("reauth", confirm(wa+"/template", save))
+	post(wa+"/template", url.Values{"body": {"modified {link}"}, "reauth": {save.Get("reauth")}}, 403)
 	checkFlash("/template", save, "Pesan disimpan")
 	checkFlash("/test", url.Values{"phone": {"bad"}}, "tidak valid")
 	number := url.Values{"phone": {"081234567890"}}

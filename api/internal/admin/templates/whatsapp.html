@@ -17,7 +17,8 @@
 {{if $v.QR}}<p>Pindai kode QR dari menu Perangkat tertaut di WhatsApp.</p>
 <img src="{{$v.QR}}" alt="Kode QR WhatsApp" style="max-width:100%">
 {{else}}<p>Mencoba menyiapkan QR…</p>{{end}}
-<p>Halaman diperbarui setiap 5 detik. Jika sesi berakhir, mulai sesi lagi.</p>
+{{if $v.Refresh}}<p>Halaman diperbarui setiap 5 detik. <a href="/whatsapp?edit=1">Jeda untuk mengedit pesan</a></p>{{end}}
+<p>Jika sesi berakhir, mulai sesi lagi.</p>
 {{else}}<p class="notice">WhatsApp terhubung.</p>{{end}}
 {{if $v.LoggedIn}}<form method="post" action="/whatsapp/logout">{{template "fleet-csrf" .}}{{template "fleet-password" .}} <button>Keluar</button></form>{{end}}
 {{end}}

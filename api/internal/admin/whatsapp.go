@@ -13,9 +13,9 @@ import (
 
 type whatsappView struct {
 	booths.SessionStatus
-	Configured, Unavailable bool
-	QR                      template.URL
-	Body                    string
+	Configured, Unavailable, Refresh bool
+	QR                               template.URL
+	Body                             string
 }
 
 func (c *Console) whatsappStatus(w http.ResponseWriter, r *http.Request, op string) {
@@ -51,7 +51,10 @@ func (c *Console) whatsappPage(w http.ResponseWriter, r *http.Request, op string
 			if err == nil && rasterQR.MatchString(qr) {
 				v.QR = template.URL(qr)
 			}
-			w.Header().Set("Refresh", "5; url=/whatsapp")
+			v.Refresh = !r.URL.Query().Has("edit")
+			if v.Refresh {
+				w.Header().Set("Refresh", "5; url=/whatsapp")
+			}
 		}
 	}
 	q := r.URL.Query()
