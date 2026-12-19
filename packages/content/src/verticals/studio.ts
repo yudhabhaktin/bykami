@@ -52,16 +52,28 @@ export const studio: Vertical = {
     // recency would have picked the wrong one — the captions are newer and they
     // are the ones that are wrong. The owner settled it: Jajag.
     //
-    // Still no postal code. It is printed nowhere and a guessed one is a fake,
-    // which is why the field is optional rather than filled in.
+    // The 68486 postcode was added 2026-12-19 from the owner-run Google Maps
+    // listing, whose address prints "Sumberjaya, Wringin Agung, Kec. Gambiran,
+    // … 68486" — the village spelling the owner rejected in favour of Jajag.
+    // 68486 covers the Gambiran area so the number stands, but the listing's
+    // street line still disagrees with this address and belongs corrected on
+    // Google's side, not copied here.
     address: verified(
       {
         streetAddress: "Jalan Yos Sudarso, Jajag Barat (Hotel Surya)",
-        addressLocality: "Jajag, Gambiran",
-        addressRegion: "Banyuwangi, Jawa Timur",
+        addressLocality: "Jajag, Gambiran, Banyuwangi",
+        addressRegion: "Jawa Timur",
+        postalCode: "68486",
         addressCountry: "ID" as const,
       },
-      "owner, 2026-08-09 — confirmed Jajag against the Wringinagung in the TikTok captions",
+      "owner, 2026-08-09 — confirmed Jajag against the Wringinagung in the TikTok captions; 2026-12-19 — `addressRegion` corrected to the province and the 68486 postcode added from the owner-run Google Maps listing",
+    ),
+    // Resolved from the share link the owner supplied (2026-12-19): the pin is
+    // the studio door, -8.4341371 114.1783316. Read off the resolved URL, not
+    // typed from a map glance — the same coordinates the link redirect lands on.
+    geo: verified(
+      { latitude: -8.4341371, longitude: 114.1783316 },
+      "resolved from the owner-supplied Google Maps link, 2026-12-19",
     ),
     // The pin the studio itself sent customers to, off the booking pages'
     // location field. Two pins were configured, one per calendar, and they are

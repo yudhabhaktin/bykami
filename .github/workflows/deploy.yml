@@ -153,8 +153,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # The root's hub derives its "mulai" prices from the same studio
+      # catalogue, so it must read the live file too — otherwise an admin price
+      # edit reaches studio.bykami.id and leaves the hub quoting the old one.
       - name: Pull studio catalog
-        if: matrix.site == 'studio' && github.ref == 'refs/heads/main'
+        if: (matrix.site == 'studio' || matrix.site == 'root') && github.ref == 'refs/heads/main'
         env:
           CATALOG_URL: https://app.bykami.id
           CATALOG_BUILD: ${{ github.run_id }}

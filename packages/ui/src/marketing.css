@@ -30,6 +30,10 @@ body:has(.marketing-home) :focus-visible {
 
 .marketing-home .ic { display: inline-block; flex: none; vertical-align: -0.16em; }
 
+/* Chrome links get a press state too — the rest of the page already has one. */
+.site-header a:active,
+.site-footer a:active { opacity: .72; }
+
 .marketing-home > section {
   margin-bottom: clamp(64px, 8vw, 108px);
   scroll-margin-top: 80px;
@@ -147,6 +151,7 @@ body:has(.marketing-home) :focus-visible {
 .marketing-home .hero-strip .perfs { fill: currentColor; }
 
 .marketing-home .hero-art > img,
+.marketing-home .hero-art > picture,
 .marketing-home .hero-art > .print,
 .marketing-home .hero-art > .vector-print { position: relative; z-index: 1; }
 
@@ -157,7 +162,9 @@ body:has(.marketing-home) :focus-visible {
 /* ---------- Print-framed photography ---------- */
 
 .marketing-home .hero-art > img,
+.marketing-home .hero-art > picture > img,
 .marketing-home .photos > div > img,
+.marketing-home .photos > div > picture > img,
 .marketing-home .print {
   display: block;
   width: 100%;
@@ -168,7 +175,12 @@ body:has(.marketing-home) :focus-visible {
   box-shadow: 0 2px 4px #18161412, 0 14px 30px -10px #372a1c35;
 }
 
-.marketing-home .print > img { display: block; width: 100%; height: auto; }
+.marketing-home .print > img,
+.marketing-home .print > picture > img { display: block; width: 100%; height: auto; }
+
+/* <picture> is the grid cell now, so the span rules have to name it too. */
+.marketing-home .hero-art > picture,
+.marketing-home .photos > div > picture { display: block; }
 
 .marketing-home .photos > div {
   display: grid;
@@ -177,8 +189,10 @@ body:has(.marketing-home) :focus-visible {
   align-items: center;
 }
 
-.marketing-home .photos > div > img { grid-column: span 2; }
-.marketing-home .photos > div > img:nth-child(-n + 2) { grid-column: span 3; }
+.marketing-home .photos > div > img,
+.marketing-home .photos > div > picture { grid-column: span 2; }
+.marketing-home .photos > div > img:nth-child(-n + 2),
+.marketing-home .photos > div > picture:nth-child(-n + 2) { grid-column: span 3; }
 
 /* ---------- Split sections ---------- */
 
@@ -313,10 +327,12 @@ body:has(.marketing-home) :focus-visible {
   text-decoration: none;
   font-weight: 600;
   text-align: center;
-  transition: color 160ms cubic-bezier(.2, 0, 0, 1), box-shadow 160ms cubic-bezier(.2, 0, 0, 1);
+  transition: color 160ms cubic-bezier(.2, 0, 0, 1), box-shadow 160ms cubic-bezier(.2, 0, 0, 1), transform 80ms cubic-bezier(.2, 0, 0, 1);
 }
 
 .marketing-home .packages .tabs a .ic { flex: none; }
+
+.marketing-home .packages .tabs a:active { transform: translateY(1px); }
 
 .marketing-home .packages .tabs a:hover,
 .marketing-home .packages .tabs [aria-selected="true"] {
@@ -458,8 +474,10 @@ body:has(.marketing-home) :focus-visible {
   .marketing-home .hero-art { margin-top: 26px; }
 
   .marketing-home .photos > div { grid-template-columns: 1fr 1fr; }
-  .marketing-home .photos > div > img:nth-child(n) { grid-column: span 1; }
-  .marketing-home .photos > div > img:first-child { grid-column: span 2; }
+  .marketing-home .photos > div > img:nth-child(n),
+  .marketing-home .photos > div > picture:nth-child(n) { grid-column: span 1; }
+  .marketing-home .photos > div > img:first-child,
+  .marketing-home .photos > div > picture:first-child { grid-column: span 2; }
 
   .marketing-home h2 { margin-bottom: 22px; }
 }

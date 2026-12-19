@@ -1,7 +1,8 @@
 ---
-import { byId } from "@bykami/content";
+import { byId, studioGoogleReviews } from "@bykami/content";
 import BaseLayout from "@bykami/ui/BaseLayout.astro";
 import Faq from "@bykami/ui/Faq.astro";
+import Reviews from "@bykami/ui/Reviews.astro";
 import HeroStrip from "@bykami/ui/HeroStrip.astro";
 import Icon from "@bykami/ui/Icon.astro";
 import SiteFooter from "@bykami/ui/SiteFooter.astro";
@@ -65,7 +66,10 @@ const [hero, ...prints] = gallery;
       </div>
       <div class="hero-art">
         <HeroStrip />
-        <img {...hero} srcset="/img/studio-01-480.jpg 480w, /img/studio-01.jpg 900w" sizes="(max-width: 760px) calc(100vw - 40px), 472px" width="900" height="1125" fetchpriority="high" />
+        <picture>
+          <source type="image/webp" srcset="/img/studio-01-480.webp 480w, /img/studio-01.webp 900w" sizes="(max-width: 760px) calc(100vw - 40px), 472px" />
+          <img {...hero} srcset="/img/studio-01-480.jpg 480w, /img/studio-01.jpg 900w" sizes="(max-width: 760px) calc(100vw - 40px), 472px" width="900" height="1125" fetchpriority="high" />
+        </picture>
       </div>
     </section>
 
@@ -79,7 +83,12 @@ const [hero, ...prints] = gallery;
           const sizes = i < 2
             ? "(max-width: 760px) 90vw, (max-width: 1024px) 46vw, 520px"
             : "(max-width: 760px) 48vw, (max-width: 1024px) 30vw, 338px";
-          return <img {...photo} srcset={`${base}-360.jpg 360w, ${base}-600.jpg 600w, ${photo.src} 900w`} sizes={sizes} width="900" height="1125" loading="lazy" />;
+          return (
+            <picture>
+              <source type="image/webp" srcset={`${base}-360.webp 360w, ${base}-600.webp 600w, ${base}.webp 900w`} sizes={sizes} />
+              <img {...photo} srcset={`${base}-360.jpg 360w, ${base}-600.jpg 600w, ${photo.src} 900w`} sizes={sizes} width="900" height="1125" loading="lazy" />
+            </picture>
+          );
         })}
       </div>
     </section>
@@ -116,6 +125,8 @@ const [hero, ...prints] = gallery;
         </li>
       </ol>
     </section>
+
+    <Reviews reviews={studioGoogleReviews} />
 
     <Faq vertical={vertical} />
   </div>

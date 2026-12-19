@@ -28,11 +28,18 @@ export const booth: Vertical = {
     address: unverified(
       {
         streetAddress: "Jalan Yos Sudarso, Jajag Barat (Hotel Surya)",
-        addressLocality: "Jajag, Gambiran",
-        addressRegion: "Banyuwangi, Jawa Timur",
+        addressLocality: "Jajag, Gambiran, Banyuwangi",
+        addressRegion: "Jawa Timur",
         addressCountry: "ID" as const,
       },
       "Shared base with studio by KAMI; booth itself travels to the customer",
+    ),
+    // The three regencies the price list cover names. Unverified on purpose:
+    // the same fact is still `unverified` in the FAQ, so structured data does
+    // not get to assert it first — confirming it once publishes areaServed.
+    areaServed: unverified(
+      ["Banyuwangi", "Jember", "Bondowoso"],
+      `${PDF} — cover page`,
     ),
     mapsUrl: blocked("No Google Maps link in any source."),
     openingHours: blocked("Operating hours unknown; bookings are per-event."),

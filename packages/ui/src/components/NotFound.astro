@@ -1,0 +1,72 @@
+---
+import type { Vertical } from "@bykami/content";
+import { verticals } from "@bykami/content";
+import BaseLayout from "./BaseLayout.astro";
+import Icon from "./Icon.astro";
+import SiteFooter from "./SiteFooter.astro";
+import SiteHeader from "./SiteHeader.astro";
+import "../marketing.css";
+
+/**
+ * The 404 page every site serves for unknown paths.
+ *
+ * Cloudflare Pages serves a top-level `404.html` with a real 404 status for any
+ * path that matches no file, but only once one exists — until now an unknown
+ * URL on bykami.id, studio and booth returned HTTP 200 with the homepage copy,
+ * a soft 404 that Search Console reports as a duplicate. Built from the shared
+ * header/footer so a lost visitor still sees the four properties they can go to.
+ */
+interface Props {
+  vertical: Vertical;
+}
+
+const { vertical } = Astro.props;
+const others = verticals.filter((v) => v.id !== vertical.id);
+const homeLabel = vertical.id === "root" ? "Beranda by KAMI" : `Beranda ${vertical.shortName}`;
+---
+
+<BaseLayout
+  vertical={vertical}
+  title={`Halaman tidak ditemukan — ${vertical.displayName}`}
+  description="Halaman yang kamu cari tidak ada atau sudah pindah. Pilih salah satu tautan di bawah ini."
+  noindex
+>
+  <Fragment slot="header"><SiteHeader vertical={vertical} /></Fragment>
+  <div class="wrap marketing-home not-found">
+    <section class="hero nf-hero">
+      <div class="hero-copy">
+        <p class="nf-code" aria-hidden="true">404</p>
+        <h1>Halaman tidak ditemukan</h1>
+        <p>Halaman yang kamu cari tidak ada atau sudah pindah. Coba salah satu tautan ini:</p>
+        <div class="actions">
+          <a href="/">
+            <Icon name="store" size={18} />
+            {homeLabel}
+          </a>
+          {others.map((v) => (
+            <a href={`https://${v.hostname}`}>
+              <Icon name="arrow-up-right" size={18} />
+              {v.displayName}
+            </a>
+          ))}
+        </div>
+      </div>
+    </section>
+  </div>
+  <Fragment slot="footer"><SiteFooter vertical={vertical} /></Fragment>
+</BaseLayout>
+
+<style>
+  .not-found .nf-hero { padding-block: clamp(48px, 9vw, 112px); }
+
+  .nf-code {
+    margin: 0 0 10px;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: .18em;
+  }
+
+  .not-found .hero h1 { font-size: clamp(40px, 6.4vw, 76px); }
+  .not-found .hero p { margin-bottom: 30px; }
+</style>
