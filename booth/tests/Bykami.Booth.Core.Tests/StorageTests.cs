@@ -13,7 +13,7 @@ public abstract class Fixture : IDisposable
     protected readonly string Root = Directory.CreateTempSubdirectory().FullName;
     protected readonly Clock Time = new();
     protected Store Db { get; }
-    protected string PathOf(string file) => Path.Combine(Root, file);
+    protected string PathOf(string file) => Path.GetFullPath(file, Root);
     protected Fixture() => Db = Store.Open(PathOf("booth.db"), Time);
     public void Dispose()
     {

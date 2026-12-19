@@ -67,6 +67,16 @@ public sealed partial class Store
             throw new InvalidOperationException("Not awaiting payment");
     }
 
+    public void RecordDelivery(string id, string phone, string consentVersion, bool marketing = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(phone);
+        ArgumentException.ThrowIfNullOrWhiteSpace(consentVersion);
+        if (Execute("""
+            UPDATE sessions SET phone=$1, consent_version=$2, consented_at=$3, marketing_consent=$4 WHERE id=$0
+            """, id, phone, consentVersion, Now, marketing) != 1)
+            throw new KeyNotFoundException();
+    }
+
     public long Takes(string id) => Number("SELECT count(*) FROM photos WHERE session_id=$0", id);
     public Shutter MayFire(string id)
     {

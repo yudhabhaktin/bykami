@@ -17,7 +17,14 @@ public sealed class Ingest(Store db, string root, string? hotFolder = null)
 
     private int Scan(string folder, bool recovering, DateTimeOffset now)
     {
-        if (!Directory.Exists(folder)) return 0;
+        if (!Directory.Exists(folder))
+        {
+            if (!recovering) seen.Clear();
+            return 0;
+        }
+        if (!recovering)
+            foreach (var missing in seen.Keys.Where(path => !File.Exists(path)).ToArray())
+                seen.Remove(missing);
         int count = 0;
         var options = new EnumerationOptions { RecurseSubdirectories = recovering, AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var file in Directory.EnumerateFiles(folder, "*", options).Order(StringComparer.Ordinal))

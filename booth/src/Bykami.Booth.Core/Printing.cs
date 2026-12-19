@@ -79,6 +79,20 @@ public sealed partial class Store
         SELECT id,queue,spool_job_id FROM print_jobs WHERE state='printing' AND queue IS NOT NULL AND spool_job_id IS NOT NULL
         """, r => (Id: r.GetString(0), Ticket: new SpoolTicket(r.GetString(1), r.GetInt32(2)))).ToDictionary(x => x.Id, x => x.Ticket);
 
+    // Call once on startup. Only jobs that never acquired a ticket are known
+    // to have no queue handle. Leave the rest for the driver's status poll.
+    public Dictionary<string, SpoolTicket> RecoverPrints()
+    {
+        lock (connection)
+        {
+            Execute("""
+                UPDATE print_jobs SET state='failed',error='Interrupted before spool ticket',finished_at=$0
+                WHERE state='printing' AND (queue IS NULL OR spool_job_id IS NULL)
+                """, Now);
+            return Interrupted();
+        }
+    }
+
     public void Fail(string id, string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
