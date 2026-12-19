@@ -4,5 +4,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Bykami.Booth.Core/Bykami.Booth.Core.csproj" />
+    <EmbeddedResource Include="templates/*/*.*" LogicalName="%(RelativeDir)%(Filename)%(Extension)" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" />
   </ItemGroup>
 </Project>
