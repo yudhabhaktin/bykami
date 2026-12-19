@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -319,6 +320,7 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// three surfaces meet.
 	attendanceSvc := newAttendanceService(db, dsn, log)
 	console.GoogleLogin = adminGoogleLogin(attendanceSvc)
+	log.Info(fmt.Sprintf("admin google login configured=%t", console.OAuth != nil && console.Attendance != nil))
 	console.ConfigureFleet(fleet, attendanceSvc)
 	consoleHandler := console.Handler()
 	attendanceHandler := attendanceSvc.Handler()
@@ -476,7 +478,11 @@ func adminGoogleLogin(svc *attendance.Service) admin.GoogleLogin {
 		// Password managers use the same service even with OAuth disabled.
 		return admin.GoogleLogin{Attendance: svc}
 	}
-	return admin.GoogleLogin{Attendance: svc, OAuth: &attendance.GoogleOAuthClient{ClientID: id, ClientSecret: secret, RedirectURI: redirect}}
+	callbackHost := ""
+	if u, err := url.Parse(redirect); err == nil {
+		callbackHost = u.Host
+	}
+	return admin.GoogleLogin{CallbackHost: callbackHost, Attendance: svc, OAuth: &attendance.GoogleOAuthClient{ClientID: id, ClientSecret: secret, RedirectURI: redirect}}
 }
 
 func boothPublicKey(value string) (*ecdsa.PublicKey, error) {

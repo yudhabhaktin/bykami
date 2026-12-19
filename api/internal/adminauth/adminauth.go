@@ -48,6 +48,7 @@ type Credential struct {
 	GoogleSub                   string
 	Source                      string
 	AttendanceUserID            string
+	AttendanceName              string
 	Method                      string
 	PasswordEnabled, ViaAbsensi bool
 	GoogleLinkedAt              *time.Time
@@ -237,14 +238,16 @@ func (r *Registry) CredentialByLabel(ctx context.Context, label string) (Credent
 
 // List returns permanent and derived manager grants separately.
 func (r *Registry) List(ctx context.Context) ([]Credential, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT "+columns+fromCredentials+" ORDER BY c.label")
+	rows, err := r.db.QueryContext(ctx, "SELECT "+columns+",COALESCE(au.full_name,'')"+fromCredentials+" ORDER BY c.label")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Credential
 	for rows.Next() {
-		c, err := readCredential(rows)
+		var name string
+		c, err := readCredential(rows, &name)
+		c.AttendanceName = name
 		if err != nil {
 			return nil, err
 		}

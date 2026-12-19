@@ -25,14 +25,13 @@ type staffShiftGroup struct {
 }
 
 type staffRow struct {
-	User            attendance.User
-	StatusLabel     string
-	StatusClass     string
-	OutletsLabel    string
-	ShiftsLabel     string
-	ManagerConsole  bool
-	ConsoleLinked   bool
-	ConsoleDisabled bool
+	User         attendance.User
+	StatusLabel  string
+	StatusClass  string
+	OutletsLabel string
+	ShiftsLabel  string
+	ConsoleRole  string
+	Credential   *adminauth.Credential
 }
 
 type staffTab struct {
@@ -64,12 +63,12 @@ func (c *Console) staffRoutes(mux *http.ServeMux) {
 
 func (c *Console) staff(w http.ResponseWriter, r *http.Request, op string) {
 	p := page{
-		Title:      "Staf",
-		Operator:   op,
-		CanManage:  true,
-		CSRF:       csrfToken(r),
-		Error:      r.URL.Query().Get("err"),
-		AbsensiTab: "staff",
+		Title:     "Staf",
+		Operator:  op,
+		CanManage: true,
+		CSRF:      csrfToken(r),
+		Error:     r.URL.Query().Get("err"),
+		SubTab:    "tim",
 	}
 	if r.URL.Query().Get("ok") == "1" {
 		p.Notice = "Perubahan tersimpan."
@@ -257,13 +256,23 @@ func (c *Console) linkedStaffCredentials(ctx context.Context) (map[string]admina
 
 func buildStaffRow(u attendance.User, outlets []attendance.Outlet, linked map[string]adminauth.Credential) staffRow {
 	row := staffRow{
-		User:           u,
-		ManagerConsole: u.Role == attendance.RoleAdmin && u.Status == attendance.StatusActive,
+		User:        u,
+		ConsoleRole: "—",
 	}
 	row.StatusLabel, row.StatusClass = staffStatusDisplay(u.Status)
-	if cred, ok := linked[u.ID]; ok {
-		row.ConsoleLinked = true
-		row.ConsoleDisabled = cred.Disabled
+	cred, linkedUser := linked[u.ID]
+	if linkedUser {
+		row.Credential = &cred
+	}
+	switch {
+	case cred.Disabled:
+		row.ConsoleRole = "Dinonaktifkan"
+	case u.Role == attendance.RoleAdmin && u.Status == attendance.StatusActive:
+		row.ConsoleRole = "Manajer (via Admin)"
+	case cred.CanManage:
+		row.ConsoleRole = "Manajer"
+	case cred.Source == "console":
+		row.ConsoleRole = "Operator"
 	}
 	assigned := make(map[string]bool, len(u.ShiftIDs))
 	for _, sid := range u.ShiftIDs {

@@ -988,6 +988,15 @@ nav.days a:hover { background: var(--surface-subtle); border-color: var(--text);
 
 /* ---------- Responsive layout ---------- */
 
+@media (min-width: 1024px) {
+  .bar:not(.bar--focused) .bar-inner {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "brand account" "nav nav";
+    grid-template-rows: 56px auto;
+  }
+  .main-nav { grid-area: nav; flex-wrap: wrap; }
+}
+
 @media (max-width: 1023px) {
   .bar-inner {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -1054,11 +1063,11 @@ nav.days a:hover { background: var(--surface-subtle); border-color: var(--text);
 }
 
 @media (min-width: 1024px) and (max-width: 1199px) {
-  .bar-inner { column-gap: 12px; }
+  .main-nav { --nav-pad: 6px; }
 }
 
 @media (min-width: 1200px) {
-  .main-nav { --nav-pad: 12px; }
+  .main-nav { --nav-pad: 10px; }
 }
 
 @media (min-width: 768px) {
@@ -1966,8 +1975,8 @@ table.data-table tr:target { background: var(--accent-soft); }
 .outlet-panel button { min-height:48px; }
 .outlet-grid label { min-width:0; }
 .outlet-check input { width:20px; height:20px; }
-.absensi-subnav, .staff-tabs { margin-bottom:16px; }
-.absensi-subnav a[aria-current="page"], .staff-tabs a[aria-current="page"] {
+.staff-subnav, .staff-tabs { margin-bottom:16px; }
+.staff-subnav a[aria-current="page"], .staff-tabs a[aria-current="page"] {
   font-weight:600;
   text-decoration:underline;
   text-underline-offset:4px;
@@ -2011,9 +2020,14 @@ table.data-table tr:target { background: var(--accent-soft); }
         {{if .CanManage}}<a href="/whatsapp"{{if eq .Nav "whatsapp"}} aria-current="page"{{end}}>WhatsApp</a>{{end}}
         <a href="/frames"{{if eq .Nav "frames"}} aria-current="page"{{end}}>Frame</a>
         <a href="/master-data"{{if eq .Nav "master-data"}} aria-current="page"{{end}}>Master data</a>
-        {{if and .CanManage .AttendanceEnabled}}<a href="/outlets"{{if eq .Nav "absensi"}} aria-current="page"{{end}}>Absensi</a>{{end}}
+        {{if and .CanManage .AttendanceEnabled}}
+        <a href="/outlets"{{if eq .Nav "outlet"}} aria-current="page"{{end}}>Outlet</a>
+        <a href="/staff"{{if eq .Nav "staff"}} aria-current="page"{{end}}>Staf</a>
+        <a href="/attendance"{{if eq .Nav "attendance"}} aria-current="page"{{end}}>Kehadiran</a>
+        {{else if .CanManage}}
+        <a href="/operators"{{if eq .Nav "staff"}} aria-current="page"{{end}}>Staf</a>
+        {{end}}
         <a href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Pengaturan</a>
-        {{if .CanManage}}<a href="/operators"{{if eq .Nav "operators"}} aria-current="page"{{end}}>Operator</a>{{end}}
       </nav>
       {{end}}
       <details class="account">
@@ -2060,10 +2074,15 @@ table.data-table tr:target { background: var(--accent-soft); }
 {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
 {{end}}
 
-{{define "absensi-subnav"}}
-<nav class="outlet-actions absensi-subnav" aria-label="Absensi">
-  <a href="/outlets"{{if eq .AbsensiTab "outlet"}} aria-current="page"{{end}}>Outlet</a>
-  <a href="/staff"{{if eq .AbsensiTab "staff"}} aria-current="page"{{end}}>Staf</a>
-  <a href="/attendance"{{if eq .AbsensiTab "attendance"}} aria-current="page"{{end}}>Kehadiran</a>
+{{define "staff-subnav"}}
+<nav class="outlet-actions staff-subnav" aria-label="Staf">
+  {{if .AttendanceEnabled}}<a href="/staff"{{if eq .SubTab "tim"}} aria-current="page"{{end}}>Tim</a>{{end}}
+  <a href="/operators"{{if eq .SubTab "akses"}} aria-current="page"{{end}}>Akses konsol</a>
 </nav>
+{{end}}
+
+{{define "google-status"}}
+{{if .CanManage}}
+<p class="small muted">Masuk dengan Google: {{if .LoginConfigured}}aktif · callback {{.CallbackHost}}{{else}}belum aktif di server (alamat callback belum diatur).{{end}}</p>
+{{end}}
 {{end}}

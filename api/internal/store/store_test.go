@@ -364,6 +364,10 @@ func TestOutletsMasterMigration(t *testing.T) {
 	}
 	defer db.Close()
 
+	var apps int
+	if err := db.QueryRow("SELECT COUNT(*) FROM outlet_apps").Scan(&apps); err != nil || apps != 0 {
+		t.Fatal(apps, err)
+	}
 	var current, legacyTable, legacyView bool
 	if err := db.QueryRow(`
 		SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'outlets'),
@@ -372,7 +376,7 @@ func TestOutletsMasterMigration(t *testing.T) {
 		Scan(&current, &legacyTable, &legacyView); err != nil {
 		t.Fatal(err)
 	}
-	if !current || legacyTable || !legacyView {
+	if !current || legacyTable || legacyView {
 		t.Fatalf("outlets exists = %t, attendance_outlets table = %t, view = %t", current, legacyTable, legacyView)
 	}
 
@@ -405,11 +409,6 @@ func TestOutletsMasterMigration(t *testing.T) {
 			VALUES ('l', 'u', 'b', '2026-12-19', 1, 0, 0, 1, 0, '08:00', 0, 2);`)
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	var name string
-	if err := db.QueryRow(`SELECT name FROM attendance_outlets WHERE id = 'a'`).Scan(&name); err != nil || name != "First" {
-		t.Fatalf("legacy view read = %q, %v", name, err)
 	}
 
 	if _, err := db.Exec(`DELETE FROM outlets WHERE id = 'a'`); err != nil {

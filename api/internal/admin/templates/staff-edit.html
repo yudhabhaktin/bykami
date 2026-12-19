@@ -3,8 +3,6 @@
 <div class="card outlet-panel">
   <p class="small muted">Email Google: {{email .StaffUser.User.Email}}</p>
   <div class="staff-badges">
-    {{if .StaffUser.ManagerConsole}}<span class="state on">manajer konsol</span>{{end}}
-    {{if .StaffUser.ConsoleDisabled}}<span class="state danger">akses konsol dinonaktifkan</span>{{else if .StaffUser.ConsoleLinked}}<span class="state off">operator konsol</span>{{end}}
     {{if .StaffUser.User.HasAttendance}}<span class="state warn">punya riwayat</span>{{end}}
   </div>
   {{if eq .StaffUser.User.Status "PENDING"}}
@@ -37,6 +35,32 @@
     </div>
   </form>
 </div>
+<section class="card outlet-panel">
+  <h2>Akses konsol</h2>
+  {{with .StaffUser}}
+  {{if .Credential}}
+    <p>{{.ConsoleRole}} · Akun {{email .Credential.Label}} sejak {{time .Credential.CreatedAt}}{{if .Credential.LastUsedAt}} · Terakhir aktif {{time .Credential.LastUsedAt}}{{end}}</p>
+    <div class="outlet-actions">
+    {{if .Credential.Disabled}}
+      <span>Akses konsol dinonaktifkan{{if .Credential.DisabledBy}} oleh {{email .Credential.DisabledBy}}{{end}}.</span>
+      {{if eq .Credential.Source "absensi"}}
+      <a href="/operators/reauth?action=enable&amp;label={{.Credential.Label}}">Aktifkan kembali</a>
+      {{else}}
+      <a href="/operators?invite={{.User.Email}}">Undang kembali</a>
+      {{end}}
+    {{else}}
+      {{if eq .ConsoleRole "—"}}<span>Peran Admin tidak aktif.</span>{{end}}
+      <a href="/operators/reauth?action=disable&amp;label={{.Credential.Label}}">Nonaktifkan akses konsol</a>
+    {{end}}
+    </div>
+  {{else if eq .ConsoleRole "Manajer (via Admin)"}}
+    <p>{{.ConsoleRole}} · Akan jadi manajer otomatis saat pertama masuk admin.bykami.id dengan Google ({{email .User.Email}}).</p>
+  {{else}}
+    <p>Tidak punya akses konsol.</p>
+    <div class="outlet-actions"><a href="/operators?invite={{.User.Email}}">Beri akses konsol</a></div>
+  {{end}}
+  {{end}}
+</section>
 {{if eq .StaffUser.User.Status "PENDING"}}
 <div class="card outlet-panel">
   <form method="post" action="/staff/{{.StaffUser.User.ID}}/approve">

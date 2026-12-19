@@ -139,7 +139,7 @@ func TestStaffAccessAndNilService(t *testing.T) {
 	f, _ = staffFixture(t)
 	seedAdmins(t, f)
 	kasir := signInNonManager(t, f)
-	if body := f.get(t, "/customers", kasir).Body.String(); strings.Contains(body, `>Absensi</a>`) {
+	if body := f.get(t, "/customers", kasir).Body.String(); strings.Contains(body, `>Staf</a>`) {
 		t.Fatal("staff navigation")
 	}
 	manager := f.signIn(t)
@@ -172,7 +172,7 @@ func TestStaffAccessAndNilService(t *testing.T) {
 		t.Fatal("subnav missing Kehadiran")
 	}
 	w = f.get(t, "/staff", manager)
-	assertPage(t, w, 200, ">Absensi</a>")
+	assertPage(t, w, 200, ">Staf</a>")
 	w = f.get(t, "/outlets", manager)
 	assertPage(t, w, 200, `href="/staff"`)
 	if !strings.Contains(w.Body.String(), `href="/outlets" aria-current="page"`) {
@@ -195,7 +195,7 @@ func TestStaffListOrderFiltersCountsAndBadges(t *testing.T) {
 	w := f.get(t, "/staff", manager)
 	assertPage(t, w, 200, "Semua (4)")
 	body := w.Body.String()
-	for _, want := range []string{"Menunggu (1)", "Aktif (2)", "Nonaktif (1)", "Semua (4)", "Admin absensi", "Outlet Staf QA", "Pagi", "manajer konsol"} {
+	for _, want := range []string{"Menunggu (1)", "Aktif (2)", "Nonaktif (1)", "Semua (4)", "Admin absensi", "Outlet Staf QA", "Pagi", "Manajer (via Admin)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("list missing %q", want)
 		}
@@ -246,21 +246,25 @@ func TestStaffListOrderFiltersCountsAndBadges(t *testing.T) {
 
 	// Citra is an active Absensi ADMIN: once she Google-logs in she gets a
 	// linked console credential, and disabling that credential shows the badge.
+	assertPage(t, f.get(t, "/staff/"+citra.ID, manager), 200, "Akan jadi manajer otomatis")
 	g.Email, g.Sub = "citra@example.org", "citra-sub"
 	signGoogle(t, f, true)
 	body = f.get(t, "/staff", manager).Body.String()
-	if !strings.Contains(body, "operator konsol") || !strings.Contains(body, "manajer konsol") {
+	if !strings.Contains(body, "<th>Konsol</th>") || !strings.Contains(body, "Manajer (via Admin)") {
 		t.Fatal("linked credential badges missing")
 	}
+	assertPage(t, f.get(t, "/staff/"+citra.ID, manager), 200, "/operators/reauth?action=disable")
+	assertPage(t, f.get(t, "/operators", manager), 200, `href="/staff/`+citra.ID+`">Citra Admin</a>`)
 	if err := f.auth.RemoveWithActor(t.Context(), "citra@example.org", operatorLabel); err != nil {
 		t.Fatalf("disable linked credential: %v", err)
 	}
 	body = f.get(t, "/staff", manager).Body.String()
-	if !strings.Contains(body, "akses konsol dinonaktifkan") {
+	if !strings.Contains(body, "Dinonaktifkan") {
 		t.Fatal("disabled console badge missing")
 	}
 	w = f.get(t, "/staff/"+citra.ID, manager)
-	assertPage(t, w, 200, "akses konsol dinonaktifkan")
+	assertPage(t, w, 200, "Akses konsol dinonaktifkan")
+	assertPage(t, w, 200, "/operators/reauth?action=enable")
 }
 
 func TestStaffRegisterShiftsAndDevLogin(t *testing.T) {
@@ -480,14 +484,14 @@ func TestStaffPromoteToAdminGrantsGoogleManagerAndLinkedActorApprovedBy(t *testi
 	manager := f.signIn(t)
 	csrf := staffCSRF(t, f, manager, "/staff")
 	promo := createStaff(t, f, "promo@example.org", "Promo Staff", "STAFF", "ACTIVE")
-	if strings.Contains(f.get(t, "/staff/"+promo.ID, manager).Body.String(), "manajer konsol") {
+	if strings.Contains(f.get(t, "/staff/"+promo.ID, manager).Body.String(), "Manajer (via Admin)") {
 		t.Fatal("staff already shows manager badge")
 	}
 	w := f.post(t, "/staff/"+promo.ID, url.Values{"role": {"ADMIN"}, "csrf": {csrf}}, manager)
 	expectStaffRedirect(t, w, "/staff/"+promo.ID, "1", "")
 	edit := f.get(t, "/staff/"+promo.ID, manager)
-	assertPage(t, edit, 200, "manajer konsol")
-	assertPage(t, f.get(t, "/staff", manager), 200, "manajer konsol")
+	assertPage(t, edit, 200, "Manajer (via Admin)")
+	assertPage(t, f.get(t, "/staff", manager), 200, "Manajer (via Admin)")
 
 	g.Email, g.Sub = "promo@example.org", "promo-sub"
 	linked := signGoogle(t, f, true)
@@ -620,4 +624,27 @@ func TestStaffShiftIDSentClearsAssignments(t *testing.T) {
 	if !strings.Contains(edit.Body.String(), `name="shift_ids[]" value="`+outlet.Shifts[1].ID+`" checked`) {
 		t.Fatal("assigned shift not checked on edit form")
 	}
+}
+
+func TestStaffConsoleAccess(t *testing.T) {
+	f, _ := staffFixture(t)
+	manager := f.signIn(t)
+	u := createStaff(t, f, "team@example.org", "Team", "STAFF", "ACTIVE")
+	path := "/staff/" + u.ID
+	w := f.get(t, path, manager)
+	assertPage(t, w, 200, "Tidak punya akses konsol.")
+	assertPage(t, w, 200, "/operators?invite=team%40example.org")
+	assertPage(t, f.get(t, "/operators?invite=team%40example.org", manager), 200, `value="team@example.org"`)
+	assertPage(t, f.get(t, "/operators?invite="+url.QueryEscape(`"><script>`), manager), 200, "&lt;script&gt;")
+	if _, err := f.auth.Add(t.Context(), "another"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec("UPDATE admin_credentials SET attendance_user_id=? WHERE label='another'", u.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertPage(t, f.get(t, path, manager), 200, "Operator · Akun")
+	if err := f.auth.SetManage(t.Context(), "another"); err != nil {
+		t.Fatal(err)
+	}
+	assertPage(t, f.get(t, path, manager), 200, "Manajer · Akun")
 }

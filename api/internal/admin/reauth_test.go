@@ -20,7 +20,7 @@ func TestReauthScopeAndLifetime(t *testing.T) {
 		return r
 	}
 	before := time.Now()
-	u, _ := url.Parse(c.confirmURL(sessionDigest(req("one", "", "email")), "email", "staff"))
+	u, _ := url.Parse(c.confirmURL(sessionDigest(req("one", "", "email")), "email", "staff", ""))
 	key := u.Query().Get("reauth")
 	grant := c.reauthTokens[key]
 	if grant.expires.Before(before.Add(120*time.Second)) || grant.expires.After(time.Now().Add(120*time.Second)) {

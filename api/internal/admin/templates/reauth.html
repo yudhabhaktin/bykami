@@ -15,6 +15,7 @@
     <input type="hidden" name="method" value="google">
     <input type="hidden" name="action" value="{{.ReauthAction}}">
     <input type="hidden" name="label" value="{{.ReauthLabel}}">
+    <input type="hidden" name="invite" value="{{.Invite}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button type="submit">Konfirmasi dengan Google</button>
   </form>
@@ -29,6 +30,7 @@
     <input type="hidden" name="action" value="{{.ReauthAction}}">
     <input type="hidden" name="target" value="{{.ReauthTarget}}">
     <input type="hidden" name="label" value="{{.ReauthLabel}}">
+    <input type="hidden" name="invite" value="{{.Invite}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button type="submit">Lanjutkan</button>
   </form>

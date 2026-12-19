@@ -14,6 +14,8 @@ import (
 )
 
 type outletPage struct {
+	Apps     []attendance.OutletApp
+	Usage    map[string]attendance.OutletUsage
 	Outlets  []attendance.Outlet
 	Outlet   attendance.Outlet
 	Zones    []string
@@ -60,7 +62,7 @@ func (c *Console) outletRoutes(mux *http.ServeMux) {
 }
 
 func (c *Console) outlets(w http.ResponseWriter, r *http.Request, op string) {
-	p := page{Title: "Outlet", Operator: op, CanManage: true, CSRF: csrfToken(r), Error: r.URL.Query().Get("err"), AbsensiTab: "outlet"}
+	p := page{Title: "Outlet", Operator: op, CanManage: true, CSRF: csrfToken(r), Error: r.URL.Query().Get("err")}
 	if r.URL.Query().Get("ok") == "1" {
 		p.Notice = "Perubahan tersimpan."
 	}
@@ -75,8 +77,14 @@ func (c *Console) outlets(w http.ResponseWriter, r *http.Request, op string) {
 		if err == nil {
 			p.Outlet.Shifts, err = c.Attendance.ListShifts(ctx, id)
 		}
+		if err == nil {
+			p.Apps, err = c.Attendance.OutletApps(ctx, id)
+		}
 	} else {
 		p.Outlets, err = c.Attendance.ListOutlets(ctx)
+	}
+	if err == nil {
+		p.Usage, err = c.Attendance.OutletUsage(ctx)
 	}
 	if err != nil {
 		var e *attendance.APIError
