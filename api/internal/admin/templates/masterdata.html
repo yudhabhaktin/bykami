@@ -19,7 +19,7 @@
     <ul class="small master-confirm-list">
       <li>Berlaku untuk booking baru mulai sekarang.</li>
       <li>{{if $cp.UpcomingBookings}}{{$cp.UpcomingBookings}} booking mendatang{{else}}Booking yang sudah ada{{end}} tetap memakai harga saat booking.</li>
-      <li>{{if .DirectPublish}}Website depan biasanya diperbarui otomatis dalam ±3–5 menit.{{else}}Website depan ikut berubah otomatis dalam beberapa menit.{{end}}</li>
+      <li>Website depan ikut berubah otomatis, biasanya 5–10 menit.</li>
     </ul>
     {{if $cp.ReasonInput}}<p class="small muted">Alasan: {{$cp.ReasonInput}}</p>{{end}}
     <form method="post" action="/master-data/packages/{{$cp.PackageID}}">
@@ -81,7 +81,7 @@
       {{else if eq .WebsiteRevision .PricingRevision}}
         Website sudah memakai revisi #{{.WebsiteRevision}}.
       {{else}}
-        Website masih revisi #{{.WebsiteRevision}} — {{if .DirectPublish}}sedang diperbarui (biasanya ±3–5 menit).{{else}}sinkronisasi otomatis dijadwalkan setiap 5 menit.{{end}}
+        Website masih revisi #{{.WebsiteRevision}} — {{if .DirectPublish}}sedang diperbarui (biasanya 5–10 menit).{{else}}menunggu sinkronisasi otomatis (biasanya 5–10 menit).{{end}}
       {{end}}
     </p>
     {{if .CanManage}}

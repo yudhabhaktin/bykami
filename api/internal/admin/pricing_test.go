@@ -585,11 +585,11 @@ func TestCatalogPublishing(t *testing.T) {
 	post(pkg, pricingForm("", url.Values{"price": {"invalid"}}), "err", "rupiah", 1)
 	form := pricingForm(catalogRevision(t, f), url.Values{"price": {"75000"}, "csrf": {csrf}})
 	preview := f.post(t, "/master-data/"+pkg, form, manager)
-	if preview.Code != 200 || calls.Load() != 1 || !strings.Contains(preview.Body.String(), "±3–5 menit") {
+	if preview.Code != 200 || calls.Load() != 1 || !strings.Contains(preview.Body.String(), "5–10 menit") {
 		t.Fatal("unexpected preview or dispatch")
 	}
 	form.Set("confirm", "1")
-	post(pkg, form, "ok", "±3–5 menit", 2)
+	post(pkg, form, "ok", "5–10 menit", 2)
 	form.Set("name", "MIDI Baru")
 	post(pkg, form, "ok", "disimpan", 3)
 	post(pkg+"/move", url.Values{"dir": {"up"}}, "ok", "Urutan", 4)
