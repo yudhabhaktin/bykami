@@ -28,6 +28,14 @@ func (c *Console) ConfigureFleet(f *booths.Fleet, outlets *attendance.Service) {
 }
 
 func (c *Console) fleetRoutes(m *http.ServeMux) {
+	m.HandleFunc("GET /booth-install", c.staffOnly(c.installPage))
+	m.HandleFunc("GET /booth-install/asset/{name}", c.staffOnly(c.installAsset))
+	m.HandleFunc("POST /booth-install/code", c.managerOnly(c.fleetWrite))
+	m.HandleFunc("GET /whatsapp", c.managerOnly(c.whatsappPage))
+	m.HandleFunc("GET /whatsapp/status", c.managerOnly(c.whatsappStatus))
+	for _, path := range []string{"connect", "logout", "template", "test"} {
+		m.HandleFunc("POST /whatsapp/"+path, c.managerOnly(c.fleetWrite))
+	}
 	for _, path := range []string{"/booths", "/booths/{id}", "/booth-settings"} {
 		m.HandleFunc("GET "+path, c.staffOnly(c.fleetPage))
 	}
@@ -127,6 +135,14 @@ func (c *Console) fleetWrite(w http.ResponseWriter, r *http.Request, op string) 
 	back := "/booths/" + id
 	var err error
 	switch r.Pattern {
+	case "POST /whatsapp/connect", "POST /whatsapp/logout", "POST /whatsapp/template", "POST /whatsapp/test":
+		c.whatsappWrite(w, r, op)
+		return
+	case "POST /booth-install/code":
+		if c.confirmed(w, r, op, "Buat kode dan perintah instalasi") {
+			c.installPage(w, r, op)
+		}
+		return
 	case "POST /booths":
 		id = "bth_" + uuid.NewString()
 		back = "/booths/" + id

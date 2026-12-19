@@ -681,7 +681,8 @@ the previous snapshot offline. Payment mode is limited to cashier.
 ### Release and vendor signing
 
 Set `BOOTH_RELEASE_PUBKEY` and the distinct `BOOTH_VENDOR_PUBKEY` to
-P-256 SubjectPublicKeyInfo PEM blocks (`BEGIN PUBLIC KEY`). Only public
+P-256 SubjectPublicKeyInfo PEM blocks (`BEGIN PUBLIC KEY`), either raw or standard base64 of the
+whole PEM file on one line. Only public
 keys belong on the API. With a key missing, its ingestion path is disabled.
 The release worker first contacts GitHub after ten minutes and repeats
 every ten minutes. Managers can refresh at `/booth-releases`. It pages
@@ -814,3 +815,24 @@ QR, two initially unticked consent boxes, and the SQLite outbox. Use
 before enabling delivery. Queue work at session end without blocking Done,
 retry with full jitter (1 second base, 5 minute cap), and defer local
 purge of uploadable files until completion is acknowledged.
+
+### Booth console
+
+On `admin.bykami.id`, managers use `GET /whatsapp` for session health,
+QR pairing and gallery messages. `GET /whatsapp/status` returns configured,
+connected, loggedIn and jid without the QR. Both responses use no-store.
+`POST /whatsapp/{connect,logout,template,test}` requires manager access
+and CSRF. Logout and template changes also require password confirmation.
+The shared template is trimmed, allows newlines and up to 1000 Unicode
+characters, and must include `{link}`. No other braces are allowed.
+Each occurrence becomes the gallery URL at send time. Missing or invalid
+settings use the original message. Test sends use the saved message with
+`/g/contoh` on the gallery origin.
+
+Staff can open `GET /booth-install`. `GET /booth-install/asset/{name}`
+redirects only the assigned stable version's Windows ZIP, manifest,
+signature and installer ZIP to GitHub. Publish the additional
+`bykami-booth-<V>-installer.zip` alongside the signed release files.
+The poller does not check for this optional asset. Managers can submit
+`POST /booth-install/code` with CSRF and password confirmation to get
+a PowerShell command containing a single-use code valid for one hour.

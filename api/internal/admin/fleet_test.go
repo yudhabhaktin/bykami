@@ -2,11 +2,16 @@ package admin_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"html"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/bhaktiyudha/bykami/api/internal/admin"
@@ -33,6 +38,9 @@ func TestFleetConsole(t *testing.T) {
 			t.Fatalf("%s %d incomplete page", path, w.Code)
 		}
 		return w.Body.String()
+	}
+	if !strings.Contains(page("/booth-settings"), "Konfigurasi JSON") {
+		t.Fatal("missing global editor")
 	}
 	csrf := csrfFrom(t, page("/booths"))
 	post := func(path string, form url.Values, status int) *httptest.ResponseRecorder {
@@ -79,6 +87,12 @@ func TestFleetConsole(t *testing.T) {
 		t.Helper()
 		form.Set("password", f.password)
 		w := post(target, form, 200)
+		if form.Get("scope_id") != "" && !strings.Contains(w.Body.String(), `name="scope_id" value="`+form.Get("scope_id")+`"`) {
+			t.Fatal("missing booth in confirmation")
+		}
+		if form.Get("body") != "" && !strings.Contains(w.Body.String(), `name="body"`) {
+			t.Fatal("missing body in confirmation")
+		}
 		match := regexp.MustCompile(`name="reauth" value="([^"]+)"`).FindStringSubmatch(w.Body.String())
 		if len(match) != 2 {
 			t.Fatal("missing reauth token")
@@ -105,8 +119,153 @@ func TestFleetConsole(t *testing.T) {
 	if !strings.Contains(page(path), cmd) {
 		t.Fatal("missing download link")
 	}
+	install := "/booth-install"
+	code := install + "/code"
+	assets := install + "/asset/"
+	if !strings.Contains(page(install), "Belum ada rilis booth.") || f.get(t, install, "").Code != 303 || f.get(t, assets+"x", "").Code != 303 {
+		t.Fatal("empty or anonymous install")
+	}
+	const base = "https://github.com/example/booth/releases/download/booth-v1.2.3/"
+	const stem = "bykami-booth-1.2.3"
+	digest := strings.Repeat("a", 64)
+	_, err = f.db.Exec(`INSERT INTO booth_releases(version,tag,min_secure_version,manifest,signature,url)
+ VALUES('1.2.3','booth-v1.2.3','1.1.0',?,zeroblob(64),?)`, []byte(`{"files":[{"sha256":"`+digest+`"}]}`), base+stem+"-win-x64.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.db.Exec("INSERT INTO booth_release_channels(channel,version,assigned_by) VALUES('stable','1.2.3','operator')"); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(install); !strings.Contains(got, digest) || !strings.Contains(got, "1.1.0") || !strings.Contains(got, "Desk") {
+		t.Fatal("stable release")
+	}
+	for _, suffix := range []string{"-installer.zip", "-win-x64.zip", ".manifest.json", ".manifest.sig"} {
+		w := f.get(t, assets+stem+suffix, session)
+		if w.Code != 302 || w.Header().Get("Location") != base+stem+suffix {
+			t.Fatal(suffix)
+		}
+	}
+	for _, bad := range []string{"..%2Ffile", stem + ".zip", "bykami-booth-1.2.4-installer.zip", "https:%2F%2Fexample.org"} {
+		if f.get(t, assets+bad, session).Code != 404 {
+			t.Fatal(bad)
+		}
+	}
+	selectBooth := url.Values{"scope_id": {strings.TrimPrefix(path, "/booths/")}}
+	if f.post(t, code, selectBooth, session).Code != 403 {
+		t.Fatal("code without CSRF")
+	}
+	post(code, selectBooth, 403)
+	selectBooth.Set("reauth", confirm(code, selectBooth))
+	post(code, url.Values{"scope_id": {"different"}, "reauth": {selectBooth.Get("reauth")}}, 403)
+	result := post(code, selectBooth, 200)
+	command := html.UnescapeString(result.Body.String())
+	if result.Header().Get("Cache-Control") != "no-store" || !strings.Contains(command, base+stem+"-installer.zip") || !strings.Contains(command, "Expand-Archive") || !regexp.MustCompile(`install-booth.ps1'\) -EnrollCode '[A-Z2-7]{8}' -TimeZone 'SE Asia Standard Time'`).MatchString(command) {
+		t.Fatal("install command")
+	}
+	post(code, selectBooth, 403)
+	if strings.Contains(page(install), "Invoke-WebRequest") {
+		t.Fatal("code repeated")
+	}
+	wa := "/whatsapp"
+	if !strings.Contains(page(wa), "belum dikonfigurasi") {
+		t.Fatal("missing setup hint")
+	}
+	var state atomic.Int32
+	const qr = "data:image/png;base64,YQ=="
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /session/status":
+			fmt.Fprintf(w, `{"data":{"connected":%t,"loggedIn":%t,"jid":"demo"}}`, state.Load() > 0, state.Load() == 2)
+		case "GET /session/qr":
+			if state.Load() == 3 {
+				fmt.Fprint(w, `{"data":{"qrcode":""}}`)
+				return
+			}
+			if state.Load() != 1 {
+				t.Error("unexpected QR")
+			}
+			fmt.Fprintf(w, `{"data":{"QRCode":%q}}`, qr)
+		case "POST /session/connect":
+			state.Store(1)
+		case "POST /session/logout":
+			state.Store(0)
+		case "POST /chat/send/text":
+			var msg struct{ Phone, Body string }
+			if json.NewDecoder(r.Body).Decode(&msg) != nil || msg.Phone != "6281234567890" || msg.Body != "Lihat https://gallery.bykami.id/g/contoh" {
+				t.Error("test payload")
+			}
+			if state.Load() != 2 {
+				http.Error(w, "upstream", 503)
+			}
+		default:
+			t.Error("unexpected request")
+		}
+	}))
+	defer server.Close()
+	fleet.Sender = booths.NewWuzAPI(server.URL, "fixture", server.Client())
+	waPosts := []string{wa + "/connect", wa + "/logout", wa + "/template", wa + "/test"}
+	for _, target := range waPosts {
+		if f.post(t, target, url.Values{}, session).Code != 403 {
+			t.Fatal("missing CSRF check", target)
+		}
+	}
+	if !strings.Contains(page(wa), "Mulai sesi") {
+		t.Fatal("start")
+	}
+	post(wa+"/connect", url.Values{}, 303)
+	pairing := f.get(t, wa, session)
+	if pairing.Header().Get("Cache-Control") != "no-store" || pairing.Header().Get("Refresh") == "" || !strings.Contains(pairing.Body.String(), qr) || strings.Contains(pairing.Body.String(), server.URL) {
+		t.Fatal("pairing")
+	}
+	status := f.get(t, wa+"/status", session)
+	if status.Code != 200 || status.Header().Get("Cache-Control") != "no-store" || strings.TrimSpace(status.Body.String()) != `{"configured":true,"connected":true,"loggedIn":false,"jid":"demo"}` {
+		t.Fatal("status")
+	}
+	if f.get(t, wa+"?edit=1", session).Header().Get("Refresh") != "" {
+		t.Fatal("editing refresh")
+	}
+	state.Store(3)
+	if !strings.Contains(page(wa), "Mencoba menyiapkan QR") {
+		t.Fatal("QR pending")
+	}
+	state.Store(2)
+	if got := page(wa); strings.Contains(got, qr) || !strings.Contains(got, "WhatsApp terhubung") {
+		t.Fatal("logged in")
+	}
+	checkFlash := func(target string, form url.Values, want string) {
+		t.Helper()
+		loc := post(wa+target, form, 303).Header().Get("Location")
+		if !strings.Contains(page(loc), want) {
+			t.Fatal("flash", target)
+		}
+	}
+	checkFlash("/template", url.Values{"body": {"bad"}}, "Sertakan")
+	save := url.Values{"body": {"Lihat {link}"}}
+	post(wa+"/template", save, 403)
+	save.Set("reauth", confirm(wa+"/template", save))
+	post(wa+"/template", url.Values{"body": {"modified {link}"}, "reauth": {save.Get("reauth")}}, 403)
+	checkFlash("/template", save, "Pesan disimpan")
+	checkFlash("/test", url.Values{"phone": {"bad"}}, "tidak valid")
+	number := url.Values{"phone": {"081234567890"}}
+	checkFlash("/test", number, "Pesan uji dikirim")
+	post(wa+"/logout", url.Values{}, 403)
+	post(wa+"/logout", url.Values{"reauth": {confirm(wa+"/logout", url.Values{})}}, 303)
+	if state.Load() != 0 {
+		t.Fatal("logout")
+	}
+	checkFlash("/test", number, "Permintaan gagal")
 	if _, err = f.db.Exec("UPDATE admin_credentials SET can_manage=0"); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(page(install), code) || f.get(t, assets+stem+"-installer.zip", session).Code != 302 {
+		t.Fatal("staff install")
+	}
+	post(code, selectBooth, 403)
+	for _, target := range waPosts {
+		post(target, url.Values{}, 403)
+	}
+	if f.get(t, wa, session).Code != 403 || f.get(t, wa+"/status", session).Code != 403 || strings.Contains(page("/booths"), wa) {
+		t.Fatal("staff WhatsApp access")
 	}
 	if f.get(t, "/outlets", session).Code != 403 {
 		t.Fatal("staff opened outlets")

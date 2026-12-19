@@ -34,8 +34,9 @@
   <p>Konfirmasi dalam 60 detik.</p>
   <form method="post" action="{{.ReauthTarget}}" {{if eq .ReauthTarget "/booth-vendor"}}enctype="multipart/form-data"{{end}}>
     {{template "fleet-csrf" .}}<input type="hidden" name="reauth" value="{{.ReauthToken}}">
-    {{if $v.Scope}}<input type="hidden" name="scope" value="{{$v.Scope}}"><input type="hidden" name="scope_id" value="{{$v.ScopeID}}">
-    <textarea readonly rows="14" name="body">{{$v.Body}}</textarea>{{end}}
+    {{if $v.Scope}}<input type="hidden" name="scope" value="{{$v.Scope}}">{{end}}
+    {{if $v.ScopeID}}<input type="hidden" name="scope_id" value="{{$v.ScopeID}}">{{end}}
+    {{if $v.Body}}<textarea readonly rows="14" name="body">{{$v.Body}}</textarea>{{end}}
     {{if eq .ReauthTarget "/booth-vendor"}}
       <label>Manifest JSON <input type="file" name="manifest" required></label>
       <label>Tanda tangan <input type="file" name="signature" required></label>
