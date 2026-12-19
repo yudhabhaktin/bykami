@@ -20,11 +20,27 @@ func seedBookingCatalogue(t *testing.T, db *sql.DB) {
 		`INSERT INTO booking_resources (id, name, google_calendar_id, created_at)
 		 VALUES ('photobox', 'Photobox', 'pb@group.calendar.google.com', unixepoch()),
 		        ('self-photo', 'Self photo', '', unixepoch())`,
+		`INSERT INTO catalog_groups (id, parent_id, name, note, order_index, created_at) VALUES
+		 ('self-photo', NULL, 'Self Photo', '', 0, unixepoch()),
+		 ('self-basic', 'self-photo', 'Basic', '', 0, unixepoch()),
+		 ('self-motif', 'self-photo', 'Motif', '', 1, unixepoch()),
+		 ('photobox', NULL, 'Photobox', 'Harga photobox berlaku per orang.', 1, unixepoch()),
+		 ('pas-foto', NULL, 'Pas Foto', '', 2, unixepoch()),
+		 ('outdoor', NULL, 'Foto & Video', '', 3, unixepoch()),
+		 ('outdoor-studio', 'outdoor', 'Di studio', '', 0, unixepoch()),
+		 ('outdoor-luar', 'outdoor', 'Luar studio', 'Untuk sesi outdoor, tanyakan harga sesuai kebutuhanmu lewat WhatsApp.', 1, unixepoch())`,
+		`INSERT INTO catalog_packages
+		   (id, group_id, name, description, prints_included, order_index, created_at, updated_at) VALUES
+		 ('photobox-y2k', 'photobox', 'Y2K', '2 strip print 2R tiap orang', 2, 0, unixepoch(), unixepoch()),
+		 ('self-midi', 'self-basic', 'MIDI', 'Untuk grup kecil', 2, 1, unixepoch(), unixepoch())`,
 		`INSERT INTO booking_services
-		   (id, resource_id, name, service_line, price_idr, duration_minutes, buffer_minutes,
-		    headcount_min, headcount_max, created_at)
-		 VALUES ('photobox-y2k', 'photobox', 'Y2K', 'photobox', 30000, 10, 20, 1, 5, unixepoch()),
-		        ('self-midi', 'self-photo', 'MIDI', 'self-photo', 70000, 20, 10, 1, 4, unixepoch())`,
+		   (id, resource_id, name, service_line, price_idr, price_per_person,
+		    duration_minutes, buffer_minutes, headcount_min, headcount_max,
+		    package_id, price_display, created_at)
+		 VALUES ('photobox-y2k', 'photobox', 'Y2K', 'photobox', 30000, 1, 10, 20, 1, 5,
+		         'photobox-y2k', 'shown', unixepoch()),
+		        ('self-midi', 'self-photo', 'MIDI', 'self-photo', 70000, 0, 20, 10, 1, 4,
+		         'self-midi', 'shown', unixepoch())`,
 		// One package that asks which wall to hang and one that does not, because
 		// the day view has to print both without the second reading as a blank
 		// somebody forgot to fill in.

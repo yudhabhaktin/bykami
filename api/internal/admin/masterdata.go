@@ -48,6 +48,7 @@ func (c *Console) masterData(w http.ResponseWriter, r *http.Request, op string) 
 		CSRF:      csrfToken(r),
 	}
 	okMsg, errMsg, pkg := r.URL.Query().Get("ok"), r.URL.Query().Get("err"), r.URL.Query().Get("pkg")
+	p.NoticeSection = r.URL.Query().Get("sec")
 	if pkg != "" {
 		p.PkgTarget = pkg
 		p.PackageNotice = okMsg
@@ -57,12 +58,33 @@ func (c *Console) masterData(w http.ResponseWriter, r *http.Request, op string) 
 		p.Error = errMsg
 	}
 
+	if !c.fillMasterData(r, op, &p) {
+		c.render(w, r, http.StatusInternalServerError, "masterdata.html", p)
+		return
+	}
+	if r.URL.Query().Get("confirm") == "nonaktif" {
+		id := r.URL.Query().Get("id")
+		for _, b := range p.BackdropCatalog {
+			if b.ID == id && b.Active {
+				p.ConfirmBackdropID = id
+				p.ConfirmBackdropName = b.Name
+				p.ConfirmBackdropPackages = b.PackageCount
+				break
+			}
+		}
+	}
+
+	c.render(w, r, http.StatusOK, "masterdata.html", p)
+}
+
+// fillMasterData loads both master-data sections into p. It returns false when
+// either read failed and p.Error has been set for the caller to render.
+func (c *Console) fillMasterData(r *http.Request, op string, p *page) bool {
 	master, err := c.booking.BackdropMaster(r.Context())
 	if err != nil {
 		c.log.Error("admin: master data backdrops", "err", err)
 		p.Error = "Gagal memuat data background."
-		c.render(w, r, http.StatusInternalServerError, "masterdata.html", p)
-		return
+		return false
 	}
 	p.BackdropCatalog = master.Backdrops
 
@@ -114,22 +136,30 @@ func (c *Console) masterData(w http.ResponseWriter, r *http.Request, op string) 
 	}
 	p.BackdropGroups = groups
 
-	if r.URL.Query().Get("confirm") == "nonaktif" {
-		id := r.URL.Query().Get("id")
-		for _, b := range master.Backdrops {
-			if b.ID == id && b.Active {
-				p.ConfirmBackdropID = id
-				p.ConfirmBackdropName = b.Name
-				p.ConfirmBackdropPackages = b.PackageCount
-				break
+	pricing, err := c.booking.PricingMaster(r.Context())
+	if err != nil {
+		c.log.Error("admin: master data pricing", "err", err)
+		p.Error = "Gagal memuat data paket dan harga."
+		return false
+	}
+	p.PricingRevision = pricing.Revision
+	p.PricingGroups = buildPricingGroups(pricing)
+	for _, g := range p.PricingGroups {
+		for _, pkg := range g.Packages {
+			p.PricingHasCatalog = true
+			if pkg.IsUnverified {
+				p.PricingUnverified++
 			}
 		}
 	}
-
-	c.render(w, r, http.StatusOK, "masterdata.html", p)
+	return true
 }
 
 func masterRedirect(w http.ResponseWriter, r *http.Request, okMsg, errMsg, pkg, anchor string) {
+	masterRedirectSection(w, r, okMsg, errMsg, pkg, anchor, "")
+}
+
+func masterRedirectSection(w http.ResponseWriter, r *http.Request, okMsg, errMsg, pkg, anchor, section string) {
 	q := url.Values{}
 	if errMsg != "" {
 		q.Set("err", errMsg)
@@ -138,6 +168,9 @@ func masterRedirect(w http.ResponseWriter, r *http.Request, okMsg, errMsg, pkg, 
 	}
 	if pkg != "" {
 		q.Set("pkg", pkg)
+	}
+	if section != "" {
+		q.Set("sec", section)
 	}
 	loc := "/master-data"
 	if enc := q.Encode(); enc != "" {

@@ -144,11 +144,16 @@ func (d *Desk) BackdropMaster(ctx context.Context) (BackdropMaster, error) {
 	catalog.Close()
 
 	rows, err := d.db.QueryContext(ctx,
-		`SELECT s.id, s.name, s.service_line, s.booking_mode
+		`SELECT s.id, p.name, s.service_line, s.booking_mode
 		 FROM booking_services s
+		 JOIN catalog_packages p ON p.id = s.package_id
+		 JOIN catalog_groups g ON g.id = p.group_id
+		 LEFT JOIN catalog_groups pg ON pg.id = g.parent_id
 		 JOIN booking_resources r ON r.id = s.resource_id
 		 WHERE s.active = 1 AND r.active = 1 AND s.booking_mode = 'web'
-		 ORDER BY s.order_index, s.id`)
+		 ORDER BY COALESCE(pg.order_index, g.order_index),
+		          CASE WHEN pg.id IS NULL THEN 0 ELSE 1 END,
+		          g.order_index, p.order_index, p.id`)
 	if err != nil {
 		return BackdropMaster{}, fmt.Errorf("booking: backdrop packages: %w", err)
 	}

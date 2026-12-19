@@ -3,10 +3,46 @@
 
 <header class="page-head">
   <h1>Master data</h1>
-  <p class="page-lede">Pilihan background di formulir booking.</p>
+  <p class="page-lede">Paket, harga, dan pilihan background untuk formulir booking.</p>
 </header>
 
 {{template "messages" .}}
+
+{{if .ConfirmPrice}}
+  {{$cp := .ConfirmPrice}}
+  <section class="card master-confirm" role="alert" aria-labelledby="confirm-price-title">
+    <h2 id="confirm-price-title">Ubah harga {{$cp.Name}}?</h2>
+    <p class="master-price-diff"><strong>{{$cp.OldLabel}}</strong> → <strong>{{$cp.NewLabel}}</strong> <span class="muted">({{$cp.Percent}})</span></p>
+    {{if $cp.Warning}}
+      <p class="small master-warning"><strong>[!] Perubahan lebih dari 50% atau harga di bawah Rp 5.000 — cek jumlah nol.</strong></p>
+    {{end}}
+    <ul class="small master-confirm-list">
+      <li>Berlaku untuk booking baru mulai sekarang.</li>
+      <li>{{if $cp.UpcomingBookings}}{{$cp.UpcomingBookings}} booking mendatang{{else}}Booking yang sudah ada{{end}} tetap memakai harga saat booking.</li>
+      <li>Website depan ikut berubah dalam ±3–5 menit.</li>
+    </ul>
+    {{if $cp.ReasonInput}}<p class="small muted">Alasan: {{$cp.ReasonInput}}</p>{{end}}
+    <form method="post" action="/master-data/packages/{{$cp.PackageID}}">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="rev" value="{{$cp.RevInput}}">
+      <input type="hidden" name="confirm" value="1">
+      <input type="hidden" name="name" value="{{$cp.NameInput}}">
+      <input type="hidden" name="description" value="{{$cp.DescriptionInput}}">
+      <input type="hidden" name="prints" value="{{$cp.PrintsInput}}">
+      <input type="hidden" name="price" value="{{$cp.PriceInput}}">
+      <input type="hidden" name="price_per_person" value="{{$cp.PerPersonInput}}">
+      <input type="hidden" name="price_display" value="{{$cp.PriceDisplayInput}}">
+      <input type="hidden" name="duration_minutes" value="{{$cp.DurationInput}}">
+      <input type="hidden" name="headcount_min" value="{{$cp.MinInput}}">
+      <input type="hidden" name="headcount_max" value="{{$cp.MaxInput}}">
+      <input type="hidden" name="reason" value="{{$cp.ReasonInput}}">
+      <div class="actions">
+        <button type="submit">Ya, ubah harga</button>
+        <a class="button secondary" href="/master-data#pkg-{{$cp.PackageID}}">Batal</a>
+      </div>
+    </form>
+  </section>
+{{end}}
 
 {{if .ConfirmBackdropID}}
   <section class="card master-confirm" role="alert" aria-labelledby="confirm-title">
@@ -27,147 +63,347 @@
   </section>
 {{end}}
 
-<section class="section-block" id="katalog">
-  <div class="section-head"><h2>Katalog background</h2></div>
-  <p class="small muted">
-    Nama, status, dan jumlah pemakaian. Background tidak dihapus — nonaktifkan untuk
-    menyembunyikannya dari formulir booking tanpa menghapus riwayat booking.
-  </p>
+<nav class="master-tabs" aria-label="Bagian master data">
+  <a href="#paket-harga">Paket &amp; harga</a>
+  <a href="#background">Background</a>
+</nav>
 
-  <form class="card master-add-form" method="post" action="/master-data/backdrops">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <div class="field">
-      <label for="backdrop-name">Nama background</label>
-      <input id="backdrop-name" name="name" type="text" required maxlength="40" placeholder="mis. Burgundy" autocomplete="off">
-    </div>
-    <button type="submit">Tambah</button>
-  </form>
-
-  <div class="scroll-x record-wrap">
-    <table class="data-table data-table--records master-catalog">
-      <thead>
-        <tr><th>Nama</th><th>Slug</th><th>Status</th><th>Dipakai</th><th>Aksi</th></tr>
-      </thead>
-      <tbody>
-        {{range .BackdropCatalog}}
-          <tr id="bd-{{.ID}}">
-            <td class="cell-primary" data-label="Nama">
-              <span class="master-backdrop-name">{{.Name}}</span>
-              <details class="inline-edit">
-                <summary class="small">Ubah nama</summary>
-                <form class="inline-edit-form" method="post" action="/master-data/backdrops/{{.ID}}/rename">
-                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                  <label class="sr-only" for="rename-{{.ID}}">Nama baru untuk {{.Name}}</label>
-                  <input id="rename-{{.ID}}" name="name" type="text" value="{{.Name}}" maxlength="40" required>
-                  <button class="secondary" type="submit">Simpan</button>
-                </form>
-                <p class="small muted">Nama baru tampil juga di booking lama. Warna berbeda? Tambah baru.</p>
-              </details>
-            </td>
-            <td class="small" data-label="Slug"><code>{{.ID}}</code></td>
-            <td data-label="Status">
-              {{if .Active}}<span class="state on">aktif</span>{{else}}<span class="state off">nonaktif</span>{{end}}
-            </td>
-            <td class="small" data-label="Dipakai">{{.PackageCount}} paket · {{.BookingCount}} booking</td>
-            <td class="cell-actions" data-label="Aksi">
-              <form method="post" action="/master-data/backdrops/{{.ID}}/active" class="inline">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <input type="hidden" name="active" value="{{if .Active}}0{{else}}1{{end}}">
-                {{if .Active}}<button class="secondary" type="submit">Nonaktifkan</button>{{else}}<button type="submit">Aktifkan</button>{{end}}
-              </form>
-            </td>
-          </tr>
-        {{end}}
-      </tbody>
-    </table>
+<section class="section-block" id="paket-harga">
+  <div class="section-head">
+    <h2>Paket &amp; harga</h2>
+    <span class="small muted tabular">revisi #{{.PricingRevision}}</span>
   </div>
-</section>
-
-<section class="section-block" id="paket">
-  <div class="section-head"><h2>Pilihan per paket</h2></div>
   <p class="small muted">
-    Urutan di sini sama dengan urutan dropdown di formulir booking. Paket tanpa
-    pilihan tidak menampilkan dropdown background. Maksimal 12 pilihan per paket.
+    Nama dan deskripsi paket berlaku untuk semua ruangan. Harga, satuan, dan
+    durasi mengikuti ruangan tempat paket dijual.
   </p>
+  {{if not .CanManage}}
+    <p class="small muted master-readonly-note">Hanya manager yang bisa mengubah harga.</p>
+  {{end}}
+  {{if .PricingUnverified}}
+    <p class="warn small">{{.PricingUnverified}} harga belum dikonfirmasi — tampil di website, belum dikirim ke Google.</p>
+  {{end}}
+  {{if not .PricingHasCatalog}}
+    <p class="empty">Belum ada paket di katalog.</p>
+  {{end}}
 
-  {{range .BackdropGroups}}
-    <section class="master-group" id="group-{{.ID}}">
-      <h3>{{.Title}}</h3>
-      {{if .ReadOnly}}
-        <div class="card master-readonly">
-          <p class="small muted">Tanpa background — paket ini tidak menampilkan pilihan.</p>
-          <ul class="master-readonly-list">
-            {{range .Packages}}<li id="pkg-{{.ID}}"><strong>{{.Name}}</strong></li>{{end}}
-          </ul>
-        </div>
-      {{else}}
-        <div class="master-packages">
-          {{range .Packages}}
-            <article class="card master-package" id="pkg-{{.ID}}">
-              <header class="master-package-head">
-                <h4 tabindex="-1">{{.Name}}</h4>
-                <span class="small muted tabular">{{len .Backdrops}} pilihan</span>
-              </header>
-              {{if eq $.PkgTarget .ID}}
-                {{if $.PackageNotice}}<p class="notice" role="status">{{$.PackageNotice}}</p>{{end}}
-                {{if $.PackageError}}<p class="error" role="alert">{{$.PackageError}}</p>{{end}}
+  {{range .PricingGroups}}
+    {{$group := .}}
+    <section class="master-group master-group--depth-{{.Depth}}" id="catalog-group-{{.ID}}">
+      <h3>{{.Name}}</h3>
+      {{if .Note}}<p class="small muted master-group-note">{{.Note}}</p>{{end}}
+      {{if not .Packages}}<p class="empty master-empty">Belum ada paket di grup ini.</p>{{end}}
+      <div class="master-packages">
+        {{range .Packages}}
+          {{$pkg := .}}
+          <article class="card master-package pricing-card" id="pkg-{{.ID}}">
+            <header class="master-package-head">
+              <h4 tabindex="-1">{{.Name}}</h4>
+              <span class="small muted tabular">{{.PriceLabel}}</span>
+            </header>
+            {{if and (eq $.PkgTarget .ID) (eq $.NoticeSection "harga")}}
+              {{if $.PackageNotice}}<p class="notice" role="status">{{$.PackageNotice}}</p>{{end}}
+              {{if $.PackageError}}<p class="error" role="alert">{{$.PackageError}}</p>{{end}}
+            {{end}}
+            <p class="pricing-summary small">
+              <span class="tabular">{{.DurationMinutes}} mnt</span> ·
+              <span class="tabular">{{.HeadcountMin}}–{{.HeadcountMax}} org</span> ·
+              <span class="tabular">{{if .HasPrints}}{{.PrintsIncluded}} cetak{{else}}tanpa cetak{{end}}</span>
+            </p>
+            {{if .Description}}<p class="small muted pricing-description">{{.Description}}</p>{{end}}
+            <p class="pricing-states">
+              {{if .Active}}<span class="state on">aktif</span>{{else}}<span class="state off">nonaktif</span>{{end}}
+              {{if eq .BookingMode "chat"}}<span class="state warn">chat WhatsApp</span>{{else}}<span class="state on">booking online</span>{{end}}
+              {{if eq .PriceStatus "verified"}}<span class="state on">terverifikasi</span>{{else if eq .PriceStatus "unverified"}}<span class="state warn">belum dikonfirmasi</span>{{else}}<span class="state off">Tanya harga</span>{{end}}
+            </p>
+            {{if .IsQuote}}
+              <p class="small muted pricing-reference">Harga acuan internal (tidak tampil di website): <span class="tabular">{{rupiah .PriceIDR}}</span></p>
+            {{end}}
+            {{if .UpcomingOutsideBand}}
+              <p class="small warn">{{.UpcomingOutsideBand}} booking mendatang di luar kapasitas {{.HeadcountMin}}–{{.HeadcountMax}} orang, tetap berlaku.</p>
+            {{end}}
+
+            {{if $.CanManage}}
+              <details class="inline-edit pricing-edit">
+                <summary>Ubah paket &amp; harga</summary>
+                <form class="pricing-form" method="post" action="/master-data/packages/{{.ID}}">
+                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                  <input type="hidden" name="rev" value="{{$.PricingRevision}}">
+                  <div class="pricing-form-grid">
+                    <div class="field">
+                      <label for="name-{{.ID}}">Nama paket</label>
+                      <input id="name-{{.ID}}" name="name" type="text" value="{{.Name}}" maxlength="40" required autocomplete="off">
+                    </div>
+                    <div class="field">
+                      <label for="description-{{.ID}}">Deskripsi</label>
+                      <input id="description-{{.ID}}" name="description" type="text" value="{{.Description}}" maxlength="200" autocomplete="off">
+                    </div>
+                    <div class="field">
+                      <label for="prints-{{.ID}}">Cetak (opsional)</label>
+                      <input id="prints-{{.ID}}" name="prints" type="number" min="0" max="50" step="1" value="{{if .HasPrints}}{{.PrintsIncluded}}{{end}}" placeholder="—">
+                    </div>
+                    <div class="field">
+                      <label for="price-{{.ID}}">{{if .IsQuote}}Harga acuan internal (Rp, tidak tampil di website){{else}}Harga (Rp){{end}}</label>
+                      <input id="price-{{.ID}}" name="price" type="text" inputmode="numeric" value="{{.PriceIDR}}" required autocomplete="off">
+                    </div>
+                    <div class="field">
+                      <label for="duration-{{.ID}}">Durasi (menit)</label>
+                      <input id="duration-{{.ID}}" name="duration_minutes" type="number" min="5" max="480" step="1" value="{{.DurationMinutes}}" required>
+                    </div>
+                    <div class="field">
+                      <label for="headmin-{{.ID}}">Jumlah orang min</label>
+                      <input id="headmin-{{.ID}}" name="headcount_min" type="number" min="1" max="50" step="1" value="{{.HeadcountMin}}" required>
+                    </div>
+                    <div class="field">
+                      <label for="headmax-{{.ID}}">Jumlah orang maks</label>
+                      <input id="headmax-{{.ID}}" name="headcount_max" type="number" min="1" max="50" step="1" value="{{.HeadcountMax}}" required>
+                    </div>
+                  </div>
+                  <fieldset class="pricing-radios">
+                    <legend>Satuan harga</legend>
+                    <label class="radio-option" for="unit-sesi-{{.ID}}">
+                      <input id="unit-sesi-{{.ID}}" type="radio" name="price_per_person" value="0"{{if not .PricePerPerson}} checked{{end}}>
+                      <span>per sesi</span>
+                    </label>
+                    <label class="radio-option" for="unit-orang-{{.ID}}">
+                      <input id="unit-orang-{{.ID}}" type="radio" name="price_per_person" value="1"{{if .PricePerPerson}} checked{{end}}>
+                      <span>per orang</span>
+                    </label>
+                  </fieldset>
+                  {{if eq .BookingMode "chat"}}
+                    <fieldset class="pricing-radios">
+                      <legend>Tampilan harga</legend>
+                      <label class="radio-option" for="display-shown-{{.ID}}">
+                        <input id="display-shown-{{.ID}}" type="radio" name="price_display" value="shown"{{if eq .PriceDisplay "shown"}} checked{{end}}>
+                        <span>Tampilkan harga</span>
+                      </label>
+                      <label class="radio-option" for="display-quote-{{.ID}}">
+                        <input id="display-quote-{{.ID}}" type="radio" name="price_display" value="quote"{{if eq .PriceDisplay "quote"}} checked{{end}}>
+                        <span>Tanya harga via WhatsApp</span>
+                      </label>
+                    </fieldset>
+                  {{end}}
+                  <div class="field">
+                    <label for="reason-{{.ID}}">Alasan perubahan (opsional)</label>
+                    <input id="reason-{{.ID}}" name="reason" type="text" maxlength="200" autocomplete="off">
+                  </div>
+                  <p class="small muted pricing-locked">
+                    Slug <code>{{.ID}}</code> · Ruangan {{.ResourceName}} (<code>{{.ResourceID}}</code>)
+                    · Mode {{if eq .BookingMode "chat"}}chat WhatsApp{{else}}booking online{{end}}
+                    · Jeda {{.BufferMinutes}} mnt. Slug, ruangan, mode, jeda, grup, dan nama
+                    grup tidak bisa diubah di sini.
+                  </p>
+                  <div class="actions">
+                    <button type="submit">Simpan</button>
+                  </div>
+                </form>
+              </details>
+
+              <div class="pricing-actions">
+                <form method="post" action="/master-data/packages/{{.ID}}/move" class="inline">
+                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                  <input type="hidden" name="rev" value="{{$.PricingRevision}}">
+                  <input type="hidden" name="dir" value="up">
+                  <button class="icon-btn" type="submit" aria-label="Naikkan {{.Name}}" title="Naik"{{if not .CanMoveUp}} disabled{{end}}>
+                    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M5 12.5 10 7.5l5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                </form>
+                <form method="post" action="/master-data/packages/{{.ID}}/move" class="inline">
+                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                  <input type="hidden" name="rev" value="{{$.PricingRevision}}">
+                  <input type="hidden" name="dir" value="down">
+                  <button class="icon-btn" type="submit" aria-label="Turunkan {{.Name}}" title="Turun"{{if not .CanMoveDown}} disabled{{end}}>
+                    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                </form>
+                {{if .IsUnverified}}
+                  <form method="post" action="/master-data/packages/{{.ID}}/confirm" class="inline">
+                    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                    <input type="hidden" name="rev" value="{{$.PricingRevision}}">
+                    <button class="secondary" type="submit">Konfirmasi harga</button>
+                  </form>
+                {{end}}
+                <form method="post" action="/master-data/packages/{{.ID}}/active" class="inline">
+                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                  <input type="hidden" name="rev" value="{{$.PricingRevision}}">
+                  <input type="hidden" name="active" value="{{if .Active}}0{{else}}1{{end}}">
+                  {{if .Active}}
+                    <button class="secondary danger" type="submit">Nonaktifkan paket</button>
+                  {{else}}
+                    <button class="secondary" type="submit">Aktifkan paket</button>
+                  {{end}}
+                </form>
+              </div>
+              {{if and .Active .UpcomingBookings}}
+                <p class="small warn">{{.UpcomingBookings}} booking mendatang tetap tersimpan dengan harga saat booking.</p>
               {{end}}
-              {{if .Backdrops}}
-                <ol class="master-options">
-                  {{$pkg := .}}
-                  {{range $i, $b := .Backdrops}}
-                    <li class="master-option{{if not $b.Active}} is-inactive{{end}}">
-                      <span class="master-option-num tabular">{{inc $i}}</span>
-                      <span class="master-option-name">{{$b.Name}}{{if not $b.Active}} <span class="state off">nonaktif — tersembunyi</span>{{end}}</span>
-                      <span class="master-option-actions">
-                        <form method="post" action="/master-data/packages/{{$pkg.ID}}/backdrops/{{$b.ID}}/move" class="inline">
-                          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                          <input type="hidden" name="dir" value="up">
-                          <button class="icon-btn" type="submit" aria-label="Naikkan {{$b.Name}} di {{$pkg.Name}}" title="Naik"{{if eq $i 0}} disabled{{end}}>
-                            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M5 12.5 10 7.5l5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                          </button>
-                        </form>
-                        <form method="post" action="/master-data/packages/{{$pkg.ID}}/backdrops/{{$b.ID}}/move" class="inline">
-                          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                          <input type="hidden" name="dir" value="down">
-                          <button class="icon-btn" type="submit" aria-label="Turunkan {{$b.Name}} di {{$pkg.Name}}" title="Turun"{{if eq (inc $i) (len $pkg.Backdrops)}} disabled{{end}}>
-                            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                          </button>
-                        </form>
-                        <form method="post" action="/master-data/packages/{{$pkg.ID}}/backdrops/{{$b.ID}}/remove" class="inline">
-                          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                          <button class="icon-btn icon-btn--remove" type="submit" aria-label="Hapus {{$b.Name}} dari {{$pkg.Name}}" title="Hapus">
-                            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-                          </button>
-                        </form>
-                      </span>
+            {{end}}
+
+            <details class="inline-edit pricing-history">
+              <summary>Riwayat harga ({{len .History}})</summary>
+              {{if .History}}
+                <ol class="pricing-history-list">
+                  {{range .History}}
+                    <li>
+                      <span class="tabular">{{.At}}</span> · {{.Operator}} · {{.KindLabel}} · {{.Summary}}{{if .Reason}} · “{{.Reason}}”{{end}}
                     </li>
                   {{end}}
                 </ol>
               {{else}}
-                <p class="empty master-empty">Belum ada pilihan — formulir booking tidak menampilkan background.</p>
+                <p class="small muted">Belum ada riwayat.</p>
               {{end}}
-              {{if .AtLimit}}
-                <p class="small muted master-limit">Maksimal 12 pilihan per paket.</p>
-              {{else if .Addable}}
-                <form class="master-add-option" method="post" action="/master-data/packages/{{.ID}}/backdrops">
-                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                  <label class="sr-only" for="add-{{.ID}}">Tambah background ke {{.Name}}</label>
-                  <select id="add-{{.ID}}" name="backdrop_id" required>
-                    <option value="">— pilih background —</option>
-                    {{range .Addable}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
-                  </select>
-                  <button class="secondary" type="submit">Tambah</button>
-                </form>
-              {{else}}
-                <p class="small muted master-limit">Semua background aktif sudah dipakai.</p>
-              {{end}}
-            </article>
-          {{end}}
-        </div>
-      {{end}}
+            </details>
+          </article>
+        {{end}}
+      </div>
     </section>
   {{end}}
+</section>
+
+<section class="section-block" id="background">
+  <div class="section-head"><h2>Background</h2></div>
+  <p class="small muted">
+    Pilihan background di formulir booking. Background tidak dihapus — nonaktifkan untuk
+    menyembunyikannya dari formulir booking tanpa menghapus riwayat booking.
+  </p>
+
+  <section class="master-group" id="katalog">
+    <h3>Katalog background</h3>
+    <form class="card master-add-form" method="post" action="/master-data/backdrops">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="field">
+        <label for="backdrop-name">Nama background</label>
+        <input id="backdrop-name" name="name" type="text" required maxlength="40" placeholder="mis. Burgundy" autocomplete="off">
+      </div>
+      <button type="submit">Tambah</button>
+    </form>
+
+    <div class="scroll-x record-wrap">
+      <table class="data-table data-table--records master-catalog">
+        <thead>
+          <tr><th>Nama</th><th>Slug</th><th>Status</th><th>Dipakai</th><th>Aksi</th></tr>
+        </thead>
+        <tbody>
+          {{range .BackdropCatalog}}
+            <tr id="bd-{{.ID}}">
+              <td class="cell-primary" data-label="Nama">
+                <span class="master-backdrop-name">{{.Name}}</span>
+                <details class="inline-edit">
+                  <summary class="small">Ubah nama</summary>
+                  <form class="inline-edit-form" method="post" action="/master-data/backdrops/{{.ID}}/rename">
+                    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                    <label class="sr-only" for="rename-{{.ID}}">Nama baru untuk {{.Name}}</label>
+                    <input id="rename-{{.ID}}" name="name" type="text" value="{{.Name}}" maxlength="40" required>
+                    <button class="secondary" type="submit">Simpan</button>
+                  </form>
+                  <p class="small muted">Nama baru tampil juga di booking lama. Warna berbeda? Tambah baru.</p>
+                </details>
+              </td>
+              <td class="small" data-label="Slug"><code>{{.ID}}</code></td>
+              <td data-label="Status">
+                {{if .Active}}<span class="state on">aktif</span>{{else}}<span class="state off">nonaktif</span>{{end}}
+              </td>
+              <td class="small" data-label="Dipakai">{{.PackageCount}} paket · {{.BookingCount}} booking</td>
+              <td class="cell-actions" data-label="Aksi">
+                <form method="post" action="/master-data/backdrops/{{.ID}}/active" class="inline">
+                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                  <input type="hidden" name="active" value="{{if .Active}}0{{else}}1{{end}}">
+                  {{if .Active}}<button class="secondary" type="submit">Nonaktifkan</button>{{else}}<button type="submit">Aktifkan</button>{{end}}
+                </form>
+              </td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="master-group" id="paket">
+    <h3>Pilihan per paket</h3>
+    <p class="small muted">
+      Urutan di sini sama dengan urutan dropdown di formulir booking. Paket tanpa
+      pilihan tidak menampilkan dropdown background. Maksimal 12 pilihan per paket.
+    </p>
+
+    {{range .BackdropGroups}}
+      <section class="master-group" id="group-{{.ID}}">
+        <h3>{{.Title}}</h3>
+        {{if .ReadOnly}}
+          <div class="card master-readonly">
+            <p class="small muted">Tanpa background — paket ini tidak menampilkan pilihan.</p>
+            <ul class="master-readonly-list">
+              {{range .Packages}}<li id="bg-pkg-{{.ID}}"><strong>{{.Name}}</strong></li>{{end}}
+            </ul>
+          </div>
+        {{else}}
+          <div class="master-packages">
+            {{range .Packages}}
+              <article class="card master-package" id="bg-pkg-{{.ID}}">
+                <header class="master-package-head">
+                  <h4 tabindex="-1">{{.Name}}</h4>
+                  <span class="small muted tabular">{{len .Backdrops}} pilihan</span>
+                </header>
+                {{if and (eq $.PkgTarget .ID) (ne $.NoticeSection "harga")}}
+                  {{if $.PackageNotice}}<p class="notice" role="status">{{$.PackageNotice}}</p>{{end}}
+                  {{if $.PackageError}}<p class="error" role="alert">{{$.PackageError}}</p>{{end}}
+                {{end}}
+                {{if .Backdrops}}
+                  <ol class="master-options">
+                    {{$pkg := .}}
+                    {{range $i, $b := .Backdrops}}
+                      <li class="master-option{{if not $b.Active}} is-inactive{{end}}">
+                        <span class="master-option-num tabular">{{inc $i}}</span>
+                        <span class="master-option-name">{{$b.Name}}{{if not $b.Active}} <span class="state off">nonaktif — tersembunyi</span>{{end}}</span>
+                        <span class="master-option-actions">
+                          <form method="post" action="/master-data/packages/{{$pkg.ID}}/backdrops/{{$b.ID}}/move" class="inline">
+                            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                            <input type="hidden" name="dir" value="up">
+                            <button class="icon-btn" type="submit" aria-label="Naikkan {{$b.Name}} di {{$pkg.Name}}" title="Naik"{{if eq $i 0}} disabled{{end}}>
+                              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M5 12.5 10 7.5l5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            </button>
+                          </form>
+                          <form method="post" action="/master-data/packages/{{$pkg.ID}}/backdrops/{{$b.ID}}/move" class="inline">
+                            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                            <input type="hidden" name="dir" value="down">
+                            <button class="icon-btn" type="submit" aria-label="Turunkan {{$b.Name}} di {{$pkg.Name}}" title="Turun"{{if eq (inc $i) (len $pkg.Backdrops)}} disabled{{end}}>
+                              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            </button>
+                          </form>
+                          <form method="post" action="/master-data/packages/{{$pkg.ID}}/backdrops/{{$b.ID}}/remove" class="inline">
+                            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                            <button class="icon-btn icon-btn--remove" type="submit" aria-label="Hapus {{$b.Name}} dari {{$pkg.Name}}" title="Hapus">
+                              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                            </button>
+                          </form>
+                        </span>
+                      </li>
+                    {{end}}
+                  </ol>
+                {{else}}
+                  <p class="empty master-empty">Belum ada pilihan — formulir booking tidak menampilkan background.</p>
+                {{end}}
+                {{if .AtLimit}}
+                  <p class="small muted master-limit">Maksimal 12 pilihan per paket.</p>
+                {{else if .Addable}}
+                  <form class="master-add-option" method="post" action="/master-data/packages/{{.ID}}/backdrops">
+                    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                    <label class="sr-only" for="add-{{.ID}}">Tambah background ke {{.Name}}</label>
+                    <select id="add-{{.ID}}" name="backdrop_id" required>
+                      <option value="">— pilih background —</option>
+                      {{range .Addable}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+                    </select>
+                    <button class="secondary" type="submit">Tambah</button>
+                  </form>
+                {{else}}
+                  <p class="small muted master-limit">Semua background aktif sudah dipakai.</p>
+                {{end}}
+              </article>
+            {{end}}
+          </div>
+        {{end}}
+      </section>
+    {{end}}
+  </section>
 </section>
 
 {{template "foot" .}}

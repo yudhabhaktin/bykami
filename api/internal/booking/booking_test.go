@@ -55,6 +55,45 @@ func seed(t *testing.T, db *sql.DB) {
 			r.id, r.name)
 	}
 
+	for _, g := range []struct {
+		id, parent, name string
+		order            int
+	}{
+		{"self-photo", "", "Self Photo", 0},
+		{"self-basic", "self-photo", "Basic", 0},
+		{"self-motif", "self-photo", "Motif", 1},
+		{"photobox", "", "Photobox", 1},
+		{"pas-foto", "", "Pas Foto", 2},
+		{"outdoor", "", "Foto & Video", 3},
+		{"outdoor-studio", "outdoor", "Di studio", 0},
+		{"outdoor-luar", "outdoor", "Luar studio", 1},
+	} {
+		var parent any
+		if g.parent != "" {
+			parent = g.parent
+		}
+		exec(`INSERT INTO catalog_groups (id, parent_id, name, note, order_index, created_at)
+		      VALUES (?, ?, ?, '', ?, unixepoch())`, g.id, parent, g.name, g.order)
+	}
+
+	for _, p := range []struct {
+		id, group, name, description string
+		prints                       any
+		order                        int
+	}{
+		{"photobox-y2k", "photobox", "Y2K", "2 strip print 2R tiap orang", 2, 0},
+		{"self-mini", "self-basic", "MINI", "Untuk berdua", 1, 0},
+		{"self-midi", "self-basic", "MIDI", "Untuk grup kecil", 2, 1},
+		{"pas-kedinasan", "pas-foto", "Pas Foto Nikah Dinas", "2 background, 5 print 4R (bisa custom ukuran), maksimal 10 file.", 5, 0},
+		{"photographer-3h", "outdoor-luar", "Fotografer 3 Jam", "Maksimal 3 jam, semua file diedit, gratis 1 print 10R berpigura.", 1, 0},
+		{"fotografer-studio", "outdoor-studio", "Fotografer Studio", "Sesi foto dengan fotografer di studio", nil, 0},
+	} {
+		exec(`INSERT INTO catalog_packages
+		        (id, group_id, name, description, prints_included, order_index, created_at, updated_at)
+		      VALUES (?, ?, ?, ?, ?, ?, unixepoch(), unixepoch())`,
+			p.id, p.group, p.name, p.description, p.prints, p.order)
+	}
+
 	for _, s := range []struct {
 		id, resource, line string
 		price              int64
@@ -70,10 +109,11 @@ func seed(t *testing.T, db *sql.DB) {
 	} {
 		exec(`INSERT INTO booking_services
 		        (id, resource_id, name, service_line, price_idr, price_per_person,
-		         duration_minutes, buffer_minutes, headcount_min, headcount_max, created_at)
-		      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())`,
+		         duration_minutes, buffer_minutes, headcount_min, headcount_max,
+		         package_id, price_display, created_at)
+		      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'shown', unixepoch())`,
 			s.id, s.resource, s.id, s.line, s.price, s.perPerson,
-			s.duration, s.buffer, s.min, s.max)
+			s.duration, s.buffer, s.min, s.max, s.id)
 	}
 
 	// A package the studio quotes rather than sells through the page. Inserted
@@ -82,9 +122,10 @@ func seed(t *testing.T, db *sql.DB) {
 	exec(`INSERT INTO booking_services
 	        (id, resource_id, name, service_line, price_idr, price_per_person,
 	         duration_minutes, buffer_minutes, headcount_min, headcount_max,
-	         booking_mode, created_at)
+	         booking_mode, package_id, price_display, created_at)
 	      VALUES ('fotografer-studio', 'photographer', 'Fotografer Studio',
-	              'outdoor-photographer', 0, 0, 60, 0, 1, 30, 'chat', unixepoch())`)
+	              'outdoor-photographer', 0, 0, 60, 0, 1, 30, 'chat',
+	              'fotografer-studio', 'quote', unixepoch())`)
 
 	// Two walls, offered by one package and by nothing else.
 	//

@@ -21,14 +21,25 @@ func seedCalendarCatalogue(t *testing.T, f fixture) {
 		 ('photobox-maroon','Photobox Maroon','boothbykami@gmail.com','boothbykami@gmail.com',unixepoch()),
 		 ('photobox-lighting','Photobox LIGHTING','boothbykami@gmail.com','boothbykami@gmail.com',unixepoch()),
 		 ('self-photo','Self photo','kamistudiobykami@gmail.com','kamistudiobykami@gmail.com',unixepoch())`,
+		`INSERT INTO catalog_groups (id, parent_id, name, note, order_index, created_at) VALUES
+		 ('self-photo', NULL, 'Self Photo', '', 0, unixepoch()),
+		 ('self-basic', 'self-photo', 'Basic', '', 0, unixepoch()),
+		 ('photobox', NULL, 'Photobox', 'Harga photobox berlaku per orang.', 1, unixepoch())`,
+		`INSERT INTO catalog_packages
+		   (id, group_id, name, description, prints_included, order_index, created_at, updated_at) VALUES
+		 ('photobox-y2k','photobox','Y2K','2 strip print 2R tiap orang',2,0,unixepoch(),unixepoch()),
+		 ('photobox-vintage','photobox','Vintage','2 strip print 2R tiap orang',2,1,unixepoch(),unixepoch()),
+		 ('photobox-maroon','photobox','Maroon','2 strip print 2R tiap orang',2,2,unixepoch(),unixepoch()),
+		 ('photobox-lighting','photobox','LIGHTING','2 strip print 2R tiap orang',2,3,unixepoch(),unixepoch()),
+		 ('self-midi','self-basic','MIDI','Untuk grup kecil',2,0,unixepoch(),unixepoch())`,
 		`INSERT INTO booking_services
 		  (id, resource_id, name, service_line, price_idr, price_per_person, duration_minutes, buffer_minutes,
-		   headcount_min, headcount_max, order_index, booking_mode, created_at) VALUES
-		 ('photobox-y2k','photobox-y2k','Y2K','photobox',30000,1,10,20,1,5,0,'web',unixepoch()),
-		 ('photobox-vintage','photobox-vintage','Vintage','photobox',25000,1,10,20,1,5,1,'web',unixepoch()),
-		 ('photobox-maroon','photobox-maroon','Maroon','photobox',25000,1,10,20,1,5,2,'web',unixepoch()),
-		 ('photobox-lighting','photobox-lighting','LIGHTING','photobox',30000,1,10,20,1,5,3,'web',unixepoch()),
-		 ('self-midi','self-photo','MIDI','self-photo',70000,0,20,10,1,4,0,'web',unixepoch())`,
+		   headcount_min, headcount_max, order_index, booking_mode, package_id, price_display, created_at) VALUES
+		 ('photobox-y2k','photobox-y2k','Y2K','photobox',30000,1,10,20,1,5,0,'web','photobox-y2k','shown',unixepoch()),
+		 ('photobox-vintage','photobox-vintage','Vintage','photobox',25000,1,10,20,1,5,1,'web','photobox-vintage','shown',unixepoch()),
+		 ('photobox-maroon','photobox-maroon','Maroon','photobox',25000,1,10,20,1,5,2,'web','photobox-maroon','shown',unixepoch()),
+		 ('photobox-lighting','photobox-lighting','LIGHTING','photobox',30000,1,10,20,1,5,3,'web','photobox-lighting','shown',unixepoch()),
+		 ('self-midi','self-photo','MIDI','self-photo',70000,0,20,10,1,4,0,'web','self-midi','shown',unixepoch())`,
 		`INSERT INTO booking_backdrops (id, name, created_at) VALUES ('duck-egg','Duck Egg',unixepoch())`,
 		`INSERT INTO booking_service_backdrops (service_id, backdrop_id, order_index) VALUES ('self-midi','duck-egg',0)`,
 		`INSERT INTO booking_hours (weekday, opens_at, closes_at) VALUES

@@ -104,14 +104,24 @@ func TestPhotoboxSplitCarriesEverythingWithIt(t *testing.T) {
 	for _, stmt := range []string{
 		`INSERT INTO booking_resources (id, name, google_calendar_id, created_at)
 		 VALUES ('photobox', 'Photobox', 'booth@group.calendar.google.com', 1)`,
+		`INSERT INTO catalog_groups (id, parent_id, name, note, order_index, created_at)
+		 VALUES ('photobox', NULL, 'Photobox', '', 1, 1)`,
+		`INSERT INTO catalog_packages
+		   (id, group_id, name, description, prints_included, order_index, created_at, updated_at)
+		 VALUES ('photobox-y2k', 'photobox', 'Y2K', '2 strip print 2R tiap orang', 2, 0, 1, 1),
+		        ('photobox-vintage', 'photobox', 'Vintage', '2 strip print 2R tiap orang', 2, 1, 1, 1),
+		        ('photobox-maroon', 'photobox', 'Maroon', '2 strip print 2R tiap orang', 2, 2, 1, 1)`,
 		`INSERT INTO booking_services
-		   (id, resource_id, name, service_line, price_idr, duration_minutes, created_at)
-		 VALUES ('photobox-y2k', 'photobox', 'Y2K', 'photobox', 30000, 10, 1),
-		        ('photobox-vintage', 'photobox', 'Vintage', 'photobox', 25000, 10, 1),
-		        ('photobox-maroon', 'photobox', 'Maroon', 'photobox', 25000, 10, 1)`,
+		   (id, resource_id, name, service_line, price_idr, duration_minutes,
+		    package_id, price_display, created_at)
+		 VALUES ('photobox-y2k', 'photobox', 'Y2K', 'photobox', 30000, 10, 'photobox-y2k', 'shown', 1),
+		        ('photobox-vintage', 'photobox', 'Vintage', 'photobox', 25000, 10, 'photobox-vintage', 'shown', 1),
+		        ('photobox-maroon', 'photobox', 'Maroon', 'photobox', 25000, 10, 'photobox-maroon', 'shown', 1)`,
 		`INSERT INTO bookings
-		   (id, resource_id, service_id, starts_at, ends_at, headcount, name, phone, created_at)
-		 VALUES ('bk1', 'photobox', 'photobox-vintage', 100, 700, 2, 'Sari', '+628110000', 1)`,
+		   (id, resource_id, service_id, starts_at, ends_at, headcount, name, phone,
+		    price_idr, price_per_person, total_idr, created_at)
+		 VALUES ('bk1', 'photobox', 'photobox-vintage', 100, 700, 2, 'Sari', '+628110000',
+		         25000, 0, 25000, 1)`,
 		`INSERT INTO booking_slots (resource_id, starts_at, booking_id)
 		 VALUES ('photobox', 100, 'bk1')`,
 		`INSERT INTO booking_blackouts (id, resource_id, starts_at, ends_at, reason, created_at)

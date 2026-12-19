@@ -233,6 +233,10 @@ func (c *Console) Handler() http.Handler {
 	mux.HandleFunc("POST /master-data/packages/{service}/backdrops", c.staffOnly(c.masterPackageBackdropAdd))
 	mux.HandleFunc("POST /master-data/packages/{service}/backdrops/{backdrop}/move", c.staffOnly(c.masterPackageBackdropMove))
 	mux.HandleFunc("POST /master-data/packages/{service}/backdrops/{backdrop}/remove", c.staffOnly(c.masterPackageBackdropRemove))
+	mux.HandleFunc("POST /master-data/packages/{service}", c.managerOnly(c.masterPackageSave))
+	mux.HandleFunc("POST /master-data/packages/{service}/confirm", c.managerOnly(c.masterPackageConfirm))
+	mux.HandleFunc("POST /master-data/packages/{service}/move", c.managerOnly(c.masterPackageMove))
+	mux.HandleFunc("POST /master-data/packages/{service}/active", c.managerOnly(c.masterPackageActive))
 
 	mux.HandleFunc("GET /frames", c.staffOnly(c.frameIndex))
 	mux.HandleFunc("POST /frames", c.staffOnly(c.frameUpload))
@@ -432,6 +436,13 @@ type page struct {
 	PkgTarget               string
 	PackageNotice           string
 	PackageError            string
+	NoticeSection           string
+	// Master data — packages & prices
+	PricingGroups     []pricingGroupView
+	PricingRevision   int64
+	PricingUnverified int
+	PricingHasCatalog bool
+	ConfirmPrice      *priceConfirmView
 
 	// Operator management
 	Operators    []adminauth.Credential
