@@ -137,14 +137,17 @@ type Console struct {
 // New returns the console.
 func New(ident *identity.Service, ledger *loyalty.Ledger, members *membership.Service, cat *frames.Catalogue, booths *frames.Booths, desk *booking.Desk, calendar *booking.Worker, auth *adminauth.Registry, connect *gcal.Connect, log *slog.Logger) (*Console, error) {
 	tmpl, err := template.New("").Funcs(template.FuncMap{
-		"points": formatPoints,
-		"rupiah": formatRupiah,
-		"time":   func(t time.Time) string { return t.Format("2006-01-02 15:04") },
-		"season": seasonText,
-		"day":    dayValue,
-		"slot":   slotStyle,
-		"kb":     func(n int) string { return strconv.Itoa((n + 512) / 1024) },
-		"inc":    func(n int) int { return n + 1 },
+		"activeShifts": activeShifts,
+		"legacyCode":   legacyCode,
+		"shiftDays":    shiftDays,
+		"points":       formatPoints,
+		"rupiah":       formatRupiah,
+		"time":         func(t time.Time) string { return t.Format("2006-01-02 15:04") },
+		"season":       seasonText,
+		"day":          dayValue,
+		"slot":         slotStyle,
+		"kb":           func(n int) string { return strconv.Itoa((n + 512) / 1024) },
+		"inc":          func(n int) int { return n + 1 },
 		// Booking times are stored in UTC and read by somebody standing in
 		// Banyuwangi, so every one of these converts before it formats. A
 		// template that printed a stored instant directly would tell an operator
@@ -256,6 +259,10 @@ func (c *Console) Handler() http.Handler {
 	// registration rather than at request time.
 	mux.HandleFunc("GET /booth/art/{sha256}", c.staffOnly(c.boothArt))
 
+	if c.Attendance != nil {
+		c.outletRoutes(mux)
+	}
+
 	// Operator management. Protected by managerOnly: only an operator with
 	// can_manage may list, add, or disable operators.
 	for _, action := range []string{"email", "enable"} {
@@ -326,15 +333,17 @@ func brandAsset(name, mime string) http.Handler {
 // view: the shared chrome needs the same three fields on every page, and
 // keeping them in separate types means remembering to populate them separately.
 type page struct {
-	LoginConfigured bool
-	Account         adminauth.Credential
-	ContinueURL     string
-	Title           string
-	Operator        string
-	CanManage       bool
-	CSRF            string
-	Notice          string
-	Error           string
+	outletPage
+	AttendanceEnabled bool
+	LoginConfigured   bool
+	Account           adminauth.Credential
+	ContinueURL       string
+	Title             string
+	Operator          string
+	CanManage         bool
+	CSRF              string
+	Notice            string
+	Error             string
 
 	// Chrome derived from the template in render, so handlers never have to
 	// remember the active navigation item or which shell a page belongs in.
@@ -1190,6 +1199,8 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 		return "frames", "shell--wide", false
 	case "masterdata.html":
 		return "master-data", "shell--wide", false
+	case "outlets.html", "outlet-edit.html":
+		return "absensi", "shell--wide", false
 	case "operators.html":
 		return "operators", "shell--wide", false
 	case "settings.html":
@@ -1206,6 +1217,7 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 }
 
 func (c *Console) render(w http.ResponseWriter, _ *http.Request, status int, name string, p page) {
+	p.AttendanceEnabled = c.Attendance != nil
 	p.LoginConfigured = c.configured()
 	p.Nav, p.MainClass, p.AuthPage = chromeFor(name)
 	h := w.Header()

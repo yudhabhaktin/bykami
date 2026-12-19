@@ -1,0 +1,64 @@
+{{define "shift-fields"}}
+<div class="outlet-grid">
+  <label>Nama shift<input name="shift_name" maxlength="40" value="{{.Name}}"></label>
+  <label>Mulai<input type="time" name="start_time" value="{{.StartTime}}"></label>
+  <label>Selesai<input type="time" name="end_time" value="{{.EndTime}}"></label>
+  <label>Toleransi terlambat (menit)<input type="number" name="grace_minutes" min="0" max="60" placeholder="0" value="{{if .ID}}{{.GraceMinutes}}{{end}}"></label>
+</div>
+<div class="outlet-actions" role="group" aria-label="Hari kerja">
+  {{range shiftDays .}}<label class="outlet-check"><input type="checkbox" name="days[]" value="{{.Number}}" {{if .Checked}}checked{{end}}>{{.Label}}</label>{{end}}
+</div>
+{{if .ID}}
+<input type="hidden" name="edit_active" value="1">
+<label class="outlet-check"><input type="checkbox" name="is_active" value="1" {{if .IsActive}}checked{{end}}>Shift aktif</label>
+{{end}}
+{{end}}
+
+{{define "outlet-edit.html"}}
+{{template "outlet-head" .}}
+<div class="card outlet-panel">
+  <form class="outlet-actions" method="post" action="/outlets/{{.Outlet.ID}}/active">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if .Outlet.IsActive}}<span class="state on">Aktif</span><button class="secondary" name="active" value="0">Nonaktifkan outlet</button>
+    {{else}}<span class="state off">Nonaktif</span><button name="active" value="1">Aktifkan outlet</button>{{end}}
+  </form>
+</div>
+<div class="card outlet-panel">{{template "outlet-form" .}}</div>
+<h2>Shift</h2>
+{{range .Outlet.Shifts}}
+<section class="card outlet-panel">
+  <h3>{{.Name}} · {{.StartTime}}–{{.EndTime}}{{if not .IsActive}} (nonaktif){{end}}</h3>
+  <form method="post" action="/outlets/{{$.Outlet.ID}}/shifts/{{.ID}}">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    {{template "shift-fields" .}}
+    <button>Simpan shift</button>
+  </form>
+  <details>
+    <summary>Hapus shift</summary>
+    <form method="post" action="/outlets/{{$.Outlet.ID}}/shifts/{{.ID}}/delete">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="outlet-check"><input type="checkbox" name="confirm" required value="yes">Hapus shift {{.Name}} dan penugasan stafnya</label>
+      <button class="danger">Hapus shift</button>
+    </form>
+  </details>
+</section>
+{{end}}
+<details class="card outlet-panel">
+  <summary>Tambah shift</summary>
+  <form method="post" action="/outlets/{{.Outlet.ID}}/shifts">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{template "shift-fields" .NewShift}}
+    <button>Tambah shift</button>
+  </form>
+</details>
+<details class="card outlet-panel">
+  <summary>Hapus outlet</summary>
+  <p>Nonaktifkan outlet untuk mempertahankan riwayat. Hanya outlet tanpa staf dan riwayat kehadiran yang dapat dihapus.</p>
+  <form method="post" action="/outlets/{{.Outlet.ID}}/delete">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="outlet-check"><input type="checkbox" name="confirm" required value="yes">Hapus permanen {{.Outlet.Name}}</label>
+    <button class="danger">Hapus outlet</button>
+  </form>
+</details>
+{{template "foot" .}}
+{{end}}
