@@ -161,7 +161,7 @@ func TestOperatorCanCancelWithoutTheCustomersNumber(t *testing.T) {
 
 	cookie := f.signIn(t)
 	day := at.Format("2006-01-02")
-	csrf := csrfFrom(t, f.get(t, "/bookings?day="+day, cookie).Body.String())
+	csrf := csrfFrom(t, f.get(t, "/bookings?day="+day+"&view=daftar", cookie).Body.String())
 
 	w := f.post(t, "/bookings/"+b.ID+"/cancel",
 		url.Values{"csrf": {csrf}, "day": {day}}, cookie)
@@ -188,89 +188,45 @@ func TestOperatorCanCancelWithoutTheCustomersNumber(t *testing.T) {
 	}
 }
 
-func TestBlockingClosesTheSchedule(t *testing.T) {
+// Tutup jadwal was removed once Google Calendar became the one place for
+// closures. The route and the form are gone on both views; nobody can create
+// app-only blackouts from the console any more.
+func TestTutupJadwalIsGoneFromBookings(t *testing.T) {
 	f := newFixture(t)
 	seedBookingCatalogue(t, f.db)
 	at := tomorrowAt(14)
-
 	cookie := f.signIn(t)
 	day := at.Format("2006-01-02")
-	csrf := csrfFrom(t, f.get(t, "/bookings?day="+day, cookie).Body.String())
 
-	w := f.post(t, "/bookings/block", url.Values{
-		"csrf": {csrf}, "day": {day},
-		"from": {"14:00"}, "to": {"15:00"},
-		"reason": {"Perbaikan lampu"},
-	}, cookie)
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("block = %d, want 303: %s", w.Code, w.Body)
-	}
-
-	if _, err := booking.New(f.db, 0).Book(t.Context(), booking.Request{
-		ServiceID: "photobox-y2k", StartsAt: at, Headcount: 2,
-		Name: "Siti", Phone: "+6281200001111",
-	}); err == nil {
-		t.Error("a blocked slot was booked anyway")
-	}
-	// The half hour after the block is untouched.
-	if _, err := booking.New(f.db, 0).Book(t.Context(), booking.Request{
-		ServiceID: "photobox-y2k", StartsAt: at.Add(time.Hour), Headcount: 2,
-		Name: "Siti", Phone: "+6281200001111",
-	}); err != nil {
-		t.Errorf("the block reached past its end time: %v", err)
-	}
-}
-
-func TestBlockingWithNoHoursClosesTheWholeDay(t *testing.T) {
-	f := newFixture(t)
-	seedBookingCatalogue(t, f.db)
-	at := tomorrowAt(14)
-
-	cookie := f.signIn(t)
-	day := at.Format("2006-01-02")
-	csrf := csrfFrom(t, f.get(t, "/bookings?day="+day, cookie).Body.String())
-
-	// The entry an operator reaches for most: closed today, no times typed.
-	if w := f.post(t, "/bookings/block", url.Values{
-		"csrf": {csrf}, "day": {day}, "reason": {"Libur"},
-	}, cookie); w.Code != http.StatusSeeOther {
-		t.Fatalf("block = %d, want 303: %s", w.Code, w.Body)
-	}
-
-	desk := booking.New(f.db, 0)
-	for _, hour := range []int{9, 14, 20} {
-		if _, err := desk.Book(t.Context(), booking.Request{
-			ServiceID: "photobox-y2k", StartsAt: tomorrowAt(hour), Headcount: 2,
-			Name: "Siti", Phone: "+6281200001111",
-		}); err == nil {
-			t.Errorf("%02d:00 was bookable on a closed day", hour)
+	csrf := csrfFrom(t, f.get(t, "/settings", cookie).Body.String())
+	for _, view := range []string{"kalender", "daftar"} {
+		body := f.get(t, "/bookings?day="+day+"&view="+view, cookie).Body.String()
+		for _, gone := range []string{"Tutup jadwal", "tutup-jadwal", `action="/bookings/block"`, `id="block-day"`} {
+			if strings.Contains(body, gone) {
+				t.Errorf("%s view still contains %q", view, gone)
+			}
 		}
 	}
-}
-
-func TestBlockingRefusesABackwardsRange(t *testing.T) {
-	f := newFixture(t)
-	seedBookingCatalogue(t, f.db)
-
-	cookie := f.signIn(t)
-	day := tomorrowAt(14).Format("2006-01-02")
-	csrf := csrfFrom(t, f.get(t, "/bookings?day="+day, cookie).Body.String())
 
 	w := f.post(t, "/bookings/block", url.Values{
-		"csrf": {csrf}, "day": {day}, "from": {"15:00"}, "to": {"14:00"},
+		"csrf": {csrf}, "day": {day}, "from": {"14:00"}, "to": {"15:00"}, "reason": {"Perbaikan lampu"},
 	}, cookie)
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("block = %d, want 303", w.Code)
+	if w.Code == http.StatusSeeOther {
+		t.Fatalf("POST /bookings/block still redirected; Tutup jadwal route is still registered")
 	}
-	// Reported back through the redirect, the same way every other form error in
-	// this console is.
-	if loc := w.Header().Get("Location"); !strings.Contains(loc, "err=") {
-		t.Errorf("Location = %q, want an error message", loc)
+	if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /bookings/block = %d, want route gone (404/405)", w.Code)
+	}
+	if _, err := booking.New(f.db, 0).Book(t.Context(), booking.Request{
+		ServiceID: "photobox-y2k", StartsAt: at, Headcount: 2,
+		Name: "Siti", Phone: "+628****1111",
+	}); err != nil {
+		t.Errorf("removed block route still closed the slot: %v", err)
 	}
 	var blackouts int
 	f.db.QueryRow(`SELECT COUNT(*) FROM booking_blackouts`).Scan(&blackouts)
 	if blackouts != 0 {
-		t.Errorf("%d blackouts written for a backwards range, want 0", blackouts)
+		t.Errorf("removed block route wrote %d blackouts", blackouts)
 	}
 }
 
@@ -295,10 +251,8 @@ func TestBookingRoutesNeedAnOperatorAndACSRFToken(t *testing.T) {
 
 	cookie := f.signIn(t)
 	// Signed in, but no token — the same shape as every other mutation here.
-	for _, path := range []string{"/bookings/" + b.ID + "/cancel", "/bookings/block"} {
-		if w := f.post(t, path, url.Values{"day": {at.Format("2006-01-02")}}, cookie); w.Code != http.StatusForbidden {
-			t.Errorf("%s without a CSRF token = %d, want 403", path, w.Code)
-		}
+	if w := f.post(t, "/bookings/"+b.ID+"/cancel", url.Values{"day": {at.Format("2006-01-02")}}, cookie); w.Code != http.StatusForbidden {
+		t.Errorf("cancel without a CSRF token = %d, want 403", w.Code)
 	}
 
 	got, _ := booking.New(f.db, 0).Get(t.Context(), b.ID)

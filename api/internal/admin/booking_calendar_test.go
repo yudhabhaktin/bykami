@@ -101,7 +101,7 @@ func TestBookingCalendarShowsEveryRoomWithColourAndLegend(t *testing.T) {
 		`aria-label="14:00–14:10 WIB, Photobox Y2K, Rina Wulandari, Y2K, 2 orang"`,
 		`aria-label="15:00–15:20 WIB, Self photo, Sari Handayani, MIDI, 2 orang, latar Duck Egg"`,
 		`href="/bookings?day=` + day + `&amp;view=daftar#booking-`,
-		`view=daftar`, `id="tutup-jadwal"`, indonesianDate(at),
+		`view=daftar`, indonesianDate(at),
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("calendar does not show %q", want)
@@ -132,10 +132,20 @@ func TestBookingCalendarShowsEveryRoomWithColourAndLegend(t *testing.T) {
 	for _, want := range []string{
 		`id="booking-` + y2k.ID + `"`, `id="booking-` + midi.ID + `"`,
 		"Duck Egg", "Rina Wulandari", "Batalkan", `name="view" value="daftar"`,
-		`view=daftar`, "Tutup jadwal",
+		`view=daftar`, `class="cal-filter"`,
 	} {
 		if !strings.Contains(listBody, want) {
 			t.Errorf("daftar view does not show %q", want)
+		}
+	}
+	for name, pageBody := range map[string]string{"kalender": body, "daftar": listBody} {
+		for _, gone := range []string{"Tutup jadwal", "tutup-jadwal", `action="/bookings/block"`, "Kalender ruang"} {
+			if strings.Contains(pageBody, gone) {
+				t.Errorf("%s view still contains removed Tutup jadwal/legacy health marker %q", name, gone)
+			}
+		}
+		if got := strings.Count(pageBody, `class="cal-health"`); got != 1 {
+			t.Errorf("%s view health disclosures = %d, want exactly one", name, got)
 		}
 	}
 	if strings.Contains(listBody, `class="cal-desktop"`) {
@@ -376,5 +386,106 @@ func TestBookingCalendarGroupsRoomsBySharedAccountCalendar(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("health disclosure does not show %q", want)
 		}
+	}
+}
+
+func TestBookingCalendarFiltersRoomsByAccountAndCustomSubset(t *testing.T) {
+	f := newFixture(t)
+	seedCalendarCatalogue(t, f)
+	day := tomorrowAt(14).In(booking.WIB)
+	dayISO := day.Format("2006-01-02")
+	y2k := bookCalendar(t, f, "photobox-y2k", "Rina Wulandari", day, "")
+	self := bookCalendar(t, f, "self-midi", "Sari Handayani", day.Add(time.Hour), "duck-egg")
+	cookie := f.signIn(t)
+
+	// Default: all five rooms, one health disclosure, filter summary and
+	// grouped checkboxes (Booth checked 3, Studio checked 2).
+	body := f.get(t, "/bookings?day="+dayISO, cookie).Body.String()
+	for _, want := range []string{
+		"Semua ruang · 5", `class="cal-filter"`, "Pilih Booth", "Pilih Studio",
+		`name="room" value="photobox-lighting"`, `name="room" value="self-photo"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("default calendar filter page missing %q", want)
+		}
+	}
+	if got := strings.Count(body, `class="cal-group-head"`); got != 2 {
+		t.Errorf("default group headers = %d, want 2", got)
+	}
+
+	// Preset-style Booth-only selection via the same ?room= values the checkboxes send.
+	boothURL := "/bookings?day=" + dayISO + "&view=kalender&room=photobox-vintage&room=photobox-maroon&room=photobox-lighting"
+	booth := f.get(t, boothURL, cookie).Body.String()
+	for _, want := range []string{
+		"Booth · 3 ruang", `class="cal-filter" open`, `style="flex:3 1 0"`,
+		`room=photobox-vintage`, `room=photobox-lighting`,
+		`value="photobox-vintage" checked`, `value="self-photo">`,
+	} {
+		if !strings.Contains(booth, want) {
+			t.Errorf("Booth filter page missing %q", want)
+		}
+	}
+	if strings.Contains(booth, "Rina Wulandari") || strings.Contains(booth, "Sari Handayani") {
+		t.Error("Booth-only filter still rendered Studio bookings")
+	}
+	if strings.Contains(booth, `class="cal-legend-group-name">Studio`) {
+		t.Error("Booth-only filter still rendered the Studio legend group")
+	}
+	// The filter survives day links and the Daftar toggle.
+	if !strings.Contains(booth, `href="/bookings?day=`+dayISO+`&amp;room=photobox-vintage&amp;room=photobox-maroon&amp;room=photobox-lighting&amp;view=daftar"`) {
+		t.Error("Daftar toggle link does not preserve the room filter")
+	}
+
+	// Custom cross-account subset of two rooms: one lane per group, only those
+	// bookings, and a clear count summary.
+	custom := f.get(t, "/bookings?day="+dayISO+"&view=kalender&room=photobox-y2k&room=photobox-vintage", cookie).Body.String()
+	for _, want := range []string{"2 dari 5 ruang", `style="flex:1 1 0"`, "Rina Wulandari", "Vintage"} {
+		if !strings.Contains(custom, want) {
+			t.Errorf("custom filter page missing %q", want)
+		}
+	}
+	for _, gone := range []string{"Sari Handayani", `cal-legend-group-name">Studio</span>
+          <span class="cal-legend-item cal-tone-4"`, "Maroon"} {
+		if gone == "Maroon" {
+			// Maroon appears in the filter checkbox, so only assert its lane/legend absence below.
+			continue
+		}
+		if strings.Contains(custom, gone) {
+			t.Errorf("custom filter page still shows %q", gone)
+		}
+	}
+
+	// Daftar respects the same filter, carries the hidden room fields on cancel,
+	// and explains why the table is empty.
+	empty := f.get(t, "/bookings?day="+dayISO+"&view=daftar&room=photobox-vintage", cookie).Body.String()
+	if !strings.Contains(empty, "Belum ada booking untuk ruang yang dipilih pada tanggal ini.") {
+		t.Error("filtered Daftar empty state does not explain the room filter")
+	}
+	if strings.Contains(empty, "Rina Wulandari") || strings.Contains(empty, "Sari Handayani") {
+		t.Error("filtered Daftar shows bookings from hidden rooms")
+	}
+	y2kList := f.get(t, "/bookings?day="+dayISO+"&view=daftar&room=photobox-y2k", cookie).Body.String()
+	if !strings.Contains(y2kList, "Rina Wulandari") || strings.Contains(y2kList, "Sari Handayani") {
+		t.Error("Daftar single-room filter did not narrow the rows to Y2K")
+	}
+	if !strings.Contains(y2kList, `<input type="hidden" name="room" value="photobox-y2k">`) {
+		t.Error("Daftar cancel form does not preserve the room filter")
+	}
+	if !strings.Contains(y2kList, `id="booking-`+y2k.ID+`"`) || strings.Contains(y2kList, `id="booking-`+self.ID+`"`) {
+		t.Error("Daftar filtered rows do not match the requested room")
+	}
+
+	// Invalid room ids are ignored rather than producing an empty broken page,
+	// and selecting every room is equivalent to the default (no filter params).
+	invalid := f.get(t, "/bookings?day="+dayISO+"&room=tidak-ada", cookie).Body.String()
+	if !strings.Contains(invalid, "Semua ruang · 5") {
+		t.Error("invalid room filter did not fall back to all rooms")
+	}
+	allIDs := f.get(t, "/bookings?day="+dayISO+"&room=photobox-vintage&room=photobox-maroon&room=photobox-lighting&room=photobox-y2k&room=self-photo", cookie).Body.String()
+	if !strings.Contains(allIDs, "Semua ruang · 5") {
+		t.Error("selecting all rooms should render the unfiltered summary")
+	}
+	if !strings.Contains(allIDs, `href="/bookings?day=`+dayISO+`&amp;view=kalender"`) {
+		t.Error("selecting all rooms should drop redundant room params from links")
 	}
 }

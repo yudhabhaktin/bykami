@@ -1098,17 +1098,41 @@ nav.days a:hover { background: var(--surface-subtle); border-color: var(--text);
   margin-bottom: 20px;
 }
 .booking-head h1 { margin: 0; }
-.booking-head-action {
-  background: var(--surface);
-  border-color: var(--control-line);
-  color: var(--text);
-  min-width: 0;
+.cal-filter { margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.cal-filter > summary {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 48px; padding: 8px 12px; cursor: pointer; list-style: none;
 }
-.booking-head-action:hover {
-  background: var(--surface-subtle);
-  border-color: var(--text);
-  color: var(--text);
+.cal-filter > summary::-webkit-details-marker { display: none; }
+.cal-filter > summary:hover { background: var(--surface-subtle); border-radius: var(--radius); }
+.cal-filter-title { flex: 0 0 auto; font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.cal-filter-value { min-width: 0; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--text); overflow-wrap: anywhere; }
+.cal-filter-chevron { flex: 0 0 18px; margin-left: auto; color: var(--muted); transition: transform 0.15s ease; }
+.cal-filter[open] .cal-filter-chevron { transform: rotate(180deg); }
+.cal-filter-form { padding: 4px 12px 12px; border-top: 1px solid var(--line); }
+.cal-filter-groups { display: grid; gap: 12px; padding: 10px 0; }
+.cal-filter-group { display: grid; gap: 6px; }
+.cal-filter-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cal-filter-group-head .tabular { min-width: 0; overflow-wrap: anywhere; }
+.cal-filter-group-label { font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); }
+.cal-filter-preset { display: inline-flex; align-items: center; min-height: 48px; margin-left: auto; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--accent); }
+.cal-filter-preset.is-active { color: var(--muted); pointer-events: none; text-decoration: none; }
+.cal-filter-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.cal-filter-option {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 48px;
+  padding: 0 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); cursor: pointer;
 }
+.cal-filter-option:hover { border-color: var(--control-line); background: var(--surface-subtle); }
+.cal-filter-option input[type="checkbox"] { flex: 0 0 18px; width: 18px; height: 18px; margin: 0; }
+.cal-filter-option-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px;
+  background: var(--room-bg); color: var(--room-ink); font-size: 13px; font-weight: 600; line-height: 18px;
+}
+.cal-filter-option input[type="checkbox"]:not(:checked) + .cal-filter-option-chip { background: transparent; color: var(--muted); }
+.cal-filter-code { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; }
+.cal-filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cal-filter-actions .button { display: inline-flex; align-items: center; justify-content: center; }
 
 .cal-controls {
   display: grid;
@@ -1627,8 +1651,6 @@ nav.days a:hover { background: var(--surface-subtle); border-color: var(--text);
 .agenda-alert { padding: 1px 5px; border-radius: 4px; background: var(--bad-bg); color: var(--bad); font-size: 10px; font-weight: 700; line-height: 12px; }
 .agenda-card.is-conflict { border-color: var(--bad-line); box-shadow: inset 0 0 0 1px var(--bad-line); }
 
-.cal-block-section { margin-top: 36px; scroll-margin-top: 84px; }
-#tutup-jadwal { scroll-margin-top: 84px; }
 table.data-table tr:target { background: var(--accent-soft); }
 
 @media (max-width: 900px) {
@@ -1880,6 +1902,14 @@ table.data-table tr:target { background: var(--accent-soft); }
   .master-option-actions { gap: 0; }
   .google-room-label { min-height: 72px; padding: 12px; }
   .settings-calendar-group { padding: 14px; }
+}
+
+
+@media (max-width: 700px) {
+  .cal-filter > summary { padding: 8px 10px; }
+  .cal-filter-form { padding: 4px 10px 10px; }
+  .cal-filter-preset { min-height: 48px; margin-left: 0; }
+  .cal-filter-actions button, .cal-filter-actions .button { flex: 1 1 140px; }
 }
 
 </style>

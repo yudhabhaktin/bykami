@@ -297,14 +297,26 @@ func requestBookingView(r *http.Request) string {
 	return normalizeBookingView(r.URL.Query().Get("view"))
 }
 
-func bookingsURL(dayISO, view string) string {
+// bookingsURL builds a /bookings link. Room filter ids are optional and
+// repeated `room=` query parameters; an empty list means all rooms. Order is
+// preserved so links keep the Booth-before-Studio lane order.
+func bookingsURL(dayISO, view string, rooms ...string) string {
 	q := url.Values{}
 	q.Set("day", dayISO)
 	q.Set("view", normalizeBookingView(view))
+	seen := map[string]bool{}
+	for _, room := range rooms {
+		room = strings.TrimSpace(room)
+		if room == "" || seen[room] {
+			continue
+		}
+		seen[room] = true
+		q.Add("room", room)
+	}
 	return "/bookings?" + q.Encode()
 }
 
-func buildWeek(day time.Time, view string, now time.Time) []weekDayLink {
+func buildWeek(day time.Time, view string, now time.Time, rooms ...string) []weekDayLink {
 	local := day.In(wib)
 	offset := (int(local.Weekday()) + 6) % 7 // Monday first
 	monday := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, wib).AddDate(0, 0, -offset)
@@ -317,12 +329,117 @@ func buildWeek(day time.Time, view string, now time.Time) []weekDayLink {
 		week = append(week, weekDayLink{
 			Weekday:   labels[i],
 			DayNumber: d.Format("2"),
-			URL:       bookingsURL(iso, view),
+			URL:       bookingsURL(iso, view, rooms...),
 			Selected:  iso == local.Format("2006-01-02"),
 			Today:     iso == nowLocal.Format("2006-01-02"),
 		})
 	}
 	return week
+}
+
+// Room filter views: checkboxes grouped by the room's Google account so an
+// operator can narrow the calendar to Booth, Studio, a single room, or any
+// custom subset without JavaScript. The selection lives only in the URL.
+type roomFilterOptionView struct {
+	ID      string
+	Name    string
+	Code    string
+	Tone    int
+	Checked bool
+}
+
+type roomFilterGroupView struct {
+	Key          string
+	Label        string
+	Account      string
+	Rooms        []roomFilterOptionView
+	PresetURL    string
+	PresetActive bool
+}
+
+// selectedRooms resolves the repeated ?room= parameters against the active
+// bookable rooms, in lane order. No room parameters (or nothing valid left, or
+// every room selected) means all rooms and no filter. The returned ids are the
+// explicit selection for keeping in links; nil when the filter is inactive.
+func selectedRooms(r *http.Request, all []booking.Resource) (selected []booking.Resource, active bool, ids []string) {
+	raw := r.URL.Query()["room"]
+	if len(raw) == 0 {
+		return append([]booking.Resource(nil), all...), false, nil
+	}
+	wanted := map[string]bool{}
+	for _, id := range raw {
+		if id = strings.TrimSpace(id); id != "" {
+			wanted[id] = true
+		}
+	}
+	for _, res := range all {
+		if wanted[res.ID] {
+			selected = append(selected, res)
+			ids = append(ids, res.ID)
+		}
+	}
+	if len(selected) == 0 || len(selected) == len(all) {
+		return append([]booking.Resource(nil), all...), false, nil
+	}
+	return selected, true, ids
+}
+
+func roomFilterSummary(all, selected []booking.Resource, active bool) string {
+	if !active {
+		return fmt.Sprintf("Semua ruang · %d", len(all))
+	}
+	if len(selected) > 0 {
+		first := resourceRoomGroup(selected[0])
+		same, totalInGroup := true, 0
+		for _, res := range all {
+			if resourceRoomGroup(res).Key == first.Key {
+				totalInGroup++
+			}
+		}
+		for _, res := range selected {
+			if resourceRoomGroup(res).Key != first.Key {
+				same = false
+				break
+			}
+		}
+		if same && len(selected) == totalInGroup && first.Label != "" {
+			return fmt.Sprintf("%s · %d ruang", first.Label, len(selected))
+		}
+	}
+	return fmt.Sprintf("%d dari %d ruang", len(selected), len(all))
+}
+
+func buildRoomFilterGroups(all []booking.Resource, selected map[string]bool, active bool, dayISO, view string) []roomFilterGroupView {
+	var groups []roomFilterGroupView
+	idx := map[string]int{}
+	groupIDs := map[string][]string{}
+	checkedByGroup := map[string]int{}
+	for _, res := range all {
+		group := resourceRoomGroup(res)
+		gi, ok := idx[group.Key]
+		if !ok {
+			gi = len(groups)
+			idx[group.Key] = gi
+			groups = append(groups, roomFilterGroupView{Key: group.Key, Label: group.Label, Account: group.Account})
+		}
+		code, tone := roomShortCode(res.Name, res.ID), 0
+		if meta, known := knownCalendarRooms[res.ID]; known {
+			code, tone = meta.code, meta.tone
+		}
+		checked := selected[res.ID]
+		if checked {
+			checkedByGroup[group.Key]++
+		}
+		groups[gi].Rooms = append(groups[gi].Rooms, roomFilterOptionView{
+			ID: res.ID, Name: res.Name, Code: code, Tone: tone, Checked: checked,
+		})
+		groupIDs[group.Key] = append(groupIDs[group.Key], res.ID)
+	}
+	for i := range groups {
+		groups[i].PresetURL = bookingsURL(dayISO, view, groupIDs[groups[i].Key]...)
+		groups[i].PresetActive = active && checkedByGroup[groups[i].Key] == len(groups[i].Rooms)
+	}
+	return groups
 }
 
 func laneRankFor(res booking.Resource, groupKey string) int {
