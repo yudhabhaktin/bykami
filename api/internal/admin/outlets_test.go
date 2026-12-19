@@ -45,7 +45,7 @@ func TestOutletAccess(t *testing.T) {
 		}
 	}
 	w := f.get(t, "/outlets", manager)
-	assertPage(t, w, 200, ">Absensi</a>")
+	assertPage(t, w, 200, ">Outlet</a>")
 	form := outletForm()
 	form.Set("csrf", csrfFrom(t, w.Body.String()))
 	if f.post(t, "/outlets", form, manager).Code != 303 || countRows(t, f, `SELECT count(*) FROM attendance_audit_logs WHERE actor_user_id='person' AND action='outlet.create'`) != 1 {

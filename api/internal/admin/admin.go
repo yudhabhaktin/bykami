@@ -370,8 +370,7 @@ type page struct {
 	Nav       string
 	MainClass string
 	AuthPage  bool
-	// AbsensiTab marks the active item in the shared Absensi sub-nav.
-	AbsensiTab string
+	SubTab    string
 
 	// Login. Enrolled is whether any credential exists at all — none means
 	// the console cannot be signed in to by anybody, and the page says which
@@ -750,7 +749,7 @@ func (c *Console) operators(w http.ResponseWriter, r *http.Request, op string) {
 	ctx := r.Context()
 	_, canManage, _, _, _ := c.operator(r)
 	p := page{
-		Title:     "Operator",
+		Title: "Akses konsol", SubTab: "akses",
 		Operator:  op,
 		CanManage: canManage,
 		CSRF:      csrfToken(r),
@@ -815,7 +814,7 @@ func (c *Console) operatorsAdd(w http.ResponseWriter, r *http.Request, op string
 	// Show the password once, in the page itself. This is the only time it is
 	// ever visible, so the manager must copy it now.
 	p := page{
-		Title:    "Operator",
+		Title: "Akses konsol", SubTab: "akses",
 		Operator: op,
 		CSRF:     csrfToken(r),
 		Notice:   "Operator " + label + " ditambahkan. Kata sandi: " + pw,
@@ -903,7 +902,7 @@ func (c *Console) operatorsReset(w http.ResponseWriter, r *http.Request, op stri
 	c.log.Info("admin: password reset", "manager", op, "label", label)
 
 	p := page{
-		Title:    "Operator",
+		Title: "Akses konsol", SubTab: "akses",
 		Operator: op,
 		CSRF:     csrfToken(r),
 		Notice:   "Kata sandi untuk " + label + " diatur ulang: " + pw,
@@ -1271,13 +1270,11 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 	case "masterdata.html":
 		return "master-data", "shell--wide", false
 	case "outlets.html", "outlet-edit.html":
-		return "absensi", "shell--wide", false
-	case "staff.html", "staff-edit.html":
-		return "absensi", "shell--wide", false
+		return "outlet", "shell--wide", false
+	case "staff.html", "staff-edit.html", "operators.html":
+		return "staff", "shell--wide", false
 	case "attendance.html", "attendance-photo.html":
-		return "absensi", "shell--wide", false
-	case "operators.html":
-		return "operators", "shell--wide", false
+		return "attendance", "shell--wide", false
 	case "settings.html":
 		return "settings", "shell--settings", false
 	case "google-map.html":

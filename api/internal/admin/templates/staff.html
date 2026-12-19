@@ -1,6 +1,6 @@
 {{define "staff-head"}}
 {{template "head" .}}
-{{template "absensi-subnav" .}}
+{{template "staff-subnav" .}}
 <header class="page-head">
   <h1>{{if .StaffUser.User.ID}}{{if .StaffUser.User.FullName}}{{.StaffUser.User.FullName}}{{else}}{{.StaffUser.User.Email}}{{end}}{{else}}Staf{{end}}</h1>
   <p class="page-lede">{{if .StaffUser.User.ID}}Kelola peran, status, dan shift staf.{{else}}Daftarkan, setujui, dan atur akses staf absensi.{{end}}</p>

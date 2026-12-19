@@ -118,11 +118,10 @@ func (c *Console) attendanceRoutes(mux *http.ServeMux) {
 
 func (c *Console) attendanceLogs(w http.ResponseWriter, r *http.Request, op string) {
 	p := page{
-		Title:      "Kehadiran",
-		Operator:   op,
-		CanManage:  true,
-		CSRF:       csrfToken(r),
-		AbsensiTab: "attendance",
+		Title:     "Kehadiran",
+		Operator:  op,
+		CanManage: true,
+		CSRF:      csrfToken(r),
 	}
 	ctx := r.Context()
 	outlets, err := c.Attendance.ListOutlets(ctx)
@@ -268,12 +267,11 @@ func safePhotoMime(mime string) string {
 
 func (c *Console) attendancePhotoTombstone(w http.ResponseWriter, r *http.Request, op, id string) {
 	p := page{
-		Title:      "Foto Kehadiran",
-		Operator:   op,
-		CanManage:  true,
-		CSRF:       csrfToken(r),
-		AbsensiTab: "attendance",
-		Error:      "Foto sudah dihapus otomatis (retensi 7 hari).",
+		Title:     "Foto Kehadiran",
+		Operator:  op,
+		CanManage: true,
+		CSRF:      csrfToken(r),
+		Error:     "Foto sudah dihapus otomatis (retensi 7 hari).",
 	}
 	p.AttendanceBackURL = "/attendance"
 	item, err := c.Attendance.LogByID(r.Context(), id)

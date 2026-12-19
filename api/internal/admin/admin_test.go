@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -182,7 +183,7 @@ func TestTheConsoleMarksTheCurrentSection(t *testing.T) {
 		{"/bookings", "Booking"},
 		{"/frames", "Frame"},
 		{"/settings", "Pengaturan"},
-		{"/operators", "Operator"},
+		{"/operators", "Staf"},
 	}
 	for _, tc := range cases {
 		w := f.get(t, tc.path, cookie)
@@ -194,7 +195,7 @@ func TestTheConsoleMarksTheCurrentSection(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s does not mark %q as the current section", tc.path, tc.label)
 		}
-		if strings.Count(body, `aria-current="page">`) != 1 {
+		if strings.Count(strings.Split(body, "</nav>")[0], `aria-current="page">`) != 1 {
 			t.Errorf("%s marks more than one navigation item as current", tc.path)
 		}
 	}
@@ -990,5 +991,24 @@ func TestManagerResetSetsMustChangeAndShowsPasswordOnce(t *testing.T) {
 	}
 	if loc := w.Header().Get("Location"); loc != "/password/set" {
 		t.Errorf("redirect = %q, want /password/set", loc)
+	}
+}
+
+func TestConsoleNavOrder(t *testing.T) {
+	f, _ := staffFixture(t)
+	for _, tc := range []struct{ token, want string }{
+		{f.signIn(t), "Pelanggan Stempel Booking Booth Instalasi WhatsApp Frame Master data Outlet Staf Kehadiran Pengaturan"},
+		{signInNonManager(t, f), "Pelanggan Stempel Booking Booth Instalasi Frame Master data Pengaturan"},
+	} {
+		body := f.get(t, "/customers", tc.token).Body.String()
+		_, nav, _ := strings.Cut(body, `<nav class="main-nav"`)
+		nav, _, _ = strings.Cut(nav, "</nav>")
+		var labels []string
+		for _, m := range regexp.MustCompile(`<a [^>]*>([^<]+)</a>`).FindAllStringSubmatch(nav, -1) {
+			labels = append(labels, m[1])
+		}
+		if strings.Join(labels, " ") != tc.want {
+			t.Errorf("nav = %v", labels)
+		}
 	}
 }

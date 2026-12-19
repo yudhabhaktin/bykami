@@ -192,7 +192,7 @@ func TestAttendanceAccessNavAndReadOnly(t *testing.T) {
 	assertPage(t, w, 200, "Staf Akses")
 	body := w.Body.String()
 	for _, want := range []string{
-		">Absensi</a>",
+		">Kehadiran</a>",
 		`href="/attendance" aria-current="page"`,
 		"Kehadiran",
 		`name="date"`,
@@ -207,8 +207,8 @@ func TestAttendanceAccessNavAndReadOnly(t *testing.T) {
 			t.Errorf("attendance page missing %q", want)
 		}
 	}
-	if strings.Count(body, ">Absensi</a>") != 1 {
-		t.Fatal("expected one manager-only Absensi main nav item")
+	if strings.Count(body, ">Kehadiran</a>") != 1 {
+		t.Fatal("expected one manager-only Kehadiran main nav item")
 	}
 
 	outletsBody := f.get(t, "/outlets", manager).Body.String()

@@ -139,7 +139,7 @@ func TestStaffAccessAndNilService(t *testing.T) {
 	f, _ = staffFixture(t)
 	seedAdmins(t, f)
 	kasir := signInNonManager(t, f)
-	if body := f.get(t, "/customers", kasir).Body.String(); strings.Contains(body, `>Absensi</a>`) {
+	if body := f.get(t, "/customers", kasir).Body.String(); strings.Contains(body, `>Staf</a>`) {
 		t.Fatal("staff navigation")
 	}
 	manager := f.signIn(t)
@@ -172,7 +172,7 @@ func TestStaffAccessAndNilService(t *testing.T) {
 		t.Fatal("subnav missing Kehadiran")
 	}
 	w = f.get(t, "/staff", manager)
-	assertPage(t, w, 200, ">Absensi</a>")
+	assertPage(t, w, 200, ">Staf</a>")
 	w = f.get(t, "/outlets", manager)
 	assertPage(t, w, 200, `href="/staff"`)
 	if !strings.Contains(w.Body.String(), `href="/outlets" aria-current="page"`) {

@@ -64,12 +64,12 @@ func (c *Console) staffRoutes(mux *http.ServeMux) {
 
 func (c *Console) staff(w http.ResponseWriter, r *http.Request, op string) {
 	p := page{
-		Title:      "Staf",
-		Operator:   op,
-		CanManage:  true,
-		CSRF:       csrfToken(r),
-		Error:      r.URL.Query().Get("err"),
-		AbsensiTab: "staff",
+		Title:     "Staf",
+		Operator:  op,
+		CanManage: true,
+		CSRF:      csrfToken(r),
+		Error:     r.URL.Query().Get("err"),
+		SubTab:    "tim",
 	}
 	if r.URL.Query().Get("ok") == "1" {
 		p.Notice = "Perubahan tersimpan."
