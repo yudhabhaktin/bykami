@@ -36,7 +36,10 @@ public sealed class SupervisorPipeTests
             }
             return ApiFixtures.Json("""{"error":"unexpected"}""", HttpStatusCode.NotFound);
         });
-        var engine = new SupervisorEngine(TestDefaults.Options(temp.Root, pipeName), store, handler);
+        // This test is about the pipe, not the updater: keep the updater fail-closed
+        // so the fake release in the heartbeat fixture is not verified against the real key.
+        var engine = new SupervisorEngine(TestDefaults.Options(temp.Root, pipeName), store, handler,
+            updaterDependencies: new UpdaterDependencies { ReleasePublicKeyPem = "" });
         await engine.StartAsync(CancellationToken.None);
         PipeTestClient? client = null;
         try
