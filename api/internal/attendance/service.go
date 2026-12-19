@@ -187,18 +187,22 @@ func newID() string { return uuid.NewString() }
 // User is an attendance account: a staff member or an admin, established by
 // signing in with a Google account.
 type User struct {
-	ID           string     `json:"id"`
-	GoogleSub    string     `json:"-"`
-	Email        string     `json:"email"`
-	FullName     string     `json:"full_name"`
-	EmployeeCode string     `json:"employee_code"`
-	Role         string     `json:"role"`
-	Status       string     `json:"status"`
-	OutletIDs    []string   `json:"outlet_ids"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
-	ApprovedAt   *time.Time `json:"approved_at,omitempty"`
-	ApprovedBy   string     `json:"approved_by,omitempty"`
+	ID           string   `json:"id"`
+	GoogleSub    string   `json:"-"`
+	Email        string   `json:"email"`
+	FullName     string   `json:"full_name"`
+	EmployeeCode string   `json:"employee_code"`
+	Role         string   `json:"role"`
+	Status       string   `json:"status"`
+	OutletIDs    []string `json:"outlet_ids"`
+	// HasAttendance reports whether any attendance row references this user.
+	// Such users can have their access revoked but never deleted: the log is
+	// the audit trail and its FK has no cascade.
+	HasAttendance bool       `json:"has_attendance"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+	ApprovedAt    *time.Time `json:"approved_at,omitempty"`
+	ApprovedBy    string     `json:"approved_by,omitempty"`
 }
 
 func (u User) IsAdmin() bool { return u.Role == RoleAdmin }
@@ -604,6 +608,115 @@ func nullableActor(id string) any {
 	return id
 }
 
+// RevokeUserAccess is the admin's "revoke access" action. It ends every
+// session, removes all outlet assignments and disables the account; the
+// attendance logs stay untouched (check-ins are permanent evidence). The
+// admin can re-activate the account later.
+func (s *Service) RevokeUserAccess(ctx context.Context, actorID, userID string) (User, error) {
+	u, err := s.UserByID(ctx, userID)
+	if err != nil {
+		return User{}, err
+	}
+	if actorID != "" && u.ID == actorID {
+		return User{}, apiErr(409, "CANNOT_REVOKE_SELF", "You cannot revoke your own access.")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	if err := guardLastAdmin(ctx, tx, u, "at least one active admin must remain"); err != nil {
+		return User{}, err
+	}
+	now := s.now().Unix()
+	sessRes, err := tx.ExecContext(ctx, `DELETE FROM attendance_sessions WHERE user_id = ?`, u.ID)
+	if err != nil {
+		return User{}, err
+	}
+	outRes, err := tx.ExecContext(ctx, `DELETE FROM attendance_outlet_assignments WHERE user_id = ?`, u.ID)
+	if err != nil {
+		return User{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE attendance_users SET status = ?, updated_at = ? WHERE id = ?`, StatusDisabled, now, u.ID); err != nil {
+		return User{}, err
+	}
+	sessions, _ := sessRes.RowsAffected()
+	outlets, _ := outRes.RowsAffected()
+	if err := auditTx(ctx, tx, actorID, "user.revoke_access", "user", u.ID, map[string]any{
+		"email": u.Email, "role": u.Role, "sessions_revoked": sessions, "outlets_cleared": outlets,
+	}); err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, err
+	}
+	return s.UserByID(ctx, u.ID)
+}
+
+// DeleteUser permanently removes an account that has never attended. A user
+// with attendance rows cannot be deleted — those rows are the permanent log
+// and hold a foreign key to the account — so revoke access instead.
+func (s *Service) DeleteUser(ctx context.Context, actorID, userID string) error {
+	u, err := s.UserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if actorID != "" && u.ID == actorID {
+		return apiErr(409, "CANNOT_DELETE_SELF", "You cannot permanently delete your own account.")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := guardLastAdmin(ctx, tx, u, "at least one active admin must remain"); err != nil {
+		return err
+	}
+	var one int
+	err = tx.QueryRowContext(ctx, `SELECT 1 FROM attendance_logs WHERE user_id = ? LIMIT 1`, u.ID).Scan(&one)
+	if err == nil {
+		return apiErr(409, "USER_HAS_ATTENDANCE", "This user has attendance records; revoke access instead.")
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err := auditTx(ctx, tx, actorID, "user.delete", "user", u.ID, map[string]any{
+		"email": u.Email, "role": u.Role, "status": u.Status,
+	}); err != nil {
+		return err
+	}
+	// An admin may have approved other accounts; the approver column is a
+	// foreign key, so clear those references before removing this row.
+	if _, err := tx.ExecContext(ctx, `UPDATE attendance_users SET approved_by = NULL WHERE approved_by = ?`, u.ID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM attendance_users WHERE id = ?`, u.ID); err != nil {
+		if store.IsConstraint(err) {
+			return apiErr(409, "USER_HAS_ATTENDANCE", "This user has attendance records; revoke access instead.")
+		}
+		return fmt.Errorf("attendance: delete user: %w", err)
+	}
+	return tx.Commit()
+}
+
+// guardLastAdmin refuses to remove the only ACTIVE admin, which would lock
+// every admin page (including Staf) out of the installation.
+func guardLastAdmin(ctx context.Context, tx *sql.Tx, u User, msg string) error {
+	if u.Role != RoleAdmin || u.Status != StatusActive {
+		return nil
+	}
+	var others int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM attendance_users WHERE role = ? AND status = ? AND id <> ?`,
+		RoleAdmin, StatusActive, u.ID).Scan(&others); err != nil {
+		return err
+	}
+	if others == 0 {
+		return apiErr(409, "LAST_ADMIN", msg)
+	}
+	return nil
+}
+
 func (s *Service) validOutletIDs(ctx context.Context, ids *[]string) ([]string, error) {
 	if ids == nil {
 		return nil, nil
@@ -660,12 +773,31 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	attended := map[string]bool{}
+	arows, err := s.db.QueryContext(ctx, `SELECT DISTINCT user_id FROM attendance_logs`)
+	if err != nil {
+		return nil, err
+	}
+	for arows.Next() {
+		var id string
+		if err := arows.Scan(&id); err != nil {
+			arows.Close()
+			return nil, err
+		}
+		attended[id] = true
+	}
+	if err := arows.Err(); err != nil {
+		arows.Close()
+		return nil, err
+	}
+	arows.Close()
 	for i := range users {
 		ids, err := s.userOutlets(ctx, users[i].ID)
 		if err != nil {
 			return nil, err
 		}
 		users[i].OutletIDs = ids
+		users[i].HasAttendance = attended[users[i].ID]
 	}
 	return users, nil
 }

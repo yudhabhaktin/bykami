@@ -1364,3 +1364,191 @@ func TestManifestIsServedWithItsMediaType(t *testing.T) {
 		t.Errorf("manifest body does not look like the PWA manifest: %.80q", rec.Body.String())
 	}
 }
+
+func wantServiceError(t *testing.T, err error, code string) {
+	t.Helper()
+	apiErr, ok := asAPIError(err)
+	if !ok || apiErr.Code != code {
+		t.Fatalf("error = %v, want API error code %s", err, code)
+	}
+}
+
+// Revoking access ends sessions and assignments and disables the account,
+// but the permanent attendance log survives and blocks a hard delete.
+func TestRevokeUserAccessCutsSessionsKeepsHistory(t *testing.T) {
+	e := newTestEnv(t, nil)
+	adminSess, staffSess, outlet, staff := e.setup(false)
+	decodeReceipt(t, e.checkIn(staffSess, outlet, outlet.Latitude, outlet.Longitude, 12, testJPEG(t, 240, 240), nil))
+
+	// The admin list flags who has attendance history.
+	var list struct{ Items []User }
+	rec := e.get("/api/v1/admin/users", adminSess)
+	if rec.Code != 200 {
+		t.Fatalf("admin/users: %d %s", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	seen := map[string]User{}
+	for _, u := range list.Items {
+		seen[u.ID] = u
+	}
+	if !seen[staff.ID].HasAttendance {
+		t.Fatalf("staff has_attendance = false after a check-in: %+v", seen[staff.ID])
+	}
+	boss := seen[mustMe(t, e, adminSess).ID]
+	if boss.HasAttendance {
+		t.Fatalf("boss has_attendance = true without any attendance row: %+v", boss)
+	}
+
+	// Revoke: DISABLED, no outlets, old session dead, log still there.
+	rec = e.doJSON(http.MethodPost, "/api/v1/admin/users/"+staff.ID+"/revoke", adminSess, nil)
+	if rec.Code != 200 {
+		t.Fatalf("revoke: %d %s", rec.Code, rec.Body.String())
+	}
+	var revoked User
+	_ = json.Unmarshal(rec.Body.Bytes(), &revoked)
+	if revoked.Status != StatusDisabled || len(revoked.OutletIDs) != 0 {
+		t.Fatalf("revoked user = %+v", revoked)
+	}
+	expectError(t, e.get("/api/v1/auth/me", staffSess), 401, "UNAUTHENTICATED")
+	var logs, assigns int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM attendance_logs WHERE user_id = ?`, staff.ID).Scan(&logs); err != nil || logs == 0 {
+		t.Fatalf("attendance history lost on revoke: logs=%d err=%v", logs, err)
+	}
+	_ = e.db.QueryRow(`SELECT COUNT(*) FROM attendance_outlet_assignments WHERE user_id = ?`, staff.ID).Scan(&assigns)
+	if assigns != 0 {
+		t.Fatalf("assignments after revoke = %d", assigns)
+	}
+
+	// Disabled account cannot sign in; the redirect carries the status flag.
+	ident := GoogleIdentity{Sub: "sub-staff", Email: "staff@example.com", Name: "Staf Satu", EmailVerified: true}
+	if sess, loc := e.login(ident); sess != "" || loc != "/?status=disabled" {
+		t.Fatalf("disabled sign-in: session=%v loc=%q", sess != "", loc)
+	}
+	rec = e.doJSON(http.MethodDelete, "/api/v1/admin/users/"+staff.ID, adminSess, nil)
+	expectError(t, rec, 409, "USER_HAS_ATTENDANCE")
+
+	// Re-activating restores sign-in (sessions were already revoked above).
+	rec = e.doJSON(http.MethodPatch, "/api/v1/admin/users/"+staff.ID, adminSess, map[string]any{"status": StatusActive})
+	if rec.Code != 200 {
+		t.Fatalf("re-activate: %d %s", rec.Code, rec.Body.String())
+	}
+	if sess, loc := e.login(ident); sess == "" || loc != "/" {
+		t.Fatalf("re-activated sign-in: session=%v loc=%q", sess != "", loc)
+	}
+
+	// Self-revoke is refused, and the service refuses to remove the sole admin.
+	rec = e.doJSON(http.MethodPost, "/api/v1/admin/users/"+boss.ID+"/revoke", adminSess, nil)
+	expectError(t, rec, 409, "CANNOT_REVOKE_SELF")
+	_, err := e.svc.RevokeUserAccess(context.Background(), "somebody-else", boss.ID)
+	wantServiceError(t, err, "LAST_ADMIN")
+}
+
+// A user without attendance rows can be removed permanently (frees the email);
+// approvals pointing at them are cleared first. Staff cannot call it.
+func TestPermanentDeleteOnlyWithoutAttendance(t *testing.T) {
+	e := newTestEnv(t, nil)
+	adminSess := e.mustLogin(bossIdent())
+	me := mustMe(t, e, adminSess)
+
+	rec := e.doJSON(http.MethodPost, "/api/v1/admin/outlets", adminSess, map[string]any{
+		"code": "PB-DEL-01", "name": "Outlet Hapus", "latitude": testOutletLat, "longitude": testOutletLng,
+	})
+	if rec.Code != 201 {
+		t.Fatalf("create outlet: %d %s", rec.Code, rec.Body.String())
+	}
+	var outlet Outlet
+	_ = json.Unmarshal(rec.Body.Bytes(), &outlet)
+	rec = e.doJSON(http.MethodPost, "/api/v1/admin/users", adminSess, map[string]any{
+		"email": "typo@example.com", "full_name": "Typo User", "outlet_ids": []string{outlet.ID},
+	})
+	if rec.Code != 201 {
+		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
+	}
+	var typo User
+	_ = json.Unmarshal(rec.Body.Bytes(), &typo)
+	typoSess := e.mustLogin(GoogleIdentity{Sub: "sub-typo", Email: "typo@example.com", Name: "Typo User", EmailVerified: true})
+
+	// Staff session cannot delete; admins cannot delete themselves.
+	rec = e.doJSON(http.MethodDelete, "/api/v1/admin/users/"+me.ID, typoSess, nil)
+	expectError(t, rec, 403, "FORBIDDEN")
+	rec = e.doJSON(http.MethodDelete, "/api/v1/admin/users/"+me.ID, adminSess, nil)
+	expectError(t, rec, 409, "CANNOT_DELETE_SELF")
+
+	// Delete succeeds, kills the session, and frees the email for re-registering.
+	rec = e.doJSON(http.MethodDelete, "/api/v1/admin/users/"+typo.ID, adminSess, nil)
+	if rec.Code != 200 {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	expectError(t, e.get("/api/v1/auth/me", typoSess), 401, "UNAUTHENTICATED")
+	rec = e.get("/api/v1/admin/users", adminSess)
+	var list struct{ Items []User }
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	for _, u := range list.Items {
+		if u.ID == typo.ID {
+			t.Fatalf("deleted user still listed: %+v", u)
+		}
+	}
+	rec = e.doJSON(http.MethodPost, "/api/v1/admin/users", adminSess, map[string]any{
+		"email": "typo@example.com", "full_name": "Re Registered",
+	})
+	if rec.Code != 201 {
+		t.Fatalf("re-register after delete: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = e.doJSON(http.MethodDelete, "/api/v1/admin/users/missing-id", adminSess, nil)
+	expectError(t, rec, 404, "NOT_FOUND")
+
+	// Deleting an admin who approved someone clears approved_by instead of
+	// failing on the self-referencing foreign key.
+	ctx := context.Background()
+	email2, role := "admin2@example.com", RoleAdmin
+	admin2, err := e.svc.CreateUser(ctx, "", UserInput{Email: &email2, Role: &role})
+	if err != nil {
+		t.Fatalf("create admin2: %v", err)
+	}
+	email3 := "approved-by-two@example.com"
+	approved, err := e.svc.CreateUser(ctx, admin2.ID, UserInput{Email: &email3})
+	if err != nil {
+		t.Fatalf("create approved user: %v", err)
+	}
+	if approved.ApprovedBy != admin2.ID {
+		t.Fatalf("approved_by = %q, want %q", approved.ApprovedBy, admin2.ID)
+	}
+	if err := e.svc.DeleteUser(ctx, me.ID, admin2.ID); err != nil {
+		t.Fatalf("delete approving admin: %v", err)
+	}
+	after, err := e.svc.UserByID(ctx, approved.ID)
+	if err != nil {
+		t.Fatalf("reload approved user: %v", err)
+	}
+	if after.ApprovedBy != "" {
+		t.Fatalf("approved_by after deleting approver = %q", after.ApprovedBy)
+	}
+}
+
+func mustMe(t *testing.T, e *testEnv, session string) User {
+	t.Helper()
+	rec := e.get("/api/v1/auth/me", session)
+	if rec.Code != 200 {
+		t.Fatalf("auth/me: %d %s", rec.Code, rec.Body.String())
+	}
+	var u User
+	_ = json.Unmarshal(rec.Body.Bytes(), &u)
+	return u
+}
+
+// The embedded UI loads MapLibre tiles and Nominatim search, so the CSP must
+// name exactly those origins and allow blob workers.
+func TestCSPAllowsOutletMapAndSearch(t *testing.T) {
+	e := newTestEnv(t, nil)
+	rec := e.get("/api/v1/auth/config", "")
+	csp := rec.Header().Get("Content-Security-Policy")
+	for _, want := range []string{
+		"img-src 'self' blob: data: https://tiles.openfreemap.org",
+		"connect-src 'self' https://tiles.openfreemap.org https://nominatim.openstreetmap.org",
+		"worker-src 'self' blob:",
+	} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP missing %q in %q", want, csp)
+		}
+	}
+}

@@ -126,6 +126,42 @@ function UserCard({ user, outlets, onSaved }: { user: User; outlets: Outlet[]; o
     }
   };
 
+  const revoke = async () => {
+    if (
+      !window.confirm(
+        `Cabut akses ${user.email}? Semua sesi diakhiri, outlet dilepas, dan status menjadi Nonaktif. Riwayat absensi tetap tersimpan.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await api<User>(`/api/v1/admin/users/${user.id}/revoke`, { method: "POST" });
+      setSaved(true);
+      onSaved();
+    } catch (e) {
+      setError(errMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deletePermanently = async () => {
+    if (!window.confirm(`Hapus permanen akun ${user.email}? Tindakan ini tidak dapat dibatalkan.`)) return;
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await api<{ deleted: boolean }>(`/api/v1/admin/users/${user.id}`, { method: "DELETE" });
+      onSaved();
+    } catch (e) {
+      setError(errMessage(e));
+      setBusy(false);
+    }
+  };
+
   return (
     <article className="card user-card">
       <div className="row between">
@@ -191,6 +227,27 @@ function UserCard({ user, outlets, onSaved }: { user: User; outlets: Outlet[]; o
           </button>
         )}
       </div>
+      <div className="row gap wrap user-danger">
+        {user.status !== "DISABLED" && (
+          <button type="button" className="btn ghost small-btn danger" onClick={() => void revoke()} disabled={busy}>
+            Hapus akses
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn ghost small-btn danger"
+          onClick={() => void deletePermanently()}
+          disabled={busy || user.has_attendance}
+          title={user.has_attendance ? "Masih punya riwayat absensi — tidak bisa dihapus permanen." : undefined}
+        >
+          Hapus permanen
+        </button>
+      </div>
+      {user.has_attendance && (
+        <p className="hint small">
+          Punya riwayat absensi — penghapusan permanen tidak tersedia; gunakan &ldquo;Hapus akses&rdquo;.
+        </p>
+      )}
     </article>
   );
 }

@@ -478,9 +478,21 @@ purged after 7 days. The React/Vite PWA in `apps/attendance` is built into
   `POST /api/v1/attendance/check-in|check-out`,
   `GET /api/v1/attendance/{id}/photo`, and admin:
   `GET /api/v1/admin/dashboard/today`, `/api/v1/admin/attendance` (plus
-  `/export`, `/{id}`, `/{id}/photo`), `/api/v1/admin/outlets`,
-  `/api/v1/admin/users`, `/api/v1/admin/cleanup/run|runs`,
-  `/api/v1/admin/outbox`.
+  `/export`, `/{id}`, `/{id}/photo`), `/api/v1/admin/outlets` (PATCH accepts
+  `is_active`), `/api/v1/admin/users` (plus `POST
+  /api/v1/admin/users/{id}/revoke` — ends sessions, clears outlet assignments,
+  sets DISABLED, keeps the attendance log — and `DELETE
+  /api/v1/admin/users/{id}`, allowed only when the user has no attendance
+  rows), `/api/v1/admin/cleanup/run|runs`, `/api/v1/admin/outbox`.
+- **Admin screens & permissions** — registering/editing an outlet uses a
+  MapLibre picker (OpenFreeMap vector tiles, draggable pin, place search via
+  OSM Nominatim only on pressing Cari; no GPS capture) and every outlet row
+  has a one-tap Aktifkan/Nonaktifkan button; new outlets always start active.
+  Staff cards offer "Hapus akses" and, when there is no attendance history,
+  "Hapus permanen". A "Pengaturan" page for staff and admin reports
+  Location/Camera permission status, requests them and shows how to re-enable
+  a denied permission. The CSP allows `tiles.openfreemap.org`,
+  `nominatim.openstreetmap.org` and blob workers.
 - **Config** — all `BYKAMI_ATTENDANCE_*` variables live in `/etc/bykami.env`
   (see `ansible/roles/app/defaults/main.yml`). An empty Google client id/secret
   leaves sign-in at 503. `BYKAMI_ATTENDANCE_INSECURE_COOKIES=1` is for local
