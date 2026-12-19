@@ -40,7 +40,7 @@ type serviceBody struct {
 	Resource       string `json:"resource"`
 	Name           string `json:"name"`
 	ServiceLine    string `json:"service_line"`
-	Description    string `json:"description,omitempty"`
+	Description    string `json:"description"`
 	PrintsIncluded *int   `json:"prints_included"`
 	// PriceIDR is omitted entirely for quote rows. Their PriceIDR in the
 	// database is an internal reference price that must never reach a public

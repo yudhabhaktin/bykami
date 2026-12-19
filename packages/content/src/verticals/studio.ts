@@ -1,70 +1,34 @@
-import type { Vertical } from "../schema.ts";
 import { blocked, unverified, verified } from "../sourced.ts";
 import { houseWhatsapp } from "./contact.ts";
+import { offering, type Offering, type Vertical } from "../schema.ts";
+import { catalog } from "../catalog/schema.ts";
+import data from "../catalog/studio.json" with { type: "json" };
 
 const PDF = "refs/Price LIst Studio Indoor.pdf (owner PDF, not owner-confirmed)";
-
-// The one fact here the owner has actually settled, and it contradicts the PDF.
-// The booth enforces five minutes — it counts down on the capture screen and
-// moves the customer on — so the PDF's fifteen is not a competing claim to be
-// reconciled later, it is simply out of date. A drift guard in
-// agent/internal/catalog asserts these two stay equal.
-const OWNER_DURATION = "owner, 2026-08-01 — supersedes the PDF's 15 minutes";
-
-/**
- * The studio's own booking pages, read through YouCanBook.me's JSON API on
- * 2026-08-10 — `studiobykami-self` and `studiobykami-photobox`.
- *
- * A stronger source than the PDF for anything it covers, and the reason is not
- * that it is newer: it is the thing customers were transacting against. A price
- * on this page was the price somebody paid that afternoon, where the PDF is a
- * document that may or may not have been kept up to date. It is still not the
- * owner's word, so everything from it stays `unverified`.
- *
- * It disagrees with the PDF in two places worth knowing about. It carried a whole
- * service line the PDF has never mentioned — self photo on a patterned backdrop —
- * and it reads the headcount bands as bands rather than cumulatively: the PDF's
- * "MIDI 1-4 ORANG" is "3-4 ORANG" here, which is how the packages are actually
- * priced, since a pair booking MIDI would be paying MINI's price for MINI's room.
- *
- * Where it agrees with the PDF against the owner, the owner wins. MINI's session
- * is the only case, and both stale sources say fifteen minutes because the booking
- * page was configured from the PDF — one source repeated, not two agreeing.
- */
 const BOOKING = "studiobykami-{self,photobox}.youcanbook.me, read 2026-08-10";
 
-/**
- * The second price list, for work away from the studio — graduations, aqiqah,
- * running events, yearbooks. Same standing as the indoor one: the owner's own
- * document, gitignored, never confirmed as current.
- */
-const OUTDOOR_PDF = "refs/PRICE LIST DILUAR STUDIO.pdf (owner PDF, not owner-confirmed)";
+const QUOTED_PER_JOB = "Withheld on purpose — quoted per job via WhatsApp.";
+export const studioCatalog = catalog.parse(data);
 
-/**
- * Why the four packages below carry no price.
- *
- * Not a missing number: the PDF's figures are still in `OUTDOOR_PDF` and the
- * booking API still holds them. The owner withdrew them from the pages on
- * 2026-08-20 because this work is quoted per job — location, duration and
- * headcount all move it — and a headline rate a customer arrives holding is a
- * rate the studio then has to argue out of.
- *
- * `blocked` because that is the status that does not render and does not
- * publish, which is what withheld needs. It does mean these show up in
- * `gaps()` as if they were unconfirmed facts; they are the one kind of blocked
- * fact that no amount of asking the owner will close.
- */
-const QUOTED_PER_JOB =
-  "Withheld on purpose (owner, 2026-08-20) — quoted per job. The figure is still in " +
-  "refs/PRICE LIST DILUAR STUDIO.pdf and in the booking API's seed.";
+export function studioOffering(s: (typeof studioCatalog.services)[number], orderIndex: number): Offering {
+  const source = "Katalog studio";
+  return offering.parse({
+    id: s.package_id,
+    groupId: s.group_id,
+    pricePerPerson: s.price_per_person,
+    serviceLine: s.service_line,
+    name: s.name,
+    description: s.description,
+    orderIndex,
+    priceIDR: s.price_status === "quote" ? blocked(QUOTED_PER_JOB)
+      : s.price_status === "verified" ? verified(s.price_idr, "admin, dikonfirmasi")
+      : unverified(s.price_idr, "seed PDF/YouCanBook.me, belum dikonfirmasi"),
+    durationMinutes: unverified(s.duration_minutes, source),
+    headcount: unverified({ min: s.headcount_min, max: s.headcount_max }, source),
+    ...(s.prints_included === null ? {} : { printsIncluded: unverified(s.prints_included, source) }),
+  });
+}
 
-/**
- * studio by KAMI — self-photo studio, pas foto, in Jajag, Banyuwangi.
- *
- * Every price below is read off the owner's price-list PDF, which is gitignored
- * and is not the same thing as the owner confirming it is current. They render
- * on the page and emit no `Offer` until someone confirms them.
- */
 export const studio: Vertical = {
   id: "studio",
   displayName: "studio by KAMI",
@@ -215,244 +179,7 @@ export const studio: Vertical = {
     accentColor: blocked("Derived from the logo vector, which is blocked."),
   },
 
-  offerings: [
-    {
-      id: "mini",
-      name: "MINI",
-      serviceLine: "self-photo",
-      orderIndex: 0,
-      priceIDR: unverified(45_000, PDF),
-      durationMinutes: verified(5, OWNER_DURATION),
-      printsIncluded: unverified(1, PDF),
-      headcount: unverified({ min: 1, max: 2 }, `${BOOKING} — "1-2 ORANG"; the PDF agrees here`),
-    },
-    {
-      id: "midi",
-      name: "MIDI",
-      serviceLine: "self-photo",
-      orderIndex: 1,
-      priceIDR: unverified(70_000, PDF),
-      durationMinutes: unverified(20, PDF),
-      printsIncluded: unverified(2, PDF),
-      headcount: unverified({ min: 3, max: 4 }, `${BOOKING} — "3-4 ORANG"; the PDF read 1-4 cumulatively`),
-    },
-    {
-      id: "maxi",
-      name: "MAXI",
-      serviceLine: "self-photo",
-      orderIndex: 2,
-      priceIDR: unverified(95_000, PDF),
-      durationMinutes: unverified(20, PDF),
-      printsIncluded: unverified(2, PDF),
-      headcount: unverified({ min: 5, max: 6 }, `${BOOKING} — "5-6 ORANG"; the PDF read 1-6 cumulatively`),
-    },
-    {
-      id: "big-maxi",
-      name: "BIG MAXI",
-      serviceLine: "self-photo",
-      orderIndex: 3,
-      priceIDR: unverified(165_000, PDF),
-      durationMinutes: unverified(25, PDF),
-      printsIncluded: unverified(3, PDF),
-      headcount: unverified({ min: 7, max: 10 }, `${BOOKING} — "7-10 ORANG"; the PDF read 1-10 cumulatively`),
-    },
-    /*
-     * The two take counts here are the owner's, given on 2026-08-20, and they
-     * are the only numbers in this file that beat the PDF on their own subject.
-     *
-     * A pas foto is not sold by the minute. Every other package rents a room for
-     * a length of time; this one is a face against a background, and what the
-     * studio actually promises is how many tries you get — which is why the
-     * booking page prints takes where it prints minutes everywhere else. The
-     * PDF's "maksimal 15x take" was simply out of date.
-     *
-     * They sit in `description` because that is where the PDF put them and there
-     * is no takes field to move them to. Adding one would mean a schema change
-     * here and a matching override on the booking page, which reads its packages
-     * from the API rather than from this file.
-     */
-    {
-      id: "pas-foto",
-      name: "Pas Foto (close up)",
-      serviceLine: "pas-foto",
-      description: "Maksimal 10x take, 1 print 4R (bisa custom ukuran), 1 file edit.",
-      orderIndex: 4,
-      priceIDR: unverified(50_000, `${PDF} — per orang`),
-      printsIncluded: unverified(1, PDF),
-      headcount: unverified({ min: 1, max: 1 }, PDF),
-    },
-    {
-      id: "marry-me",
-      name: "Marry Me (pas foto)",
-      serviceLine: "pas-foto",
-      description: "Maksimal 20x take, 1 background, 2 print 4R, 6 file edit.",
-      orderIndex: 5,
-      priceIDR: unverified(90_000, `${PDF} — per 2 orang`),
-      durationMinutes: unverified(20, PDF),
-      printsIncluded: unverified(2, PDF),
-      headcount: unverified({ min: 2, max: 2 }, PDF),
-    },
-    {
-      id: "nikah-dinas",
-      name: "Pas Foto Nikah Dinas",
-      serviceLine: "pas-foto",
-      description: "2 background, 5 print 4R (bisa custom ukuran), maksimal 10 file.",
-      orderIndex: 6,
-      priceIDR: unverified(250_000, `${PDF} — per 2 orang`),
-      durationMinutes: unverified(40, PDF),
-      printsIncluded: unverified(5, PDF),
-      headcount: unverified({ min: 2, max: 2 }, PDF),
-    },
-
-    /*
-     * Self photo on a patterned backdrop, and the clearest thing the booking
-     * pages had that no document here did.
-     *
-     * It is a separate line from the four plain-backdrop packages rather than an
-     * option on them, because it is priced as one: MOTIF MIDI takes one to four
-     * people for 80K where plain MIDI takes three to four for 70K, so the pair
-     * who would pay 45K on plain pay 80K on motif. Folding it into a backdrop
-     * choice would put a price on a radio button.
-     */
-    {
-      id: "motif-midi",
-      name: "MOTIF MIDI",
-      serviceLine: "self-photo",
-      description: "Background bermotif, 2 print 4R.",
-      orderIndex: 7,
-      priceIDR: unverified(80_000, BOOKING),
-      durationMinutes: unverified(20, BOOKING),
-      printsIncluded: unverified(2, BOOKING),
-      headcount: unverified({ min: 1, max: 4 }, BOOKING),
-    },
-    {
-      id: "motif-family",
-      name: "MOTIF FAMILY",
-      serviceLine: "self-photo",
-      description: "Background bermotif, 2 print 4R.",
-      orderIndex: 8,
-      priceIDR: unverified(120_000, BOOKING),
-      durationMinutes: unverified(20, BOOKING),
-      printsIncluded: unverified(2, BOOKING),
-      headcount: unverified({ min: 5, max: 8 }, BOOKING),
-    },
-    {
-      id: "motif-squad",
-      name: "MOTIF SQUAD",
-      serviceLine: "self-photo",
-      description: "Background bermotif, 3 print 4R.",
-      orderIndex: 9,
-      priceIDR: unverified(180_000, BOOKING),
-      durationMinutes: unverified(25, BOOKING),
-      printsIncluded: unverified(3, BOOKING),
-      headcount: unverified({ min: 9, max: 12 }, BOOKING),
-    },
-
-    /*
-     * The photobox: a booth, not a room. Three backdrops at two prices, ten
-     * minutes each, priced per person with two strips included per head.
-     *
-     * Filed under `studio` rather than `booth`, which is the one editorial call
-     * in this block. `booth` is the mobile photobooth rented for a wedding — a
-     * whole-event hire with a crew — and this is a machine in the Jajag shop that
-     * a walk-in uses for ten minutes. Same word, different business, and the
-     * customer deciding between this and a self-photo room is on this page.
-     */
-    {
-      id: "photobox-y2k",
-      name: "Photobox Y2K",
-      serviceLine: "photobox",
-      description: "2 strip print 2R tiap orang",
-      orderIndex: 10,
-      priceIDR: unverified(30_000, `${BOOKING} — per orang`),
-      durationMinutes: unverified(10, BOOKING),
-      printsIncluded: unverified(2, `${BOOKING} — per orang`),
-      headcount: unverified({ min: 1, max: 5 }, BOOKING),
-    },
-    {
-      id: "photobox-vintage",
-      name: "Photobox Vintage",
-      serviceLine: "photobox",
-      description: "2 strip print 2R tiap orang",
-      orderIndex: 11,
-      priceIDR: unverified(25_000, `${BOOKING} — per orang`),
-      durationMinutes: unverified(10, BOOKING),
-      printsIncluded: unverified(2, `${BOOKING} — per orang`),
-      headcount: unverified({ min: 1, max: 5 }, BOOKING),
-    },
-    {
-      id: "photobox-maroon",
-      name: "Photobox Maroon",
-      serviceLine: "photobox",
-      description: "2 strip print 2R tiap orang",
-      orderIndex: 12,
-      priceIDR: unverified(25_000, `${BOOKING} — per orang`),
-      durationMinutes: unverified(10, BOOKING),
-      printsIncluded: unverified(2, `${BOOKING} — per orang`),
-      headcount: unverified({ min: 1, max: 5 }, BOOKING),
-    },
-    {
-      id: "photobox-lighting",
-      name: "Photobox LIGHTING",
-      serviceLine: "photobox",
-      description: "2 strip print 2R tiap orang",
-      orderIndex: 13,
-      priceIDR: unverified(30_000, "owner, 2026-12-19 — new LIGHTING photobox"),
-      durationMinutes: unverified(10, BOOKING),
-      printsIncluded: unverified(2, BOOKING),
-      headcount: unverified({ min: 1, max: 5 }, BOOKING),
-    },
-
-    /*
-     * Work away from the studio, from its own price list.
-     *
-     * Priced in hours, delivered as a Drive folder, and at the customer's
-     * location — which is why these carry a different `serviceLine` from the
-     * in-studio work and why the booking system gives them a resource of their
-     * own. Nothing here says how much travel time to leave between two of them;
-     * that is an open question for the owner rather than a number to invent.
-     */
-    {
-      id: "fotografer-1-jam",
-      name: "Fotografer 1 Jam",
-      serviceLine: "outdoor-photographer",
-      description: "Maksimal 1 jam, semua file diedit, gratis 2 print 4R.",
-      orderIndex: 14,
-      priceIDR: blocked(QUOTED_PER_JOB),
-      durationMinutes: unverified(60, OUTDOOR_PDF),
-      printsIncluded: unverified(2, OUTDOOR_PDF),
-    },
-    {
-      id: "fotografer-15-jam",
-      name: "Fotografer 1,5 Jam",
-      serviceLine: "outdoor-photographer",
-      description: "Maksimal 1,5 jam, semua file diedit, gratis 4 print 4R.",
-      orderIndex: 15,
-      priceIDR: blocked(QUOTED_PER_JOB),
-      durationMinutes: unverified(90, OUTDOOR_PDF),
-      printsIncluded: unverified(4, OUTDOOR_PDF),
-    },
-    {
-      id: "fotografer-3-jam",
-      name: "Fotografer 3 Jam",
-      serviceLine: "outdoor-photographer",
-      description: "Maksimal 3 jam, semua file diedit, gratis 1 print 10R berpigura.",
-      orderIndex: 16,
-      priceIDR: blocked(QUOTED_PER_JOB),
-      durationMinutes: unverified(180, OUTDOOR_PDF),
-      printsIncluded: unverified(1, OUTDOOR_PDF),
-    },
-    {
-      id: "videografer-3-jam",
-      name: "Videografer 3 Jam",
-      serviceLine: "videographer",
-      description: "Maksimal 3 jam, hasil edit 2–4 menit.",
-      orderIndex: 17,
-      priceIDR: blocked(QUOTED_PER_JOB),
-      durationMinutes: unverified(180, OUTDOOR_PDF),
-    },
-  ],
-
+  offerings: studioCatalog.services.map(studioOffering),
   backdrops: [],
 
   promos: [
@@ -482,25 +209,6 @@ export const studio: Vertical = {
       answer: blocked(
         "Depends on the unresolved capacity conflict — the PDF and the booking calendar disagree on headcount per package.",
       ),
-    },
-    {
-      id: "durasi-mini",
-      question: "Berapa lama durasi paket MINI?",
-      topic: "session",
-      // Still unverified as a whole: the duration is settled, the headcount and
-      // the print are the PDF's word. Kept together because the sentence a
-      // customer reads is one claim, and publishing half of it is not an option
-      // the FAQ shape offers.
-      answer: unverified(
-        "5 menit untuk 1–2 orang, termasuk 1 cetak 4R.",
-        `${PDF}; durasi dari ${OWNER_DURATION}`,
-      ),
-    },
-    {
-      id: "durasi-big-maxi",
-      question: "Berapa lama durasi paket BIG MAXI?",
-      topic: "session",
-      answer: unverified("25 menit untuk sampai 10 orang, termasuk 3 cetak 4R.", PDF),
     },
     {
       id: "dapat-file",

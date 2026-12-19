@@ -153,6 +153,13 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Pull studio catalog
+        if: matrix.site == 'studio'
+        env:
+          CATALOG_URL: https://app.bykami.id
+          CATALOG_BUILD: ${{ github.run_id }}
+        run: pnpm catalog:pull
+
       # The environment gate opens only on main. A preview build on *.pages.dev
       # must stay out of the index — an indexed preview would compete with
       # bykami.id for its own queries. Whether a given property is indexable
@@ -161,6 +168,10 @@ jobs:
         env:
           BYKAMI_INDEXABLE: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
         run: pnpm --filter "@bykami/site-${{ matrix.site }}" build
+
+      - name: Check rendered studio catalog
+        if: matrix.site == 'studio'
+        run: pnpm exec vitest run tests/catalog-contract.test.ts
 
       # Branch names reach a shell command, and on a pull request the head ref
       # is attacker-controlled. Strip it to the character class Cloudflare

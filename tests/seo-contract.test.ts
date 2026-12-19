@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { valueOf, verticals, type Vertical } from "@bykami/content";
+import { byId, offerLd, studioCatalog, studioOffering, valueOf, verticals, type Vertical } from "@bykami/content";
 
 /**
  * The SEO contract, asserted against built output.
@@ -199,4 +199,23 @@ describe("cross-property", () => {
     const leads = verticals.map((v) => textOf(read(v.id, "index.html")).slice(0, 400));
     expect(new Set(leads).size).toBe(leads.length);
   });
+});
+
+it("keeps internal quote amounts out of the studio site and machine-readable content", () => {
+  for (const file of readdirSync("sites/studio/dist", { recursive: true })) {
+    if (/\.html$|llms\.txt$/.test(file)) {
+      expect(read("studio", file), file).not.toMatch(/(?:350|500|850|650)\.?000/);
+    }
+  }
+});
+
+it("publishes a structured Offer only after verification", () => {
+  const studio = byId("studio");
+  const shown = studioCatalog.services.find(s => s.price_display === "shown")!;
+  const quote = studioCatalog.services.find(s => s.price_display === "quote")!;
+  const confirmed = studioOffering({ ...shown, price_status: "verified" }, 0);
+  expect(confirmed.priceIDR.status).toBe("verified");
+  expect(offerLd(studio, confirmed)).toMatchObject({ "@type": "Offer", price: String(shown.price_idr) });
+  expect(offerLd(studio, studioOffering(shown, 0))).toBeNull();
+  expect(offerLd(studio, studioOffering(quote, 1))).toBeNull();
 });
