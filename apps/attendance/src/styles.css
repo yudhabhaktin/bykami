@@ -722,12 +722,24 @@ label.check input {
   grid-template-columns: 0.75fr 1.2fr 1fr 0.95fr 1.75fr 0.7fr 1.75fr;
 }
 
-.shifts-table {
-  min-width: 820px;
+.shift-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.shifts-table .tr {
-  grid-template-columns: 1.1fr 1.2fr 0.9fr 0.8fr 0.7fr 2.1fr;
+.shift-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.shift-item p {
+  margin: 0;
 }
 
 .system-table .tr {
