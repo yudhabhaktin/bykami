@@ -28,6 +28,7 @@ import (
 
 	"github.com/bhaktiyudha/bykami/api/internal/admin"
 	"github.com/bhaktiyudha/bykami/api/internal/adminauth"
+	"github.com/bhaktiyudha/bykami/api/internal/attendance"
 	"github.com/bhaktiyudha/bykami/api/internal/booking"
 	"github.com/bhaktiyudha/bykami/api/internal/frames"
 	"github.com/bhaktiyudha/bykami/api/internal/gcal"
@@ -48,11 +49,7 @@ func main() {
 	// logins — which is exactly the state infrastructure.md requires until data
 	// residency is settled. "log" is the development sender and says so loudly.
 	otpDelivery := flag.String("otp-delivery", "", `how one-time codes are delivered: "" (disabled) or "log" (development only)`)
-	// Who may use the operator console, as a comma-separated list of phone
-	// numbers. Configuration rather than a database column on purpose — see
-	// internal/admin: a role in a table has a bootstrap problem whose usual
-	// answer is a seed script that becomes a way to grant admin. Empty means
-	// nobody, which is the safe default and the deployed one.
+	// Console grants come from credentials and active Absensi ADMIN rows.
 	adminPhones := flag.String("admin-phones", "", "operator attributed by membership import when no label is given; no longer an authentication input")
 	// How far ahead the booking calendar is open. 31 days is what the studio's
 	// previous booking pages offered, so it is the number its customers are used
@@ -112,11 +109,10 @@ func usage() {
 	fmt.Fprintln(out, "bykami — the platform monolith and operator console.")
 	fmt.Fprintln(out, "\nRun the server:")
 	fmt.Fprintln(out, "  bykami -addr 127.0.0.1:8080 -db /var/lib/bykami/bykami.db")
-	fmt.Fprintln(out, "\nLet an operator into the console. One generated password per person;")
-	fmt.Fprintln(out, "the label is the username and the password proves it. The first credential")
-	fmt.Fprintln(out, "on a fresh database is automatically a manager. This is a shell job because")
-	fmt.Fprintln(out, "the console cannot enrol its own first operator — that would need the login")
-	fmt.Fprintln(out, "it does not have yet:")
+	fmt.Fprintln(out, "\nConsole credentials (the first console credential is a manager)")
+	fmt.Fprintln(out, "  bykami -db … admin google invite <label> <email>")
+	fmt.Fprintln(out, "  bykami -db … admin google email <label> <email|->")
+	fmt.Fprintln(out, "  bykami -db … admin google preview")
 	fmt.Fprintln(out, "  bykami -db … admin password add kasir-1")
 	fmt.Fprintln(out, "  bykami -db … admin password list")
 	fmt.Fprintln(out, "  bykami -db … admin password rm kasir-1")
@@ -253,10 +249,7 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 		BookingOrigins: splitOrigins(bookingOrigins),
 	})
 
-	// The console's credentials. Unlike every other credential here this one
-	// needs nothing from the environment: the secrets are in the database, put
-	// there by `bykami admin password add`, and there is no provider to sign up
-	// with.
+	// Password access remains independent of OAuth configuration.
 	adminAuth := adminauth.New(db, nil)
 	creds, err := adminAuth.Count(context.Background())
 	if err != nil {
@@ -296,11 +289,9 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 		Repository: os.Getenv("BYKAMI_GITHUB_REPOSITORY"),
 		StudioURL:  cmp.Or(os.Getenv("BYKAMI_STUDIO_URL"), "https://studio.bykami.id"),
 	}
-	consoleHandler := console.Handler()
-	// The attendance PWA + API for absensi.bykami.id. It knows nothing about the
-	// console or the platform API; the host switch below is the only place the
-	// three surfaces meet.
 	attendanceSvc := newAttendanceService(db, dsn, log)
+	console.GoogleLogin = adminGoogleLogin(attendanceSvc)
+	consoleHandler := console.Handler()
 	attendanceHandler := attendanceSvc.Handler()
 
 	root := http.NewServeMux()
@@ -441,4 +432,15 @@ type logSender struct{ log *slog.Logger }
 func (s logSender) Send(_ context.Context, e164, code string) error {
 	s.log.Warn("OTP delivery is not configured; code written to log", "phone", e164, "code", code)
 	return nil
+}
+
+// Admin sign-in shares the attendance client, independently of Calendar consent.
+func adminGoogleLogin(svc *attendance.Service) admin.GoogleLogin {
+	redirect := strings.TrimSpace(os.Getenv("BYKAMI_ADMIN_GOOGLE_REDIRECT_URL"))
+	id := strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_GOOGLE_CLIENT_ID"))
+	secret := strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_GOOGLE_CLIENT_SECRET"))
+	if redirect == "" || id == "" || secret == "" {
+		return admin.GoogleLogin{}
+	}
+	return admin.GoogleLogin{Attendance: svc, OAuth: &attendance.GoogleOAuthClient{ClientID: id, ClientSecret: secret, RedirectURI: redirect}}
 }

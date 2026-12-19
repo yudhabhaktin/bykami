@@ -14,7 +14,7 @@ three GC heaps and no scaling.
 | `internal/phone` | Indonesian mobile numbers → E.164 |
 | `internal/identity` | Phone-first accounts, OTP challenges, sessions |
 | `internal/totp` | RFC 6238 codes and the `otpauth://` URI. Pure arithmetic |
-| `internal/adminauth` | Operator credentials: generated passwords, PBKDF2, sessions |
+| `internal/adminauth` | Operator credentials, Google bindings and live session grants |
 | `internal/qr` | A QR symbol, drawn to a terminal or a PNG. No dependency |
 | `internal/loyalty` | The append-only `#SobatKAMi` ledger |
 | `internal/httpapi` | JSON transport. Parse, authenticate, delegate, encode |
@@ -324,84 +324,76 @@ credential to rotate and a second thing that can be down while the database is
 up. In the database the bytes share a backup and a transaction with the row
 describing them, so a restore cannot produce a frame with no picture.
 
-### Signing in — username, password, and who may manage whom
+### Signing in
 
-The console asks for a username and a password. The username is the
-credential's label — "yudha", "kasir-1" — and the password proves it. They are
-the same thing, not two columns: the label says who the write is attributed to,
-and the password is the only secret.
-
-That is one factor, and it is a downgrade from the previous phone-plus-
-authenticator flow that is being taken deliberately, in exchange for not having
-to enrol an app before a person can work. The password is generated — 24
-characters from an alphabet without lookalikes, ~120 bits — and stored as a
-salted PBKDF2-HMAC-SHA256 hash. A lookup index (SHA-256 of the password) finds
-the credential, and the KDF is verified afterwards, so a database read is not a
-login.
-
-**This is honestly one factor.** A password that leaks, that is shoulder-surfed
-at the counter, or that is reused from somewhere else is total access to every
-customer's phone number, every card, every booking, and the ability to void a
-purchase. The mitigations are: a generated password rather than a chosen one, so
-there is no dictionary to attack; per-operator credentials so that removing one
-person does not rotate everybody; and a rate limit per source address (eleven
-failures in fifteen minutes locks that address for fifteen minutes). The refusal
-sentence is identical for a wrong password, a locked-out address, and an unknown
-credential — the page never tells them apart.
-
-**Enrolment is a shell command, and has to be.** Doing it in the console would
-need somebody already signed in to the console, which is the thing that does not
-exist until the first credential does:
+Password login works independently of Google. The operator label identifies
+the person in console history. New passwords are generated, displayed once
+and stored with a salted PBKDF2 verifier. Password sessions must rotate a
+generated password at `/password/set`. Google sessions skip that step and
+leave the password rotation requirement intact.
 
 ```bash
-bykami -db /var/lib/bykami/bykami.db admin password add kasir-1
+bykami -db … admin password add kasir-1
 bykami -db … admin password list
 bykami -db … admin password rm kasir-1
 bykami -db … admin password manage kasir-1
 bykami -db … admin password unmanage kasir-1
+bykami -db … admin google preview
+bykami -db … admin google invite kasir-2 operator@example.org
+bykami -db … admin google email kasir-1 person@example.org
+bykami -db … admin google email kasir-1 -
 ```
 
-`add` prints the password once, with a line saying it will never be shown again
-and that anyone who reads it has full access. The first credential created on a
-fresh database is automatically a manager, because the console has no way to
-promote anybody and a console born with no manager is a console nobody can
-administer. Every later credential is not a manager until one promotes it.
-`rm` disables the credential; sessions belonging to it stop working on the next
-request because `SessionForToken` joins against `admin_credentials` and checks
-`disabled_at`. `manage` and `unmanage` grant and revoke the `can_manage` flag.
+Bootstrap a password manager first. The first console credential gets a
+permanent manager grant. Auto-provisioned Absensi rows never count toward
+that grant or the last-manager guard. The list shows permanent and derived
+grants, source, email and password availability. Preview lists active Absensi
+admins and their existing links without exposing Google subjects.
 
-**Managers may create and disable operators from the console.** `/operators`
-lists every credential, lets a manager add one, and lets a manager disable or
-promote another. Every privileged action — add first among them, since that is
-the one that mints a credential — requires the manager to re-enter their own
-password: a speed bump against an unattended session, not a second factor. The
-CSRF token is no substitute there, because it is derived from the session cookie
-and anybody holding the cookie can compute it. What that re-entry hands back is a
-single-use token, which lands on a confirmation page saying what is about to
-happen; only that page's POST performs the action, so no link, refresh or
-prefetch can disable anybody. The console and the API both refuse to remove or
-disable the last manager, because somebody has to be able to get back in.
+Managers use **Operator** to add, reset, disable or change access. Confirm
+with your own password or linked Google account, then submit the action
+within 120 seconds. On the add confirmation, an email creates a Google-only
+invitation. No mail is sent. An empty field generates a password instead.
+A reset can enable a password on an invited console account. Changing or
+clearing its email removes the Google binding, derived grant and Google
+sessions. A password operator can connect or disconnect in **Akun saya**.
 
-**A new credential is born unrotated.** `must_change` is set on every credential,
-including the first one added from the shell, and until the operator sets a
-password of their own every request they make is redirected to `/password/set`.
-The handed-over password is dead before it can serve as an alibi for writes that
-are supposed to be theirs — which is the whole reason the username exists. Twelve
-characters minimum and no symbol rules, because length is the rule that does
-measurable work. A manager resets somebody from `/operators`: a fresh one-time
-password, shown once, which forces the change again. There is no email or
-WhatsApp recovery on purpose — the manager is standing next to the person, and a
-reset link would make a mailbox the way into an admin console.
+**Enabling Google grants every active Absensi ADMIN full console manager
+access**, including prices, bookings and operators. Anyone able to promote
+staff in Absensi can grant that access. Review the PWA, the attendance CLI
+and `BYKAMI_ATTENDANCE_ADMIN_EMAILS`. An allowlisted address must first
+become an active admin in Absensi. Console login never registers users.
+Demotion or revocation takes effect on the next request. Linked console
+operators retain their independent console rights. Console disable blocks
+automatic re-entry. Only Absensi-sourced rows can be re-enabled. Both
+admin interfaces remain available.
 
-Every way of failing renders the same page with the same message. A form that
-told them apart would answer, for anyone who cared to ask it, which passwords
-exist.
+#### Enabling and rolling back Google sign-in
 
-**Who is an operator is now the credential, not a list.** `-admin-phones` keeps
-one remaining job: the operator attributed by `bykami membership import` when no
-label is given. It is no longer an authentication input.
+1. Rehearse migration 0021 on a private production copy. Check existing
+   password access, sessions and foreign keys. Release with
+   `BYKAMI_ADMIN_GOOGLE_REDIRECT_URL` unset. The button stays hidden,
+   OAuth routes return 404 and Google sessions are refused.
+2. Review `admin google preview` on the host. Demote unintended managers in
+   Absensi first. Verify an independent password manager can sign in.
+3. Publish the consent screen in Google Cloud (In production). Add
+   `https://admin.bykami.id/auth/google/callback` as an authorized redirect
+   URI on the existing attendance web client. Keep its Absensi redirect.
+4. Set Ansible `app_admin_google_redirect_url` to that URI and restart with
+   the updated environment. The server reuses
+   `BYKAMI_ATTENDANCE_GOOGLE_CLIENT_ID` and
+   `BYKAMI_ATTENDANCE_GOOGLE_CLIENT_SECRET`. Either missing disables login.
+   Calendar consent has separate configuration and cookies.
+5. Existing operators should sign in by password and link from **Akun saya**
+   before their first Google login to preserve their label. Test the handoff
+   on iOS Safari and Android Chrome and verify **Operator** shows Admin Absensi.
 
-Empty means nobody, which is the deployed default. This is a public hostname.
+To switch off, clear the redirect setting and restart. This rejects Google
+sessions while disabled. Before a binary downgrade, stop the service and run
+`DELETE FROM admin_sessions WHERE method='google'` on the database. Older
+binaries cannot enforce live Absensi checks. Leave the additive schema in place.
+
+`-admin-phones` only supplies the default membership import attribution.
 
 **This surface gets a cookie although the API does not.** A browser can send one
 and an HTML form has nowhere to keep a bearer token without the JavaScript this
