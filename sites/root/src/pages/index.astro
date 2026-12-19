@@ -1,10 +1,10 @@
 ---
-import { byId, valueOf, verticals, type Post } from "@bykami/content";
+import { byId, instagramUrl, valueOf, verticals } from "@bykami/content";
 import BaseLayout from "@bykami/ui/BaseLayout.astro";
+import HeroStrip from "@bykami/ui/HeroStrip.astro";
 import Icon from "@bykami/ui/Icon.astro";
 import SiteFooter from "@bykami/ui/SiteFooter.astro";
 import SiteHeader from "@bykami/ui/SiteHeader.astro";
-import SocialProof from "@bykami/ui/SocialProof.astro";
 import "@bykami/ui/marketing.css";
 
 const vertical = byId("root");
@@ -12,39 +12,20 @@ const others = verticals.filter((v) => v.id !== "root");
 
 /**
  * bykami.id has no Instagram of its own — the owner confirmed there is no group
- * account. These three team outings are posted by studio by KAMI, so the handle
- * is read from the studio rather than copied here.
+ * account. One verified profile link points at studio by KAMI until real covers
+ * for the shared visual social gallery arrive.
  */
 const studio = byId("studio");
 const studioHandle = studio.social?.instagram ? valueOf(studio.social.instagram) : undefined;
-
-const teamPosts: Post[] = [
-  {
-    kind: "reel",
-    shortcode: "DZAFszjvvb6",
-    caption: "Menikmati jernihnya Menjangan dan tenangnya Tabuhan bareng tim.",
-  },
-  {
-    kind: "reel",
-    shortcode: "DXw0p3OP--A",
-    caption: "Menemukan inspirasi di setiap sudut Banyuwangi — Holiday Edition Part I.",
-  },
-  {
-    kind: "reel",
-    shortcode: "DX3tMwUP4Co",
-    caption: "Terima kasih untuk kerja kerasnya, Team — Holiday Edition Part II.",
-  },
-];
 
 const routes = [
   {
     href: "https://studio.bykami.id/booking",
     label: "Booking studio",
     icon: "calendar-check",
-    primary: true,
   },
-  { href: "https://booth.bykami.id/", label: "Sewa photobooth", icon: "camera", primary: false },
-  { href: "https://dimsamcong.bykami.id/", label: "Dimsamcong Jajag", icon: "utensils", primary: false },
+  { href: "https://booth.bykami.id/", label: "Sewa photobooth", icon: "camera" },
+  { href: "https://dimsamcong.bykami.id/", label: "Dimsamcong Jajag", icon: "utensils" },
 ] as const;
 
 const tileIcon: Record<string, "camera" | "video" | "utensils"> = {
@@ -61,107 +42,45 @@ const tileIcon: Record<string, "camera" | "video" | "utensils"> = {
 >
   <Fragment slot="header"><SiteHeader vertical={vertical} /></Fragment>
   <div class="wrap marketing-home root-home">
-    <section class="mk-hero">
-      <div class="mk-copy">
+    <section class="hero">
+      <div class="hero-copy">
         <h1>{vertical.tagline}</h1>
         <p class="lede">{vertical.description}</p>
-        <div class="mk-actions">
+        <div class="actions">
           {routes.map((r) => (
-            <a class={r.primary ? "primary" : undefined} href={r.href}>
+            <a href={r.href}>
               <Icon name={r.icon} size={18} />
               {r.label}
             </a>
           ))}
         </div>
-        <ul class="mk-facts">
+        <ul class="hero-facts">
           <li><Icon name="store" size={16} />Studio · Photobooth · Kuliner</li>
           <li><Icon name="map-pin" size={16} />Banyuwangi, Jawa Timur</li>
         </ul>
       </div>
-      <div class="mk-art root-triptych" aria-hidden="true">
-        <svg viewBox="0 0 420 340" aria-hidden="true" focusable="false">
-          <rect x="16" y="46" width="116" height="240" rx="4" />
-          <rect x="152" y="46" width="116" height="240" rx="4" />
-          <rect x="288" y="46" width="116" height="240" rx="4" />
-          <g>
-            <circle cx="74" cy="142" r="34" />
-            <circle cx="74" cy="142" r="17" />
-            <path d="M74 108v14M74 162v14M40 142h14M94 142h14M50 118l10 10M98 166l-10-10M98 118l-10 10M50 166l10-10" />
-            <path d="M52 224h44M60 236h28" />
-          </g>
-          <g>
-            <rect x="180" y="78" width="60" height="146" rx="4" />
-            <rect x="190" y="90" width="40" height="32" rx="2" />
-            <rect x="190" y="128" width="40" height="32" rx="2" />
-            <rect x="190" y="166" width="40" height="32" rx="2" />
-            <path d="M210 54v12M204 60h12M282 78v-10M277 73h10M282 236v10M277 241h10" />
-            <path d="M54 262h344" stroke-dasharray="2 8" />
-          </g>
-          <g>
-            <ellipse cx="346" cy="196" rx="42" ry="15" />
-            <path d="M304 196v10c0 8 19 15 42 15s42-7 42-15v-10" />
-            <ellipse cx="346" cy="162" rx="38" ry="12" />
-            <path d="M308 162c0-20 17-34 38-34s38 14 38 34" />
-            <path d="M334 116h24" />
-            <path d="M330 96c-6-10 6-16 0-26M362 96c-6-10 6-16 0-26" />
-            <path d="M330 224h32M338 236h16" />
-          </g>
-        </svg>
-      </div>
-    </section>
-
-    <section class="root-team">
-      <h2>Orang-orang di balik by KAMI</h2>
-      <figure class="mk-print team-main">
+      <div class="hero-art">
+        <HeroStrip />
         <img
           src="/img/tim-01.jpg"
           srcset="/img/tim-01-480.jpg 480w, /img/tim-01-900.jpg 900w, /img/tim-01.jpg 1354w"
-          sizes="(max-width: 760px) calc(100vw - 40px), 1072px"
+          sizes="(max-width: 760px) calc(100vw - 40px), 472px"
           alt="Sebelas orang tim studio by KAMI berpose di bawah papan kayu bertuliskan Tabuhan Island Banyuwangi, di pantai berpasir putih"
           width="1354"
           height="1026"
-          loading="eager"
           fetchpriority="high"
-          decoding="async"
         />
-        <figcaption class="muted">Libur tim di Pulau Tabuhan, 2026.</figcaption>
-      </figure>
-      <div class="team-story">
-        <blockquote class="pull">
-          <p>Biasanya sibuk bikin momen indah buat orang lain, kali ini giliran memori kami sendiri yang diabadikan.</p>
-          <cite class="muted">studio by KAMI, di Instagram</cite>
-        </blockquote>
-        <figure class="mk-print team-strip">
-          <img
-            src="/img/tim-02.jpg"
-            srcset="/img/tim-02-480.jpg 480w, /img/tim-02-900.jpg 900w, /img/tim-02.jpg 1440w"
-            sizes="(max-width: 760px) calc(100vw - 40px), (max-width: 960px) 1072px, 640px"
-            alt="Tim studio by KAMI berpegangan tangan membentuk satu barisan panjang di tepi air Pulau Tabuhan"
-            width="1440"
-            height="600"
-            loading="lazy"
-            decoding="async"
-          />
-        </figure>
       </div>
     </section>
 
-    <SocialProof
-      vertical={vertical}
-      posts={teamPosts}
-      handle={studioHandle}
-      heading="Keseharian tim"
-    />
-
-    <section class="root-business">
+    <section id="usaha" class="root-business">
       <h2>Usaha kami</h2>
-      <ul class="biz-grid">
+      <ul class="directory">
         {others.map((v) => (
-          <li class="tile">
-            <span class="tile-icon"><Icon name={tileIcon[v.id] ?? "store"} size={20} /></span>
-            <h3>{v.displayName}</h3>
+          <li class="directory-card">
+            <h3><Icon name={tileIcon[v.id] ?? "store"} size={18} />{v.displayName}</h3>
             <p class="muted">{v.description}</p>
-            <a class="tile-link" href={`https://${v.hostname}`}>
+            <a class="card-link" href={`https://${v.hostname}`}>
               Buka {v.hostname}
               <Icon name="arrow-up-right" size={14} />
             </a>
@@ -169,135 +88,131 @@ const tileIcon: Record<string, "camera" | "video" | "utensils"> = {
         ))}
       </ul>
     </section>
+
+    <section id="tim" class="split root-team">
+      <h2>Orang-orang di balik by KAMI</h2>
+      <div class="team-story">
+        <p class="team-note muted">Libur tim di Pulau Tabuhan, 2026.</p>
+        <blockquote class="pull">
+          <p>Biasanya sibuk bikin momen indah buat orang lain, kali ini giliran memori kami sendiri yang diabadikan.</p>
+          <cite class="muted">studio by KAMI, di Instagram</cite>
+        </blockquote>
+        <figure class="print team-strip">
+          <img
+            src="/img/tim-02.jpg"
+            srcset="/img/tim-02-480.jpg 480w, /img/tim-02-900.jpg 900w, /img/tim-02.jpg 1440w"
+            sizes="(max-width: 760px) calc(100vw - 40px), (max-width: 900px) 411px, (max-width: 1100px) 551px, 615px"
+            alt="Tim studio by KAMI berpegangan tangan membentuk satu barisan panjang di tepi air Pulau Tabuhan"
+            width="1440"
+            height="600"
+            loading="lazy"
+            decoding="async"
+          />
+        </figure>
+        {studioHandle && (
+          <p class="team-social">
+            <a href={instagramUrl(studioHandle)} rel="me noopener">
+              <Icon name="instagram" size={17} />
+              Lihat keseharian studio by KAMI di Instagram
+              <Icon name="arrow-up-right" size={14} />
+            </a>
+          </p>
+        )}
+      </div>
+    </section>
   </div>
   <Fragment slot="footer"><SiteFooter vertical={vertical} /></Fragment>
 </BaseLayout>
 
-<style is:global>
-  body:has(.root-home) {
-    --ground: #FAF8F4;
-    --surface: #ffffff;
-    --text: #181614;
-    --muted: #494949;
-    --line: #d7d1c9;
-    --accent: #181614;
-    --accent-hover: #2E2A26;
-  }
-</style>
-
 <style>
-  .root-home .mk-hero h1 { font-size: clamp(38px, 4.2vw, 60px); }
+  .root-home .hero h1 { font-size: clamp(40px, 4.45vw, 64px); }
 
-  .root-triptych { max-width: 420px; justify-self: end; }
-
-  .mk-print {
-    margin: 0;
-    padding: 3% 3% 4%;
-    background: white;
-    box-shadow: 0 2px 4px #18161412, 0 14px 30px -10px #372a1c35;
+  @media (max-width: 760px) {
+    .root-home .hero h1 { font-size: clamp(36px, 12.6vw, 50px); }
   }
 
-  .mk-print img {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-
-  .mk-print figcaption {
-    margin-top: 10px;
-    font-size: 13px;
-  }
-
-  .team-main img { aspect-ratio: 1354 / 1026; object-fit: cover; }
-
-  .team-story { margin-top: 28px; }
-
-  .pull {
-    margin: 0 0 28px;
-    max-width: 30ch;
-  }
-
-  .pull p {
-    margin: 0 0 12px;
-    font-size: clamp(22px, 1.6vw + 16px, 30px);
-    line-height: 1.25;
-    letter-spacing: -.02em;
-    text-wrap: balance;
-  }
-
-  cite {
-    display: block;
-    font-style: normal;
-  }
-
-  .team-strip img { aspect-ratio: 12 / 5; object-fit: cover; }
-
-  .biz-grid {
+  .directory {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     gap: 16px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .tile {
+  .directory-card {
     display: flex;
     flex-direction: column;
     padding: 20px;
-    background: white;
+    background: #fff;
     border-top: 1px solid var(--line);
   }
 
-  .tile-icon {
+  .directory-card h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 6px;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+  }
+
+  .directory-card h3 :global(.ic) { color: var(--accent); }
+
+  .directory-card p { margin: 6px 0 20px; }
+
+  .card-link {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    margin-bottom: 16px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    color: var(--accent);
-    background: white;
-  }
-
-  .tile h3 {
-    margin: 0 0 8px;
-    font-size: 20px;
-    letter-spacing: -.02em;
-  }
-
-  .tile p {
-    margin: 0 0 24px;
-    font-size: 15px;
-  }
-
-  .tile-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+    align-self: flex-start;
+    gap: 7px;
     min-height: 44px;
     margin-top: auto;
+    padding-inline: 16px;
+    background: var(--accent);
+    color: #fff;
     font-weight: 600;
-    text-underline-offset: 4px;
+    text-decoration: none;
+    border-radius: 999px;
+    transition: background-color 160ms cubic-bezier(.2, 0, 0, 1), transform 80ms cubic-bezier(.2, 0, 0, 1);
   }
 
-  .tile-link :global(.ic) { color: var(--accent); }
+  .card-link:hover { background: var(--accent-hover); }
+  .card-link:active { transform: translateY(1px); }
+  .card-link :global(.ic) { flex: none; }
 
-  @media (min-width: 640px) {
-    .biz-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .team-story { min-width: 0; }
+  .team-note { margin: 0 0 18px; font-size: 14px; }
+
+  .pull { margin: 0 0 24px; }
+
+  .pull p {
+    margin: 0 0 12px;
+    font-size: clamp(22px, 1.8vw + 14px, 30px);
+    line-height: 1.28;
+    letter-spacing: -.02em;
+    text-wrap: balance;
   }
 
-  @media (min-width: 960px) {
-    .biz-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .team-story {
-      display: grid;
-      grid-template-columns: repeat(12, minmax(0, 1fr));
-      gap: 24px;
-      align-items: end;
-    }
-    .pull { grid-column: 1 / span 4; margin: 0; }
-    .team-story .team-strip { grid-column: 5 / -1; }
+  cite { display: block; font-style: normal; }
+
+  .team-strip img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 12 / 5;
   }
+
+  .team-social { margin: 20px 0 0; font-size: 15px; }
+
+  .team-social a {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    font-weight: 600;
+  }
+
+  .team-social a :global(.ic) { color: var(--accent); }
 </style>

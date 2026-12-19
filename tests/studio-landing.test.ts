@@ -28,7 +28,7 @@ it("keeps rates tied to their units and outdoor quotes on WhatsApp only", () => 
   }
 });
 
-it("links every priced package to the booking chooser and labels social links with their captions", () => {
+it("links every priced package to the booking chooser and drops the old social link list", () => {
   const items = [...html.matchAll(/<li\b[^>]*data-offering="([^"]+)"[^>]*>(.*?)<\/li>/gs)];
   for (const [, id, body] of items) {
     if (/^(fotografer|videografer)-/.test(id!)) {
@@ -37,9 +37,8 @@ it("links every priced package to the booking chooser and labels social links wi
       expect(body).toContain('href="/booking"');
     }
   }
-  expect(html).not.toMatch(/>Post \d+</);
-  expect(html).not.toMatch(/>Video \d+</);
-  expect(html).toContain("Pengen pas foto tapi juga bisa sambil seru-seruan");
+  expect(html).not.toContain("Kabar studio");
+  expect(html).not.toContain("social-post");
 });
 
 it("retains six unique prints, both hero links, five steps and nine native answers", () => {
@@ -50,8 +49,8 @@ it("retains six unique prints, both hero links, five steps and nine native answe
   expect(main).toMatch(/href="\/booking".*href="#harga".*<img/s);
   expect(main.match(/<ol\b[^>]*>(.*?)<\/ol>/s)![1]!.match(/<li\b/g)).toHaveLength(5);
   expect(main.match(/<details\b/g)).toHaveLength(9);
-  expect(main.match(/href="https:\/\/www\.(instagram|tiktok)\.com\//g)).toHaveLength(8);
-  expect(main).not.toMatch(/embed\.js|<iframe|<blockquote/);
+  expect(main).not.toMatch(/href="https:\/\/www\.(instagram|tiktok)\.com\//);
+  expect(main).not.toMatch(/embed\.js|<iframe|<blockquote|social-post/);
 });
 
 it("uses the owner-supplied Google Maps link in the simplified footer", () => {
@@ -69,15 +68,14 @@ it("uses one local inline icon family and a drawn photostrip ornament", () => {
   expect(main).not.toMatch(/<img[^>]+src="[^"]*icons\//);
   for (const name of [
     "clock", "users", "printer", "smile", "camera", "contact", "video",
-    "list-checks", "calendar-clock", "map-pin", "aperture", "arrow-up-right",
-    "message-circle", "calendar-check", "chevron-down", "instagram", "tiktok",
+    "list-checks", "calendar-clock", "map-pin", "aperture",
+    "message-circle", "calendar-check", "chevron-down",
   ]) {
     expect(main).toContain(`data-icon="${name}"`);
   }
   expect(main).not.toMatch(/data-icon="[^"]+"[^>]*role="img"/);
-  for (const cls of ["bg-frame", "bg-contact"]) {
-    expect(main).toMatch(new RegExp(`<svg class="bg-vector ${cls}"[^>]*aria-hidden="true"`));
-  }
+  expect(main).toMatch(/<svg class="bg-vector bg-frame"[^>]*aria-hidden="true"/);
+  expect(main).not.toContain("bg-contact");
   expect(main).not.toContain("bg-lens");
   expect(main).not.toContain('class="figures"');
   expect(main).toMatch(/<svg class="bg-reel"[^>]*aria-hidden="true"/);

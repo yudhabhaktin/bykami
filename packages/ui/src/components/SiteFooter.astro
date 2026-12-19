@@ -12,15 +12,20 @@ import Icon from "./Icon.astro";
 
 interface Props {
   vertical: Vertical;
+  /** Optional service-area row for businesses that travel to the customer. */
+  serviceArea?: string;
+  serviceNote?: string;
 }
 
-const { vertical } = Astro.props;
+const { vertical, serviceArea, serviceNote } = Astro.props;
 const others = verticals.filter((v) => v.id !== vertical.id);
-const address = vertical.nap ? valueOf(vertical.nap.address) : undefined;
+const address = serviceArea ? undefined : vertical.nap ? valueOf(vertical.nap.address) : undefined;
 const hours = vertical.nap ? valueOf(vertical.nap.openingHours) : undefined;
-const maps = vertical.nap?.mapsUrl ? valueOf(vertical.nap.mapsUrl) : undefined;
-const instagram = vertical.social?.instagram ? valueOf(vertical.social.instagram) : undefined;
-const tiktok = vertical.social?.tiktok ? valueOf(vertical.social.tiktok) : undefined;
+const maps = serviceArea ? undefined : vertical.nap?.mapsUrl ? valueOf(vertical.nap.mapsUrl) : undefined;
+const ig = vertical.social?.instagram;
+const tt = vertical.social?.tiktok;
+const instagram = ig && ig.status === "verified" ? ig.value : undefined;
+const tiktok = tt && tt.status === "verified" ? tt.value : undefined;
 const addressLine = address
   ? [address.streetAddress, address.addressLocality, address.addressRegion].filter(Boolean).join(", ")
   : undefined;
@@ -64,9 +69,17 @@ const addressLine = address
       )}
     </div>
 
-    {(address || hours) && (
+    {(serviceArea || address || hours) && (
       <div class="sf-info">
-        {address && (
+        {serviceArea ? (
+          <div class="sf-place">
+            <span class="sf-ico"><Icon name="map-pin" size={17} /></span>
+            <span class="sf-fact">
+              <span class="sf-label">Area layanan</span>{serviceArea}
+              {serviceNote && <span class="sf-note">{serviceNote}</span>}
+            </span>
+          </div>
+        ) : address && (
           maps ? (
             <a class="sf-place" href={maps} target="_blank" rel="noopener noreferrer">
               <span class="sf-ico"><Icon name="map-pin" size={17} /></span>
@@ -210,6 +223,7 @@ const addressLine = address
   }
 
   .sf-fact { display: block; }
+  .sf-note { display: block; margin-top: 2px; color: var(--muted); }
   .sf-info > :only-child { grid-column: 1 / -1; }
   .sf-place:hover .sf-fact { color: var(--text); }
 

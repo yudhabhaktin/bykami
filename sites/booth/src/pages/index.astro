@@ -5,7 +5,6 @@ import Faq from "@bykami/ui/Faq.astro";
 import Icon from "@bykami/ui/Icon.astro";
 import SiteFooter from "@bykami/ui/SiteFooter.astro";
 import SiteHeader from "@bykami/ui/SiteHeader.astro";
-import SocialProof from "@bykami/ui/SocialProof.astro";
 import "@bykami/ui/marketing.css";
 import BoothPackages from "../components/BoothPackages.astro";
 
@@ -44,6 +43,7 @@ const occasions = [
 ] as const;
 
 const printSizes = "(max-width: 760px) calc(100vw - 40px), (max-width: 1024px) 30vw, 346px";
+
 ---
 
 <BaseLayout
@@ -53,62 +53,50 @@ const printSizes = "(max-width: 760px) calc(100vw - 40px), (max-width: 1024px) 3
 >
   <Fragment slot="header"><SiteHeader vertical={vertical} /></Fragment>
   <div class="wrap marketing-home booth-home">
-    <section class="mk-hero">
-      <div class="mk-copy">
+    <section class="hero">
+      <div class="hero-copy">
         <h1>Photobooth untuk acaramu</h1>
-        <p class="lede">
+        <p>
           Kami bawa photobooth ke lokasi acaramu di Banyuwangi, Jember, dan Bondowoso.
           Semua paket sudah termasuk backdrop standar dan desain frame.
         </p>
-        <div class="mk-actions">
+        <div class="actions">
           {waHref && (
-            <a class="primary" href={waHref} rel="noopener">
+            <a href={waHref} rel="noopener">
               <Icon name="message-circle" size={18} />Tanya tanggal via WhatsApp
             </a>
           )}
           <a href="#harga">
-            <Icon name="chevron-down" size={18} />Lihat paket event
+            <Icon name="chevron-down" size={18} class="action-down" />Lihat paket event
           </a>
         </div>
-        <ul class="mk-facts">
+        <ul class="hero-facts">
           <li><Icon name="map-pin" size={16} />Banyuwangi · Jember · Bondowoso</li>
           <li><Icon name="camera" size={16} />Backdrop standar &amp; desain frame</li>
           <li><Icon name="party-popper" size={16} />Sekolah, pernikahan, event</li>
         </ul>
       </div>
-      <div class="mk-art booth-art" aria-hidden="true">
-        <svg viewBox="0 0 420 340" aria-hidden="true" focusable="false">
-          <rect x="148" y="26" width="124" height="288" rx="8" />
-          <rect x="166" y="48" width="88" height="64" rx="3" />
-          <rect x="166" y="128" width="88" height="64" rx="3" />
-          <rect x="166" y="208" width="88" height="64" rx="3" />
-          <g>
-            <circle cx="158" cy="44" r="2.6" /><circle cx="262" cy="44" r="2.6" />
-            <circle cx="158" cy="66" r="2.6" /><circle cx="262" cy="66" r="2.6" />
-            <circle cx="158" cy="88" r="2.6" /><circle cx="262" cy="88" r="2.6" />
-            <circle cx="158" cy="112" r="2.6" /><circle cx="262" cy="112" r="2.6" />
-            <circle cx="158" cy="136" r="2.6" /><circle cx="262" cy="136" r="2.6" />
-            <circle cx="158" cy="160" r="2.6" /><circle cx="262" cy="160" r="2.6" />
-            <circle cx="158" cy="184" r="2.6" /><circle cx="262" cy="184" r="2.6" />
-            <circle cx="158" cy="208" r="2.6" /><circle cx="262" cy="208" r="2.6" />
-            <circle cx="158" cy="232" r="2.6" /><circle cx="262" cy="232" r="2.6" />
-            <circle cx="158" cy="256" r="2.6" /><circle cx="262" cy="256" r="2.6" />
-            <circle cx="158" cy="280" r="2.6" /><circle cx="262" cy="280" r="2.6" />
-          </g>
-          <path d="M78 92l10 28 28 10-28 10-10 28-10-28-28-10 28-10z" />
-          <path d="M326 172l7 20 20 7-20 7-7 20-7-20-20-7 20-7z" />
-          <path d="M64 238c16-14 34-22 54-24M302 64c16 10 28 24 34 42" stroke-dasharray="2 7" />
-          <path d="M322 272h28M302 286h18" />
-        </svg>
+      <div class="hero-art booth-art">
+        <img
+          class="booth-hero"
+          src="/img/booth-hero-900.jpg"
+          srcset="/img/booth-hero-360.jpg 360w, /img/booth-hero-600.jpg 600w, /img/booth-hero-900.jpg 900w"
+          sizes="(max-width: 760px) calc(100vw - 40px), 471px"
+          alt="Dua hasil cetak photobooth booth by KAMI: cetakan turnamen padel dan cetakan Hari Batik Nasional SMPN 10 Jember"
+          width="900"
+          height="1125"
+          fetchpriority="high"
+          style="padding:0;background:transparent;box-shadow:none"
+        />
       </div>
     </section>
 
     <section class="booth-events">
       <h2>Cocok untuk</h2>
       <ul class="events-grid">
-        {occasions.map((o, i) => (
+        {occasions.map((o) => (
           <li class="event">
-            <figure class="mk-print">
+            <figure class="print">
               <img
                 src={o.src}
                 srcset={`${o.src.replace(/\.jpg$/, "-360.jpg")} 360w, ${o.src.replace(/\.jpg$/, "-600.jpg")} 600w, ${o.src} 900w`}
@@ -116,12 +104,12 @@ const printSizes = "(max-width: 760px) calc(100vw - 40px), (max-width: 1024px) 3
                 alt={o.alt}
                 width="900"
                 height="1125"
-                loading={i === 0 ? "eager" : "lazy"}
+                loading="lazy"
                 decoding="async"
               />
             </figure>
             <p class="event-line">
-              <span class="event-ico"><Icon name={o.icon} size={18} /></span>
+              <Icon name={o.icon} size={17} />
               <span><strong>{o.title}</strong> — {o.body}</span>
             </p>
           </li>
@@ -131,27 +119,19 @@ const printSizes = "(max-width: 760px) calc(100vw - 40px), (max-width: 1024px) 3
 
     <BoothPackages vertical={vertical} whatsapp={whatsapp} />
 
-    <SocialProof vertical={vertical} heading="Dari Instagram" />
-
     <Faq vertical={vertical} />
   </div>
-  <Fragment slot="footer"><SiteFooter vertical={vertical} /></Fragment>
+  <Fragment slot="footer">
+    <SiteFooter
+      vertical={vertical}
+      serviceArea="Banyuwangi, Jember, dan Bondowoso"
+      serviceNote="Kami datang ke lokasi acaramu."
+    />
+  </Fragment>
 </BaseLayout>
 
-<style is:global>
-  body:has(.booth-home) {
-    --ground: #FAF8F4;
-    --surface: #ffffff;
-    --text: #181614;
-    --muted: #494949;
-    --line: #d7d1c9;
-    --accent: #1F4E6B;
-    --accent-hover: #163B52;
-  }
-</style>
-
 <style>
-  .booth-art { max-width: 420px; justify-self: end; }
+  .booth-art { max-width: 471px; justify-self: end; width: 100%; }
 
   .events-grid {
     display: grid;
@@ -162,25 +142,10 @@ const printSizes = "(max-width: 760px) calc(100vw - 40px), (max-width: 1024px) 3
     list-style: none;
   }
 
-  .mk-print {
-    margin: 0;
-    padding: 3% 3% 4%;
-    background: white;
-    box-shadow: 0 2px 4px #18161412, 0 14px 30px -10px #372a1c35;
-  }
-
-  .mk-print img {
-    display: block;
-    width: 100%;
-    height: auto;
-    aspect-ratio: 4 / 5;
-    object-fit: cover;
-  }
-
   .event-line {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: 8px;
     margin: 16px 0 0;
     font-size: 17px;
     font-weight: 600;
@@ -188,21 +153,9 @@ const printSizes = "(max-width: 760px) calc(100vw - 40px), (max-width: 1024px) 3
     letter-spacing: -.01em;
   }
 
-  .event-line span:last-child { color: var(--muted); font-weight: 400; }
+  .event-line span { color: var(--muted); font-weight: 400; }
   .event-line strong { color: var(--text); font-weight: 600; }
-
-  .event-ico {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-    width: 44px;
-    height: 44px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    color: var(--accent);
-    background: white;
-  }
+  .event-line :global(.ic) { color: var(--accent); margin-top: 3px; }
 
   @media (min-width: 640px) {
     .events-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
