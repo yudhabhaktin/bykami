@@ -1,0 +1,292 @@
+package admin_test
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bhaktiyudha/bykami/api/internal/booking"
+)
+
+// seedCalendarCatalogue seeds the five real room ids so the console test can
+// assert all lanes, codes and colours rather than the two-room smoke fixture.
+func seedCalendarCatalogue(t *testing.T, f fixture) {
+	t.Helper()
+	stmts := []string{
+		`INSERT INTO booking_resources (id, name, google_calendar_id, google_account, created_at) VALUES
+		 ('photobox-y2k','Photobox Y2K','y2k@group.calendar.google.com','studio',unixepoch()),
+		 ('photobox-vintage','Photobox Vintage','vin@group.calendar.google.com','booth',unixepoch()),
+		 ('photobox-maroon','Photobox Maroon','mar@group.calendar.google.com','booth',unixepoch()),
+		 ('photobox-lighting','Photobox LIGHTING','lgt@group.calendar.google.com','studio',unixepoch()),
+		 ('self-photo','Self photo','self@group.calendar.google.com','studio',unixepoch())`,
+		`INSERT INTO booking_services
+		  (id, resource_id, name, service_line, price_idr, price_per_person, duration_minutes, buffer_minutes,
+		   headcount_min, headcount_max, order_index, booking_mode, created_at) VALUES
+		 ('photobox-y2k','photobox-y2k','Y2K','photobox',30000,1,10,20,1,5,0,'web',unixepoch()),
+		 ('photobox-vintage','photobox-vintage','Vintage','photobox',25000,1,10,20,1,5,1,'web',unixepoch()),
+		 ('photobox-maroon','photobox-maroon','Maroon','photobox',25000,1,10,20,1,5,2,'web',unixepoch()),
+		 ('photobox-lighting','photobox-lighting','LIGHTING','photobox',30000,1,10,20,1,5,3,'web',unixepoch()),
+		 ('self-midi','self-photo','MIDI','self-photo',70000,0,20,10,1,4,0,'web',unixepoch())`,
+		`INSERT INTO booking_backdrops (id, name, created_at) VALUES ('duck-egg','Duck Egg',unixepoch())`,
+		`INSERT INTO booking_service_backdrops (service_id, backdrop_id, order_index) VALUES ('self-midi','duck-egg',0)`,
+		`INSERT INTO booking_hours (weekday, opens_at, closes_at) VALUES
+		 (0,540,1260),(1,540,1260),(2,540,1260),(3,540,1260),(4,540,1260),(5,540,1260),(6,540,1260)`,
+		`INSERT INTO booking_breaks (id, weekday, starts_at, ends_at, reason) VALUES
+		 ('dzuhur',NULL,720,750,'Dzuhur'),('maghrib',NULL,1050,1080,'Maghrib')`,
+	}
+	for _, stmt := range stmts {
+		if _, err := f.db.Exec(stmt); err != nil {
+			t.Fatalf("seed calendar catalogue: %v", err)
+		}
+	}
+}
+
+func bookCalendar(t *testing.T, f fixture, service, name string, at time.Time, backdrop string) booking.Booking {
+	t.Helper()
+	desk := booking.New(f.db, 0)
+	b, err := desk.Book(t.Context(), booking.Request{
+		ServiceID: service, StartsAt: at, Headcount: 2, Name: name,
+		Phone: "+628****8888", BackdropID: backdrop,
+	})
+	if err != nil {
+		t.Fatalf("book %s: %v", service, err)
+	}
+	return b
+}
+
+func indonesianDate(t time.Time) string {
+	local := t.In(booking.WIB)
+	days := [...]string{"Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"}
+	months := [...]string{"Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"}
+	return days[local.Weekday()] + ", " + itoa(local.Day()) + " " + months[local.Month()-1] + " " + itoa(local.Year())
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	digits := ""
+	for n > 0 {
+		digits = string(rune('0'+n%10)) + digits
+		n /= 10
+	}
+	return digits
+}
+
+func TestBookingCalendarShowsEveryRoomWithColourAndLegend(t *testing.T) {
+	f := newFixture(t)
+	seedCalendarCatalogue(t, f)
+	at := tomorrowAt(14)
+	y2k := bookCalendar(t, f, "photobox-y2k", "Rina Wulandari", at, "")
+	midi := bookCalendar(t, f, "self-midi", "Sari Handayani", tomorrowAt(15), "duck-egg")
+
+	cookie := f.signIn(t)
+	day := at.Format("2006-01-02")
+	w := f.get(t, "/bookings?day="+day, cookie)
+	if w.Code != 200 {
+		t.Fatalf("calendar = %d, want 200: %s", w.Code, w.Body)
+	}
+	body := w.Body.String()
+	if strings.Contains(body, "ZgotmplZ") {
+		t.Error("calendar rendered a CSS template error (ZgotmplZ)")
+	}
+
+	for _, want := range []string{
+		"Photobox Y2K", "Photobox Vintage", "Photobox Maroon", "Photobox LIGHTING", "Self photo",
+		"Y2K", "VIN", "MAR", "LGT", "SPF",
+		`class="cal-legend"`, `Sibuk · Google`, `class="cal-desktop"`, `class="cal-agenda-wrap"`,
+		"Rina Wulandari", "Sari Handayani", "14:00–14:10", "15:00–15:20",
+		`aria-label="14:00–14:10 WIB, Photobox Y2K, Rina Wulandari, Y2K, 2 orang"`,
+		`aria-label="15:00–15:20 WIB, Self photo, Sari Handayani, MIDI, 2 orang, latar Duck Egg"`,
+		`href="/bookings?day=` + day + `&amp;view=daftar#booking-`,
+		`view=daftar`, `id="tutup-jadwal"`, indonesianDate(at),
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("calendar does not show %q", want)
+		}
+	}
+	for _, tone := range []string{"cal-tone-0", "cal-tone-1", "cal-tone-2", "cal-tone-3", "cal-tone-4"} {
+		if !strings.Contains(body, tone) {
+			t.Errorf("calendar missing room colour class %q", tone)
+		}
+	}
+	// English weekday/month from time.Format would be conspicuous in the heading.
+	if strings.Contains(body, at.In(booking.WIB).Format("Monday, 2 January 2006")) {
+		t.Error("date heading is still in English")
+	}
+	if strings.Contains(body, "07:00") {
+		t.Error("a booking time was rendered in UTC")
+	}
+	_ = y2k
+	_ = midi
+
+	// Daftar keeps the original table and remains one click away, with the view
+	// in links and forms so returning after a cancellation does not jump views.
+	list := f.get(t, "/bookings?day="+day+"&view=daftar", cookie)
+	if list.Code != 200 {
+		t.Fatalf("daftar = %d, want 200", list.Code)
+	}
+	listBody := list.Body.String()
+	for _, want := range []string{
+		`id="booking-` + y2k.ID + `"`, `id="booking-` + midi.ID + `"`,
+		"Duck Egg", "Rina Wulandari", "Batalkan", `name="view" value="daftar"`,
+		`view=daftar`, "Tutup jadwal",
+	} {
+		if !strings.Contains(listBody, want) {
+			t.Errorf("daftar view does not show %q", want)
+		}
+	}
+	if strings.Contains(listBody, `class="cal-desktop"`) {
+		t.Error("daftar view rendered the calendar grid")
+	}
+}
+
+func TestBookingCalendarShowsClosuresAndHidesBusyAlreadyOnTheLane(t *testing.T) {
+	f := newFixture(t)
+	seedCalendarCatalogue(t, f)
+	desk := booking.New(f.db, 0)
+	at := tomorrowAt(14)
+	confirmed := bookCalendar(t, f, "photobox-y2k", "Rina Wulandari", at, "")
+	cancelled := bookCalendar(t, f, "photobox-y2k", "Budi Batal", tomorrowAt(11), "")
+	if _, err := desk.Cancel(t.Context(), cancelled.ID, "+628****8888"); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+
+	day := at.In(booking.WIB)
+	from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, booking.WIB)
+	to := from.AddDate(0, 0, 1)
+	if err := desk.Blackout(t.Context(), "", from.Add(12*time.Hour), from.Add(13*time.Hour), "Libur Idulfitri"); err != nil {
+		t.Fatalf("whole-studio closure: %v", err)
+	}
+	if err := desk.Blackout(t.Context(), "photobox-vintage", from.Add(19*time.Hour), from.Add(20*time.Hour), "Servis"); err != nil {
+		t.Fatalf("room closure: %v", err)
+	}
+	// Every room gets a sync stamp (healthy disclosure), then Y2K gets busy
+	// ranges: one free, one overlapping the 14:00 booking's reserved 30-minute
+	// slot, and one wholly inside the whole-studio closure.
+	for _, res := range []string{"photobox-vintage", "photobox-maroon", "photobox-lighting", "self-photo"} {
+		if err := desk.ReplaceBusy(t.Context(), res, from, to, nil); err != nil {
+			t.Fatalf("busy %s: %v", res, err)
+		}
+	}
+	busy := []booking.Busy{
+		{StartsAt: from.Add(13 * time.Hour), EndsAt: from.Add(14 * time.Hour)},
+		{StartsAt: from.Add(14 * time.Hour), EndsAt: from.Add(15 * time.Hour)},
+		{StartsAt: from.Add(12 * time.Hour), EndsAt: from.Add(12*time.Hour + 30*time.Minute)},
+	}
+	if err := desk.ReplaceBusy(t.Context(), "photobox-y2k", from, to, busy); err != nil {
+		t.Fatalf("busy y2k: %v", err)
+	}
+
+	cookie := f.signIn(t)
+	dayISO := at.Format("2006-01-02")
+	w := f.get(t, "/bookings?day="+dayISO, cookie)
+	if w.Code != 200 {
+		t.Fatalf("calendar = %d, want 200", w.Code)
+	}
+	body := w.Body.String()
+
+	// Closures must be rendered in the desktop grid and the mobile agenda, with
+	// solid warm-grey styling and the "Tutup · reason" wording.
+	for _, want := range []string{
+		"Tutup · Libur Idulfitri", "Tutup · Servis",
+		`class="cal-closed-band" style=`, `class="cal-closure" style=`,
+		`class="agenda-card agenda-closure`, "Dzuhur", "Maghrib",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("calendar does not show closure/break marker %q", want)
+		}
+	}
+	if strings.Contains(body, "Ditutup") {
+		t.Error("closure label still uses old wording")
+	}
+
+	// Busy ranges are residual owner time: 13–14 free stays; 14–15 loses the
+	// booking's reserved 14:00–14:30 slot, leaving 14:30–15:00; 12–12:30 is
+	// wholly inside the closure and disappears.
+	re := regexp.MustCompile(`title="Sibuk · Google, Photobox Y2K, ([^"]+) WIB"`)
+	match := re.FindAllStringSubmatch(body, -1)
+	got := map[string]bool{}
+	for _, m := range match {
+		got[m[1]] = true
+	}
+	if !got["13:00–14:00"] || !got["14:30–15:00"] {
+		t.Errorf("busy blocks after subtraction = %v, want 13:00–14:00 and 14:30–15:00", got)
+	}
+	if got["14:00–14:30"] || got["12:00–12:30"] || len(got) != 2 {
+		t.Errorf("busy blocks include ranges already shown as booking/closure: %v", got)
+	}
+
+	// Cancelled bookings stay off the occupancy grid but in Daftar.
+	if strings.Contains(body, "#booking-"+cancelled.ID) {
+		t.Error("cancelled booking is linked from the calendar grid")
+	}
+	if !strings.Contains(body, "#booking-"+confirmed.ID) {
+		t.Error("confirmed booking is not linked from the calendar grid")
+	}
+	list := f.get(t, "/bookings?day="+dayISO+"&view=daftar", cookie)
+	if list.Code != 200 {
+		t.Fatalf("daftar = %d", list.Code)
+	}
+	if !strings.Contains(list.Body.String(), `id="booking-`+cancelled.ID+`"`) {
+		t.Error("cancelled booking disappeared from Daftar")
+	}
+}
+
+func TestBookingCalendarHealthStartsClosedWhenHealthyAndOpensOnFailure(t *testing.T) {
+	f := newFixture(t)
+	seedCalendarCatalogue(t, f)
+	desk := booking.New(f.db, 0)
+	day := tomorrowAt(14).In(booking.WIB)
+	from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, booking.WIB)
+	for _, res := range []string{"photobox-y2k", "photobox-vintage", "photobox-maroon", "photobox-lighting", "self-photo"} {
+		if err := desk.ReplaceBusy(t.Context(), res, from, from.AddDate(0, 0, 1), nil); err != nil {
+			t.Fatalf("sync %s: %v", res, err)
+		}
+	}
+	cookie := f.signIn(t)
+	body := f.get(t, "/bookings", cookie).Body.String()
+	if !strings.Contains(body, `<details class="cal-health">`) {
+		t.Error("healthy calendar health disclosure is not closed")
+	}
+	if !strings.Contains(body, "5/5 kalender ruang terhubung") {
+		t.Error("healthy summary does not count all five rooms")
+	}
+
+	if err := desk.RecordSyncFailure(t.Context(), "photobox-maroon", "notFound — check it is shared"); err != nil {
+		t.Fatalf("record failure: %v", err)
+	}
+	body = f.get(t, "/bookings", cookie).Body.String()
+	if !strings.Contains(body, `<details class="cal-health" open`) {
+		t.Error("failing calendar health disclosure did not open")
+	}
+	for _, want := range []string{"notFound — check it is shared", "gagal", "perlu diperiksa"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("failing health disclosure does not show %q", want)
+		}
+	}
+}
+
+func TestBookingCalendarFallsBackToCalendarForUnknownViewAndDateAlias(t *testing.T) {
+	f := newFixture(t)
+	seedCalendarCatalogue(t, f)
+	at := tomorrowAt(14)
+	bookCalendar(t, f, "photobox-y2k", "Rina Wulandari", at, "")
+	cookie := f.signIn(t)
+	day := at.Format("2006-01-02")
+	for _, path := range []string{"/bookings?day=" + day + "&view=bogus", "/bookings?date=" + day} {
+		w := f.get(t, path, cookie)
+		if w.Code != 200 {
+			t.Fatalf("%s = %d, want 200", path, w.Code)
+		}
+		body := w.Body.String()
+		if !strings.Contains(body, `class="cal-desktop"`) {
+			t.Errorf("%s did not fall back to the calendar view", path)
+		}
+		// The week strip and prev/next keep the chosen date.
+		if !strings.Contains(body, "view=kalender") || !strings.Contains(body, "Rina Wulandari") {
+			t.Errorf("%s calendar missing its links or booking", path)
+		}
+	}
+}

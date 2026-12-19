@@ -251,10 +251,11 @@ type recurringBreak struct {
 	weekday *time.Weekday
 	starts  int
 	ends    int
+	reason  string
 }
 
 func (d *Desk) breaks(ctx context.Context) ([]recurringBreak, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT weekday, starts_at, ends_at FROM booking_breaks`)
+	rows, err := d.db.QueryContext(ctx, `SELECT weekday, starts_at, ends_at, COALESCE(reason, '') FROM booking_breaks`)
 	if err != nil {
 		return nil, fmt.Errorf("booking: breaks: %w", err)
 	}
@@ -264,7 +265,7 @@ func (d *Desk) breaks(ctx context.Context) ([]recurringBreak, error) {
 	for rows.Next() {
 		var wd sql.NullInt64
 		var b recurringBreak
-		if err := rows.Scan(&wd, &b.starts, &b.ends); err != nil {
+		if err := rows.Scan(&wd, &b.starts, &b.ends, &b.reason); err != nil {
 			return nil, fmt.Errorf("booking: breaks: %w", err)
 		}
 		if wd.Valid {
