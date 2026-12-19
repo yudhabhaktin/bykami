@@ -70,7 +70,7 @@ public sealed partial class Store : IDisposable
         }
     }
 
-    private T Run<T>(string sql, Func<SqliteCommand,T> read, object?[] args)
+    private T Run<T>(string sql, Func<SqliteCommand, T> read, object?[] args)
     {
         lock (connection)
         {
@@ -85,7 +85,7 @@ public sealed partial class Store : IDisposable
     internal int Execute(string sql, params object?[] args) => Run(sql, c => c.ExecuteNonQuery(), args);
     internal long Number(string sql, params object?[] args) => Run(sql, c => Convert.ToInt64(c.ExecuteScalar()), args);
     internal string? Text(string sql, params object?[] args) => Run(sql, c => c.ExecuteScalar() as string, args);
-    internal List<T> Query<T>(string sql, Func<SqliteDataReader,T> map, params object?[] args) =>
+    internal List<T> Query<T>(string sql, Func<SqliteDataReader, T> map, params object?[] args) =>
         Run(sql, c =>
         {
             using var reader = c.ExecuteReader();

@@ -5,18 +5,20 @@ public enum DeviceRole { Camera, Trigger, Printer, PaymentTerminal, Scanner }   
 public enum HealthState { Ok, Degraded, Faulted, Missing, Disabled }
 public sealed record DeviceHealth(HealthState State, string? Code, string? Detail, DateTimeOffset Since);
 public sealed record DeviceDescriptor(DeviceRole Role, string DriverId, string Model, string? Serial,
-                                      string? Port, IReadOnlyDictionary<string,string> Facts); // firmware, driver ver…
+                                      string? Port, IReadOnlyDictionary<string, string> Facts); // firmware, driver ver…
 
-public interface IDevice : IAsyncDisposable {
+public interface IDevice : IAsyncDisposable
+{
     DeviceDescriptor Descriptor { get; }
     DeviceHealth Health { get; }
     event Action<DeviceHealth>? HealthChanged;
     Task<DeviceHealth> ProbeAsync(CancellationToken ct);              // cheap, idempotent, safe when idle
 }
 
-public sealed record CameraCapabilities(bool LiveView, (int W,int H)? LiveViewSize, bool RemoteTrigger,
+public sealed record CameraCapabilities(bool LiveView, (int W, int H)? LiveViewSize, bool RemoteTrigger,
                                         bool NeedsExternalTrigger, bool Motion);
-public interface ICamera : IDevice {
+public interface ICamera : IDevice
+{
     CameraCapabilities Capabilities { get; }
     IAsyncEnumerable<LiveFrame> LiveViewAsync(CancellationToken ct);  // NotSupportedException if !LiveView
     Task<CaptureOutcome> CaptureAsync(CaptureRequest req, CancellationToken ct);
@@ -27,9 +29,10 @@ public interface IShutterTrigger : IDevice { Task FireAsync(CancellationToken ct
 
 public enum StripMode { DriverPairs2x6, App4x6TwoUp }
 public sealed record PrinterCapabilities(IReadOnlySet<Layout> Layouts, bool Cut, StripMode Strip, int Dpi,
-                                         IReadOnlyDictionary<Layout,TimeSpan> PerSheet,
+                                         IReadOnlyDictionary<Layout, TimeSpan> PerSheet,
                                          bool ReportsJobState, bool ReportsMedia);
-public interface IPrinter : IDevice {
+public interface IPrinter : IDevice
+{
     PrinterCapabilities Capabilities { get; }
     Task<SpoolTicket> SubmitAsync(PrintRequest req, CancellationToken ct);   // ticket = queue + spool job id
     Task<PrintProgress> PollAsync(SpoolTicket t, CancellationToken ct);      // Queued|Printing|Stalled(why)|Done|Failed(why)|Gone
@@ -37,15 +40,19 @@ public interface IPrinter : IDevice {
     Task<MediaReading?> ReadMediaAsync(CancellationToken ct);                // null = unknowable (spooler)
 }
 
-public interface IPaymentProvider {            // not a device, same binding mechanism
+public interface IPaymentProvider
+{            // not a device, same binding mechanism
     string Id { get; }                         // "qris-cloud" | "staff-unlock" | "sim"
     Task<Charge> CreateAsync(ChargeRequest r, CancellationToken ct);
     Task<ChargeState> StatusAsync(string paymentId, CancellationToken ct);
     Task CancelAsync(string paymentId, CancellationToken ct);
 }
 
-public interface IDeviceDriver {
-    string Id { get; }  DeviceRole Role { get; }  int HalVersion { get; }
+public interface IDeviceDriver
+{
+    string Id { get; }
+    DeviceRole Role { get; }
+    int HalVersion { get; }
     IAsyncEnumerable<Discovered> DiscoverAsync(CancellationToken ct);   // what is plugged in that I could bind
     ValueTask<IDevice> OpenAsync(Binding b, CancellationToken ct);
 }

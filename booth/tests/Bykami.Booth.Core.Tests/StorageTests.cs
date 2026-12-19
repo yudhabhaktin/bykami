@@ -62,7 +62,7 @@ public class StorageTests : Fixture
         }
         var actual = Db.Query(dump, r => r.GetString(0));
         Assert.Equal(Dump(), actual);
-        Assert.Equal(legacy, actual.Where(x => !new[]{"config_snapshots","outbox","commands_seen","sessions_ui"}.Contains(x.Split(':')[1]))
+        Assert.Equal(legacy, actual.Where(x => !new[] { "config_snapshots", "outbox", "commands_seen", "sessions_ui" }.Contains(x.Split(':')[1]))
             .Select(x => x.Replace(", spool_job_id INTEGER, queue TEXT", "")));
     }
 
@@ -84,7 +84,7 @@ public class StorageTests : Fixture
     public void BackupPrecedesMigration()
     {
         Db.Dispose();
-        for (int i=0; i<4; i++)
+        for (int i = 0; i < 4; i++)
         {
             using (var old = new SqliteConnection($"Data Source={PathOf("booth.db")};Pooling=False"))
             {
