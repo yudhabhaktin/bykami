@@ -23,6 +23,7 @@ public interface ICamera : IDevice
     IAsyncEnumerable<LiveFrame> LiveViewAsync(CancellationToken ct);  // NotSupportedException if !LiveView
     Task<CaptureOutcome> CaptureAsync(CaptureRequest req, CancellationToken ct);
     // Accepted(expectedFileName, source)  — file will appear in hot\ ; ingest stays the single path
+    // Waiting(source) — next landed photo in this session, filename unknown
     // Refused(reason) | Failed(code, detail)
 }
 public interface IShutterTrigger : IDevice { Task FireAsync(CancellationToken ct); }
@@ -64,6 +65,7 @@ public sealed record CaptureRequest(string SessionId);
 public abstract record CaptureOutcome
 {
     public sealed record Accepted(string ExpectedFileName, string Source) : CaptureOutcome;
+    public sealed record Waiting(string Source) : CaptureOutcome;
     public sealed record Refused(string Reason) : CaptureOutcome;
     public sealed record Failed(string Code, string Detail) : CaptureOutcome;
 }

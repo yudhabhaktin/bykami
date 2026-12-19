@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="src/Bykami.Booth.Core/Bykami.Booth.Core.csproj" />
   <Project Path="src/Bykami.Booth.Imaging/Bykami.Booth.Imaging.csproj" />
+  <Project Path="src/Bykami.Booth.Devices.Fallback/Bykami.Booth.Devices.Fallback.csproj" />
   <Project Path="src/Bykami.Booth.Devices.Sim/Bykami.Booth.Devices.Sim.csproj" />
   <Project Path="src/Bykami.Booth.Devices.Windows/Bykami.Booth.Devices.Windows.csproj" />
   <Project Path="src/Bykami.Booth.App/Bykami.Booth.App.csproj" />
