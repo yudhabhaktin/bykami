@@ -1268,19 +1268,26 @@ func (s *Service) UpdateOutlet(ctx context.Context, actorID, id string, in Outle
 		return Outlet{}, err
 	}
 	now := s.now().Unix()
-	if _, err := s.db.ExecContext(ctx, `
+	result, err := s.db.ExecContext(ctx, `
 		UPDATE outlets SET code = ?, name = ?, address = ?, latitude = ?, longitude = ?,
 			radius_meters = ?, max_accuracy_meters = ?, timezone = ?, shift_start_time = ?, grace_minutes = ?,
 			checkin_open_before_minutes = ?, checkin_close_after_minutes = ?, require_checkout = ?, is_active = ?,
 			updated_at = ?
-		 WHERE id = ?`,
+		 WHERE id = ? AND (instr(?, '_') = 0 OR NOT EXISTS (
+             SELECT 1 FROM booths WHERE outlet_id = outlets.id AND revoked_at IS NULL))`,
 		next.Code, next.Name, next.Address, next.Latitude, next.Longitude, next.RadiusMeters, next.MaxAccuracyMeters,
 		next.Timezone, next.ShiftStartTime, next.GraceMinutes, next.CheckinOpenBeforeMinutes, next.CheckinCloseAfterMinutes,
-		boolInt(next.RequireCheckout), boolInt(next.IsActive), now, id); err != nil {
+		boolInt(next.RequireCheckout), boolInt(next.IsActive), now, id, next.Code)
+	if err != nil {
 		if store.IsConstraint(err) {
 			return Outlet{}, apiErr(409, "OUTLET_CODE_TAKEN", "An outlet with that code already exists.")
 		}
 		return Outlet{}, fmt.Errorf("attendance: update outlet: %w", err)
+	}
+	// Frame reports use lowercase outlet slugs. Keep attendance-only codes
+	// unrestricted until a booth is assigned.
+	if n, _ := result.RowsAffected(); n == 0 {
+		return Outlet{}, apiErr(409, "BOOTH_OUTLET_CODE", "Use a dash instead of an underscore for an outlet with an active booth.")
 	}
 	_ = s.audit(ctx, actorID, "outlet.update", "outlet", id, map[string]any{
 		"code": next.Code, "radius_meters": next.RadiusMeters, "max_accuracy_meters": next.MaxAccuracyMeters,

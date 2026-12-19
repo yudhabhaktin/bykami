@@ -2006,6 +2006,9 @@ table.data-table tr:target { background: var(--accent-soft); }
         <a href="/customers"{{if eq .Nav "customers"}} aria-current="page"{{end}}>Pelanggan</a>
         <a href="/stamps"{{if eq .Nav "stamps"}} aria-current="page"{{end}}>Stempel</a>
         <a href="/bookings"{{if eq .Nav "bookings"}} aria-current="page"{{end}}>Booking</a>
+        <a href="/booths"{{if eq .Nav "booths"}} aria-current="page"{{end}}>Booth</a>
+        <a href="/booth-install"{{if eq .Nav "install"}} aria-current="page"{{end}}>Instalasi</a>
+        {{if .CanManage}}<a href="/whatsapp"{{if eq .Nav "whatsapp"}} aria-current="page"{{end}}>WhatsApp</a>{{end}}
         <a href="/frames"{{if eq .Nav "frames"}} aria-current="page"{{end}}>Frame</a>
         <a href="/master-data"{{if eq .Nav "master-data"}} aria-current="page"{{end}}>Master data</a>
         {{if and .CanManage .AttendanceEnabled}}<a href="/outlets"{{if eq .Nav "absensi"}} aria-current="page"{{end}}>Absensi</a>{{end}}

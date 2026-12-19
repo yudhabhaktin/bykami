@@ -85,11 +85,9 @@ in `membership_lookups`. Nothing in that response can take a gift: redemption is
 an operator action in the console, because a gift is a fulfilment somebody has to
 hand over. `design/membership.md` records the trade and the design it rejected.
 
-**A booth is not a user.** It has no phone and cannot receive a one-time code,
-so `/v1/booth/*` authenticates with a shared secret from `BYKAMI_BOOTH_TOKEN`
-rather than a session — a different trust level, given a deliberately tiny,
-read-only surface. Unset leaves those routes answering 503, which is the same
-shape as the auth gate below: a box nobody configured serves no catalogue.
+Native Windows booths enroll once per machine and use revocable bearer
+tokens. The Go agent can still use `BYKAMI_BOOTH_TOKEN` for the four
+frame and template routes. See [Native Windows booths](#native-windows-booths).
 
 Authentication is `Authorization: Bearer <token>`, never a cookie. Two reasons,
 and either alone would decide it:
@@ -428,9 +426,8 @@ actor column and an anonymous adjustment cannot be defended later.
   blocks the console, which is the one thing it used to block that had no
   business waiting on a provider — the console signs in with a password instead.
   See *Signing in* above.
-- **No per-booth identity.** One shared secret admits every booth, so a single
-  booth cannot be revoked without rotating all of them. Worth fixing when there
-  is a second outlet, not before.
+- Photo uploads, the gallery, WhatsApp delivery and payment integrations
+  remain outside the native control plane.
 
 ## Attendance PWA — `absensi.bykami.id`
 
@@ -532,3 +529,362 @@ go run ./cmd/bykami -db /tmp/bykami-local.db attendance seed
 bykami -db /var/lib/bykami/bykami.db attendance admin yudha.bhakti.n@gmail.com
 bykami -db /var/lib/bykami/bykami.db attendance seed   # 2 sample outlets, 3 sample staff
 ```
+
+## Native Windows booths
+
+Use **Booth** in the operator console. A manager creates an outlet under
+`/outlets`, then a booth under `/booths`. Attendance and booths share
+`outlets.id`. The attendance service creates a default shift, preserves
+shift and geofence settings on edits, and stores codes in uppercase.
+Booths receive the lowercase frame slug (2–32 letters, digits or dashes,
+starting with a letter or digit). Rename any attendance code containing
+underscores before assigning a booth. The attendance editor refuses an
+underscore while an active booth uses that outlet. Use deactivation for
+outlets with history. Deletion also removes the single remaining shift
+and is blocked for assigned staff, multiple shifts, booth references
+and attendance logs.
+
+Managers enter their password and confirm enrollment, permanent revocation,
+catalog publication and vendor uploads within 60 seconds. Confirmation is
+bound to the session and action. The enrollment page displays one 8-character
+code once. Generating a new one expires any outstanding code. Each code
+expires in 60 minutes. A successful exchange rotates the booth token.
+Only SHA-256 digests of codes and bearer tokens are stored. Revocation
+invalidates outstanding codes and tokens. Use a new booth identity after
+permanent revocation.
+
+### HTTP contract
+
+All paths below are relative to `/v1/booth`. Use JSON except for files.
+Send `Authorization: Bearer <token>`, `Bykami-Booth-Version: 1.2.3`,
+`Bykami-Booth-Component: app` or `supervisor`, a versioned `User-Agent`
+and an `Idempotency-Key` on creation requests. Retries are keyed by the
+event ID, command ID or single-use code. The header alone cannot replay
+a token. Server timestamps are UTC. Check `server_time` in enrollment,
+heartbeat, event and diagnostics results and `Bykami-Server-Time` for
+versioned documents, binary downloads and conditional requests.
+
+| Method and path | Behavior |
+| --- | --- |
+| `POST /enroll` | No bearer. Send `{"code":"ABCDEFGH","machine":{"name":"pc","windows_build":"26100","fingerprint":"opaque"}}`. Returns `booth_id`, `token` and `outlet`. Unknown, spent and expired codes return 410. |
+| `POST /heartbeat` | Supervisor posts up to 1 MiB every 30 s with ±5 s jitter. Back off to 120 s after ten failures. See below. |
+| `GET /config` | Fetch on a version change and every five minutes. Echo the quoted numeric ETag in `If-None-Match` for 304. |
+| `GET /frames`, `GET /frames/{id}`, `POST /templates`, `PUT /templates/art/{sha256}` | Both bearer types work. Native reports inherit the assigned slug. Conflicting `outlet` returns 409. |
+| `POST /events` | Send `{"events":[{"id":"opaque-id","kind":"print.done","at":"2026-12-19T04:00:00Z","session_id":"opaque","data":{"copies":1}}]}`. Result arrays `accepted` and `duplicates` contain IDs. Batch limit 256 KiB. |
+| `POST /diagnostics` | Multipart fields `command_id` and file `bundle` (1 byte to 10 MiB). Requires a delivered, unexpired `collect_diagnostics` command for this booth. First upload wins. |
+| `GET /releases/stable` | Public installer response, cacheable for 300 s. Returns 404 until stable is assigned. |
+| `GET /vendor/{name}/{version}` | Authenticated private ZIP, described below. |
+
+Leave `BOOTH_MIN_VERSION` unset during shared-token coexistence. When set
+to a full SemVer without a leading v, older, missing or invalid versions
+receive HTTP 426 with `{"error":"booth update required","code":"upgrade_required"}`
+on data routes. Missing versions are logged as legacy. Enrollment, heartbeat,
+stable and vendor downloads stay reachable. Unset `BYKAMI_BOOTH_TOKEN` at
+cutover. Legacy requests then get 503 on the four sync routes. Enrolled
+booths keep working.
+
+The server saves the latest heartbeat, retains the last non-null inventory,
+records state changes and tracks app and supervisor contact separately.
+A heartbeat under 90 seconds old marks a booth online. A typical request is
+
+```json
+{
+  "booth_time":"2026-12-19T04:00:00Z","uptime_s":600,
+  "versions":{"app":"1.2.3","supervisor":"1.2.3","launcher":"1.0.0","vendor":{},"windows":"26100"},
+  "app":{"state":"idle","session_id":null,"live_since":null,"last_status_at":"2026-12-19T04:00:00Z"},
+  "update":{"state":"idle","target":null,"error":null},
+  "config":{"applied_version":1,"pending_version":null},
+  "devices":[{"role":"printer","driver":"spooler","health":"ok","local_override":true}],
+  "media":{"sheets_remaining":312,"low":false},
+  "queues":{"outbox":0,"uploads":0,"print":0},"disk_free_gb":120,
+  "inventory_hash":"sha256:...","inventory":null,
+  "acks":[{"id":"cmd_example","status":"done","detail":""}]
+}
+```
+
+The response includes `server_time`, `heartbeat_interval_s`, `min_version`,
+`booth` (id, name, placement, outlet), `config_version`, `release` (or null),
+`vendor` (name, version, sha256) and `commands` (id, kind, args, expires_at).
+Staff can queue `reload_config`, `resync_frames`, `doctor`,
+`collect_diagnostics` and `restart_app`. Managers can also queue
+`clear_cache`, `reboot` or set `args.force`. The client waits for idle
+unless forced. Commands expire in one hour. Delivery marks each command in
+the same transaction as the heartbeat. A lost response requires an operator
+to queue a new command. The first acknowledgment wins.
+
+Use opaque random event and session IDs. Never send PII, contact details,
+pictures, access tokens or free-form customer text in telemetry or bundles.
+Event kinds cover session started/paid/abandoned/closed, payment
+created/settled/expired, print done/failed, media loaded/adjusted, device
+health, app started, config applied, update actions and error. Use dotted
+lowercase names. Event data accepts identifier strings for `layout`,
+`reason`, `role`, `from`, `to`, `code`, `version`, `package_id`, `driver`,
+`state`, `kind`, `channel` and numbers for `copies`, `sheets`,
+`sheets_remaining`, `amount_idr`, `applied_version`, `duration_ms`, `delta`.
+The allowlist cannot detect personal information disguised as an ID.
+
+Staff can download diagnostics from booth detail. SQLite stores the bundle
+as a BLOB. Startup and hourly cleanup delete bundles after 30 days and
+events and state transitions after 13 calendar months, measured from
+receipt. Downloads stop at 30 days. SQLite may reuse freed pages without
+shrinking the file. Backups contain these bytes until their own expiry.
+
+### Cloud configuration
+
+Under `/booth-settings`, select global, outlet or booth. Each publication
+creates an immutable snapshot for that scope. Top-level keys in the JSON
+editor replace those keys in its previous snapshot. Omitted keys stay
+unchanged. Use null at outlet or booth scope to remove an override.
+Resolution recursively merges objects in global → outlet → booth order.
+Arrays and scalar values replace inherited values. The master supplies
+`outlet` and `placement`. Inactive outlets always resolve closed. The highest
+applicable version is the ETag. Outlet edits and moves publish a new
+snapshot so a move cannot rewind the version.
+
+An example resolved document with the seeded defaults follows. Set a real
+price before changing `open_override` from `closed` to `auto` or `open`.
+
+```json
+{
+  "version":1,
+  "outlet":{"id":"example","code":"example","name":"Example","address":"",
+            "timezone":"Asia/Jakarta","latitude":0,"longitude":0,"active":true},
+  "placement":"",
+  "opening_hours":{"open":"10:00","close":"22:00"},
+  "closed_dates":[],"open_override":"closed",
+  "catalog":{"packages":[{"id":"standard","price_idr":0}]},
+  "features":{"digital_delivery":false,"clips":true,"payment_mode":"cashier"},
+  "consent_version":"1","retention_days":7,
+  "texts":{"welcome":"Selamat datang"},"desired_drivers":{},
+  "staff_pin_hash":"","technician_pin_hash":"",
+  "update_window":{"start":"22:30","end":"09:30"},"heartbeat_interval_s":30
+}
+```
+
+Staff may publish texts and scheduling fields (daily outlet-local HH:MM,
+closed ISO dates and open override). Managers own the remaining fields.
+Use string maps for texts and driver preferences, e.g.
+`{"camera":"canon-edsdk","printer":"spooler"}`. Device-local technician
+bindings take precedence. Empty PIN hashes disable the corresponding PIN.
+Use `pbkdf2-sha256$iterations$salt_base64$hash_base64` with at least
+600,000 iterations. The client applies new snapshots when idle and keeps
+the previous snapshot offline. Payment mode is limited to cashier.
+
+### Release and vendor signing
+
+Set `BOOTH_RELEASE_PUBKEY` and the distinct `BOOTH_VENDOR_PUBKEY` to
+P-256 SubjectPublicKeyInfo PEM blocks (`BEGIN PUBLIC KEY`), either raw or standard base64 of the
+whole PEM file on one line. Only public
+keys belong on the API. With a key missing, its ingestion path is disabled.
+The release worker first contacts GitHub after ten minutes and repeats
+every ten minutes. Managers can refresh at `/booth-releases`. It pages
+through public releases from `BOOTH_RELEASE_REPO` (default
+`yudhabhaktin/bykami`) anonymously. Drafts and unrelated tags are ignored.
+
+For `booth-v<V>`, publish `bykami-booth-<V>.manifest.json`,
+`bykami-booth-<V>.manifest.sig` and `bykami-booth-<V>-win-x64.zip`.
+Sign SHA-256 of the UTF-8 prefix `bykami-booth-manifest-v1` followed by
+one LF and the exact manifest bytes. Encode ECDSA P-256 as the 64-byte
+IEEE P1363 r || s signature in standard base64. Raw 64-byte signatures
+are also accepted. The API verifies type `release`, product `bykami-booth`,
+tag version, `min_secure_version` no higher than version and one matching
+ZIP entry in `files` with name, positive size and SHA-256 hex digest.
+Clients verify the signed manifest and downloaded bytes again and enforce
+the signed floor. The API serves `version`, `manifest_b64`, `signature_b64`,
+`urls` and signed `urgent` (default false).
+
+New releases are unassigned. A booth defaults to stable and an explicit
+pin overrides its channel. Only one active booth may use pilot. For the
+first install provision that pilot directly from the signed release.
+Stable requires a manager to confirm 72 clean hours on the unpinned pilot
+running that version. A heartbeat gap of 90 seconds, a down app, a version
+mismatch or a reported update failure resets observation. The client
+enforces the 22:30–09:30 outlet-local window. Urgent updates skip the
+window but still wait for a live session to finish.
+
+At `/booth-vendor`, confirm as a manager and upload multipart files
+`manifest`, `signature` and `pack` (opaque ZIP up to 64 MiB). Use the vendor
+key with the same signing prefix and signature encoding. The manifest
+has this shape, with the lowercase SHA-256 of the exact pack bytes.
+
+```json
+{"type":"vendor-pack","product":"bykami-booth","name":"canon-edsdk","version":"13.21.10","sha256":"<64 hex digits>"}
+```
+
+The authenticated download wraps `manifest.json`, `manifest.sig` (base64)
+and `pack.zip` in an outer ZIP. Verify the signature and digest before
+loading. Vendor bytes stay in SQLite and out of public releases.
+
+### Session galleries and WhatsApp
+
+These JSON POSTs under `/v1/booth` require the enrolled booth bearer and
+the usual version and component headers. Use opaque session and photo IDs
+of 1–128 ASCII letters, digits, underscores, dots or dashes with no leading
+dot. Never put customer details in IDs. Treat gallery tokens and signed
+URLs as secrets, including in proxy logs.
+
+1. Send `{"session_id":"s1"}` to `/galleries`. The result contains
+   `gallery_id`, `token`, `url` and UTC `expires_at`. Show the returned URL
+   in the delivery QR. Repeating the request preserves the original expiry.
+2. POST the following to `/uploads`. A `gallery_token` can replace
+   `session_id`. Use exactly one. The gallery must already exist.
+
+   ```json
+   {
+     "session_id":"s1","photo_id":"p1","kind":"photo",
+     "sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "bytes":123456,"content_type":"image/jpeg"
+   }
+   ```
+
+   Send only chosen 2048 px EXIF-stripped JPEG derivatives or
+   `clip` / `image/gif` animations, 1 byte through 16 MiB. Never upload
+   originals. Hash the exact upload bytes. SQLite deduplicates by booth
+   and SHA-256. A different gallery, length or kind for that hash gives
+   409 to prevent overwriting another session. Retries return the same
+   `upload_id` and a signed `put_url` with `expires_in` seconds (at most 300).
+3. PUT raw bytes directly to that URL with matching `Content-Length` and
+   `Content-Type`, without the booth bearer. POST `/uploads/{upload_id}/complete`
+   after success. HEAD checks existence and length. A storage failure gives
+   503 and a length mismatch gives 409. Retry completion safely until
+   `state` is `complete`. The API trusts the client for image processing
+   and the digest. HEAD cannot verify EXIF removal, dimensions or SHA-256.
+4. For consenting customers POST
+   `{"session_id":"s1","phone":"081234567890","consent_version":"kiosk-consent-2026-07"}`
+   to `/deliveries`. This can precede uploads and creates the same gallery
+   if needed. The booth attests consent by sending the version. Missing
+   consent version or invalid mobile numbers give 400. The response contains
+   `delivery_id`, `gallery_id` and `state`. Repeating with the same normalized
+   number (62 prefix, digits only) returns the existing row in any state.
+
+Set `GALLERY_BASE_URL` to the public origin (default
+`https://gallery.bykami.id`). Route `/g/` on that host to the API and
+disable caching. The same routes work on the API host. Anyone with the
+link can view `GET /g/{token}`. The Indonesian HTML page can be empty while
+uploads finish. Thumbnails and downloads use `GET /g/{token}/files/{upload_id}`.
+The API streams only complete files from that gallery using internal
+60-second signed GETs so visitors never see storage paths. Unknown links
+and unrelated or pending files give 404. Expired galleries give 410.
+
+#### Private R2 bucket and retention
+
+Set `R2_ENDPOINT` to `https://<account>.r2.cloudflarestorage.com`,
+`R2_BUCKET` to the private bucket name and `R2_ACCESS_KEY_ID` and
+`R2_SECRET_ACCESS_KEY` to bucket-scoped read/write credentials on the API.
+`R2_REGION` defaults to `auto`. The Go standard library signs path-style
+S3 requests with SigV4. Missing storage configuration gives 503 on uploads,
+completion and file access. Keep public bucket access disabled.
+
+In Cloudflare R2 Object Storage, select the bucket, open **Settings**,
+then **Object Lifecycle Rules** → **Add rule**. Name it `booth-30d`, set
+prefix `booth/`, choose object deletion 30 days after creation, enable
+and save. Check the enabled rule covers
+`booth/<booth_id>/<session_id>/<sha256>.jpg` and `.gif`.
+[Cloudflare lifecycle deletion](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
+typically takes up to another 24 hours and can take longer.
+
+Migration 0026 keeps `booth_galleries` and `booth_uploads` metadata for
+idempotency and expired-link responses. Access stops on read 30 days
+after gallery creation even if a file was uploaded later or still exists.
+Startup and hourly cleanup remove expired galleries' `booth_deliveries`
+rows, including phone and consent. Backup copies follow backup retention.
+
+#### Sender and remaining Windows work
+
+Set `WUZAPI_URL` to the private gateway base URL and `WUZAPI_TOKEN` to
+the dedicated number's user token on the API only. Both empty leaves the
+sender unconfigured (S0): booth deliveries give 503 without queuing. Only
+one set, or a malformed URL/token, fails startup instead of silently
+disabling the sender. GET calls have a 5-second timeout, connect 15
+seconds and other POSTs 10 seconds. Redirects are never followed.
+
+The worker polls every two seconds, checks the sender before sending,
+and sends at most one message per tick (about 30 per minute) so a held
+backlog cannot burst from a freshly linked number. `connected && loggedIn`
+is the only deliverable state. While the gateway is unreachable,
+unlinked, pairing, or disconnected (connected=false), queued rows stay
+`queued` with `last_error='sender offline'` and keep `attempts` unchanged,
+retrying about once a minute until the gallery expires. A message-specific
+failure while the sender is healthy still spends an attempt: retries
+after 15, 30 and 60 seconds, then `failed` on attempt four. Each request
+has the timeout above; a one-minute lease allows crash recovery. A
+timeout or crash after gateway acceptance can produce a duplicate
+message. Logs mask phones and omit upstream bodies, tokens and URLs.
+Expired links are skipped.
+
+Runbook:
+
+1. **Configure.** Provision WuzAPI and its user (separate deploy role),
+   then set Ansible `app_wuzapi_url` and `app_wuzapi_token`. Run the app
+   role. `journalctl -u bykami` must not report `invalid WUZAPI_URL or
+   WUZAPI_TOKEN`; `/whatsapp` shows "WhatsApp belum tertaut".
+2. **Link.** Click "Tautkan WhatsApp", enter your password, confirm, and
+   scan the QR on `/whatsapp/pair` with the dedicated studio phone. The
+   overview should show the right `+62…` number.
+3. **Verify.** Send a test message to your own phone. It uses the saved
+   template and `/g/contoh`; a 2xx from WuzAPI is acceptance, not a
+   delivery receipt. The console allows one test per 30 seconds and 20
+   per rolling 24 hours.
+4. **Pilot.** In `/booth-settings`, set `features.digital_delivery: true`
+   for one booth, run a real session, and check the link opens. Widen to
+   the outlet, then globally. Queue counts are on `/whatsapp`.
+5. **Rotate the number.** "Putuskan tautan" removes the linked device
+   from the phone; queue rows wait while unlinked. Link the new phone
+   and send a test message.
+6. **Rotate the token.** Create or update the WuzAPI user with a new
+   token, update Ansible vars, run the app role, and re-pair if needed.
+7. **Gateway down.** Restart WuzAPI. If the session resumes without a
+   scan, the held queue drains at most one message per tick. If not,
+   reconnect from `/whatsapp`.
+8. **Phone lost.** Remove the linked device from WhatsApp on a new phone
+   or use "Putuskan tautan", then pair the new phone.
+
+`whatsapp_templates` (migration 0027) is append-only in the backed-up
+SQLite database; no seed row exists, so a fresh install and a rollback
+send the original code default. Restoring an older database rolls the
+template back; check the version line on `/whatsapp` afterwards. Do not
+back up WuzAPI's session store: it holds linked-device keys and is cheap
+to recreate by scanning again. Treat gallery tokens as secrets.
+
+Stage 4c/6 still needs the Windows derivative and GIF pipeline, delivery
+QR, two initially unticked consent boxes, and the SQLite outbox. Use
+`kiosk-consent-2026-07` until the wording changes. Configure that version
+before enabling delivery. Queue work at session end without blocking Done,
+retry with full jitter (1 second base, 5 minute cap), and defer local
+purge of uploadable files until completion is acknowledged.
+
+### Booth console
+
+On `admin.bykami.id`, managers use `GET /whatsapp` for session health,
+queue counts and gallery messages. The overview is static: it never
+auto-refreshes. Pairing uses `GET /whatsapp/pair`, the only page that
+sends a `Refresh` header (4 s) while a 5-minute pairing window is active
+and not terminal; only the manager session that confirmed the password
+sees the QR. `GET /whatsapp/status` is gone. All responses use no-store,
+nosniff and the console CSP; `img-src data:` is widened only on the pair
+view when a validated raster QR is present.
+
+`POST /whatsapp/{connect,logout,template,test}` requires manager access
+and CSRF. Connect (except up to three restarts inside the owning session's
+window), logout and template changes also require password confirmation
+through a single-use 60-second token bound to session, path, scope and
+body; password attempts share the console lockout. Template saves are
+normalised (CRLF/CR to LF, trimmed) before confirmation and validation:
+exactly one `{link}`, no other braces, no `://` or `www.` outside
+`{link}`, no control characters except newline/tab, no bidi controls,
+valid UTF-8, at most 1000 runes. Invalid drafts re-render with 422 and
+the draft kept; preview needs no password; the confirm card shows the
+rendered preview. Versions are append-only with author and time; reset
+inserts the byte-identical code default as a new version. Missing or
+invalid stored versions fall back to the default with a warning log.
+Sends render the newest valid version at send time and substitute the
+gallery URL. Test sends use the saved message with `/g/contoh` on the
+gallery origin and respect the 1/30 s and 20/24 h limits.
+
+Staff can open `GET /booth-install`. `GET /booth-install/asset/{name}`
+redirects only the assigned stable version's Windows ZIP, manifest,
+signature and installer ZIP to GitHub. Publish the additional
+`bykami-booth-<V>-installer.zip` alongside the signed release files.
+The poller does not check for this optional asset. Managers can submit
+`POST /booth-install/code` with CSRF and password confirmation to get
+a PowerShell command containing a single-use code valid for one hour.

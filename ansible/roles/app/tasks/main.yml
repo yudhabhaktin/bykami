@@ -1,4 +1,18 @@
 ---
+- name: Require R2 credentials when off-box backups are enabled
+  ansible.builtin.assert:
+    that:
+      - app_backup_r2_bucket | length > 0
+      - app_backup_r2_endpoint | length > 0
+      - app_backup_r2_access_key_id | length > 0
+      - app_backup_r2_secret_access_key | length > 0
+    fail_msg: >-
+      Set app_backup_r2_* for backups. The app_r2_* storage credentials now belong to the booth API. Pass them from a
+      vars file rather than on the command line, where they would be visible in
+      ps to every local user.
+    quiet: true
+  when: app_r2_enabled
+
 # Two ways a binary arrives, and the role supports both because they serve
 # different moments. Pushing one (app_binary_src) is how a workstation deploys
 # and how the box is bootstrapped before any release exists. Pulling is the
@@ -90,19 +104,6 @@
   when: app_binary_src | length > 0
   notify: Restart app
 
-- name: Require R2 credentials when off-box backups are enabled
-  ansible.builtin.assert:
-    that:
-      - app_r2_endpoint | length > 0
-      - app_r2_access_key_id | length > 0
-      - app_r2_secret_access_key | length > 0
-    fail_msg: >-
-      app_r2_enabled is true but the R2 credentials are empty. Pass them from a
-      vars file rather than on the command line, where they would be visible in
-      ps to every local user.
-    quiet: true
-  when: app_r2_enabled
-
 - name: Install rclone
   ansible.builtin.apt:
     name: rclone
@@ -155,15 +156,22 @@
     mode: "0755"
 
 - name: Write the environment file
-  # Credentials only. Everything else the app needs is a flag; these are here
-  # because argv is readable by every local user through ps.
-  #
-  # BYKAMI_INSTAGRAM_ACCOUNT is not a credential and is here anyway, to keep the
-  # mirror's configuration in one place rather than splitting a two-line feature
-  # across a unit file and an environment file.
+  # Keep credentials out of argv and group related service settings here.
   ansible.builtin.copy:
     content: |
       BYKAMI_BOOTH_TOKEN={{ app_booth_token }}
+      BOOTH_RELEASE_PUBKEY={{ app_booth_release_pubkey_b64 }}
+      BOOTH_VENDOR_PUBKEY={{ app_booth_vendor_pubkey_b64 }}
+      BOOTH_MIN_VERSION={{ app_booth_min_version }}
+      BOOTH_RELEASE_REPO={{ app_booth_release_repo }}
+      WUZAPI_URL={{ app_wuzapi_url }}
+      WUZAPI_TOKEN={{ app_wuzapi_token }}
+      R2_ENDPOINT={{ app_r2_endpoint }}
+      R2_BUCKET={{ app_r2_bucket }}
+      R2_ACCESS_KEY_ID={{ app_r2_access_key_id }}
+      R2_SECRET_ACCESS_KEY={{ app_r2_secret_access_key }}
+      R2_REGION={{ app_r2_region }}
+      GALLERY_BASE_URL={{ app_gallery_base_url }}
       BYKAMI_INSTAGRAM_TOKEN={{ app_instagram_token }}
       BYKAMI_INSTAGRAM_ACCOUNT={{ app_instagram_account }}
       BYKAMI_GOOGLE_CREDENTIALS={{ app_google_credentials }}

@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"io/fs"
 	"sort"
-	"strings"
 	"testing"
 )
 
@@ -28,8 +27,8 @@ func TestOutletsRenamePreservesExistingRowsAndForeignKeys(t *testing.T) {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if strings.Contains(name, "0020_") {
-			continue
+		if name >= "migrations/0020_" {
+			break
 		}
 		body, err := migrations.ReadFile(name)
 		if err != nil {

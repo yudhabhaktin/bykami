@@ -53,7 +53,7 @@ echo "backup ok: $out"
 # worse.
 # ---------------------------------------------------------------------------
 RCLONE="rclone --config /etc/rclone/r2.conf"
-REMOTE="r2:{{ app_r2_bucket }}"
+REMOTE="r2:{{ app_backup_r2_bucket }}"
 BUDGET={{ app_r2_budget_bytes }}
 R2_KEEP={{ app_r2_keep }}
 

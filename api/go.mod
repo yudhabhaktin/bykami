@@ -5,6 +5,7 @@ go 1.26.5
 require (
 	github.com/google/uuid v1.6.0
 	golang.org/x/image v0.49.0
+	golang.org/x/mod v0.37.0
 	modernc.org/sqlite v1.54.0
 )
 
