@@ -18,7 +18,7 @@ public sealed class BoothHostConfigTests : IDisposable
     [Fact]
     public async Task AppliedConfigDrivesOfferScheduleFeaturesAndStatus()
     {
-        await using var flow = await App.SimFlow.OpenAsync(root, false);
+        await using var flow = await App.SimFlow.OpenAsync(root, false, (_, _) => Task.FromResult(false));
         Assert.False(flow.Configured);
         Assert.Equal(0, flow.AppliedConfigVersion);
         await Assert.ThrowsAsync<InvalidOperationException>(() => flow.Buy());
@@ -75,7 +75,7 @@ public sealed class BoothHostConfigTests : IDisposable
     [Fact]
     public async Task CloudDesiredPrinterAppliesUnlessLocalOverrideWins()
     {
-        await using var flow = await App.SimFlow.OpenAsync(root, false);
+        await using var flow = await App.SimFlow.OpenAsync(root, false, (_, _) => Task.FromResult(false));
         await flow.ApplyConfigAsync(BoothConfig.Parse("""{"version":2,"desired_drivers":{"printer":"spooler"}}"""),
             TestContext.Current.CancellationToken);
         Assert.NotNull(flow.Printer);

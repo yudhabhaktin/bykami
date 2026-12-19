@@ -47,7 +47,7 @@ public partial class BoothWindow : Window
     DeviceSettings Settings => flow.Settings;
     Step Home => exiting ? Step.Maintenance :
         flow.IsClosedNow(DateTimeOffset.UtcNow) ? Step.Closed :
-        Settings.Maintenance || !flow.Configured || flow.Printer?.Health.State != HealthState.Ok ||
+        Settings.Maintenance || !flow.Configured || !Healthy || flow.Printer?.Health.State != HealthState.Ok ||
         flow.Recovering || flow.Dev && !flow.Available ? Step.Maintenance : Step.Attract;
     bool Healthy => flow.Camera?.Health.State == HealthState.Ok;
 
@@ -524,6 +524,7 @@ public partial class BoothWindow : Window
         clock = Add(Label("",40));
         live = Add(new Image { Height = 640, Stretch = Stretch.UniformToFill });
         status = Add(Label(n >= flow.Offer.TakeLimit ? "Sudah mencapai batas take. Lanjut pilih foto." :
+            flow.Camera?.Capabilities.NeedsExternalTrigger == true ? "Tekan tombol kamera setelah hitung mundur." :
             n == 0 ? $"Foto otomatis — {Need} kali, tidak usah pegang layar." :
             n >= Need ? "Sudah cukup! Ulangi kalau mau gaya lain, atau lanjut pilih foto." :
             $"Frame ini butuh {Need} foto — sudah {n}."));
@@ -537,7 +538,7 @@ public partial class BoothWindow : Window
             Add(Btn("Berhenti", () => ShowStep(Step.Capture)));
         }, true, n < flow.Offer.TakeLimit && ui.Remaining > 0));
         Add(Btn($"Pilih foto ({n})", () => ShowStep(Step.Review), false, n > 0));
-        _ = Preview(version);
+        if (flow.Camera?.Capabilities.LiveView == true) _ = Preview(version);
     }
 
     async Task Preview(int generation)
@@ -574,6 +575,12 @@ public partial class BoothWindow : Window
         holding = true;
         try
         {
+            if (flow.Camera?.Capabilities.LiveView == false)
+            {
+                status.FontSize = 44;
+                status.Text = flow.Camera.Capabilities.NeedsExternalTrigger
+                    ? "Tekan tombol kamera sekarang" : "Foto akan muncul otomatis setelah diambil.";
+            }
             var capture = flow.CaptureAsync(stop.Token);
             if (SystemParameters.ClientAreaAnimation) live.Opacity = 0;
             await Task.Delay(Kiosk.FlashMs);

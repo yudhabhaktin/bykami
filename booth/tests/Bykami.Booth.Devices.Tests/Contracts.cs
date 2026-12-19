@@ -118,7 +118,7 @@ public sealed class HostContract : Contract
     public async Task ExplicitSpoolerBindingFailsClosedWithoutQueues()
     {
         new Core.DeviceSettings { Printer = "spooler", Queue = "", CutQueue = "", StripMode = "DriverPairs2x6" }.Save(Root);
-        await using var flow = await App.SimFlow.OpenAsync(Root, false);
+        await using var flow = await App.SimFlow.OpenAsync(Root, false, (_, _) => Task.FromResult(false));
         Assert.Equal(StripMode.DriverPairs2x6, flow.Printer!.Capabilities.Strip);
         Assert.Equal(HealthState.Faulted, flow.Printer.Health.State);
         Assert.Null(await flow.Printer.ReadMediaAsync(Token));
@@ -128,9 +128,10 @@ public sealed class HostContract : Contract
     [Fact]
     public async Task NoImplicitSimulator()
     {
-        await using var flow = await App.SimFlow.OpenAsync(Root, false);
+        await using var flow = await App.SimFlow.OpenAsync(Root, false, (_, _) => Task.FromResult(false));
         Assert.False(flow.Ready);
-        Assert.Null(flow.Camera);
+        Assert.Equal("hotfolder", flow.Camera!.Descriptor.DriverId);
+        Assert.Equal(HealthState.Missing, flow.Camera.Health.State);
         Assert.Null(flow.Printer);
         await Assert.ThrowsAsync<InvalidOperationException>(() => flow.Buy());
         Assert.Null(flow.Db.Live);

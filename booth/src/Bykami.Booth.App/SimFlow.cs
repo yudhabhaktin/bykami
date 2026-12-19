@@ -6,6 +6,7 @@ using Bykami.Booth.Core.Cloud;
 using Bykami.Booth.Core.Devices;
 using Bykami.Booth.Core.Protocol;
 using Bykami.Booth.Devices.Sim;
+using Bykami.Booth.Devices.Fallback;
 using Bykami.Booth.Imaging;
 using SkiaSharp;
 
@@ -23,7 +24,10 @@ internal sealed class SimFlow : IAsyncDisposable
     private IReadOnlyList<Discovered> discoveredQueues = [];
     private string? session;
     private DateTimeOffset? liveSince;
-    public ICamera? Camera { get; }
+    private readonly List<IDeviceDriver> cameras;
+    private IReadOnlyList<Discovered> discoveredCameras = [];
+    public IEnumerable<string> CameraChoices => discoveredCameras.Select(d => d.Descriptor.DriverId);
+    public ICamera? Camera { get; private set; }
     public Package Offer => Dev || AppliedConfig is null ? builtin : AppliedConfig.ResolveOffer(builtin).Package;
     public BoothConfig? AppliedConfig { get; private set; }
     public bool Configured => Dev || AppliedConfig is not null;
@@ -66,7 +70,7 @@ internal sealed class SimFlow : IAsyncDisposable
     public bool Available => !Recovering && Ready && Camera!.Health.State == HealthState.Ok &&
         Printer!.Health.State == HealthState.Ok && store.Remaining >= Offer.PrintCopies;
 
-    private SimFlow(string config, bool dev, DeviceSettings settings, ICamera? camera)
+    private SimFlow(string config, bool dev, DeviceSettings settings, Func<Uri, CancellationToken, Task<bool>>? probe)
     {
         ConfigRoot = config;
         Settings = settings;
@@ -74,32 +78,29 @@ internal sealed class SimFlow : IAsyncDisposable
         root = Path.GetFullPath(settings.DataRoot, config);
         Directory.CreateDirectory(root);
         ReloadTemplates();
-        Camera = camera;
+        var hot = Path.GetFullPath(settings.HotFolder, root);
+        cameras = [new HotFolderDriver(hot), new DigiCamControlDriver(probe, url: settings.DigiCamControlUrl)];
+        if (dev) cameras.Insert(0, new CameraDriver(hot));
         if (dev) Provider = new(TimeProvider.System);
         string file = Path.Combine(root, "booth.db");
         bool fresh = !File.Exists(file);
         store = Store.Open(file);
         store.EventsEnabled = !dev;
         if (dev && fresh) store.LoadRoll();
-        ingest = new Ingest(store, root, Path.GetFullPath(settings.HotFolder, root));
-        worker = camera == null ? Task.CompletedTask : Task.Run(() => ProcessAsync(stop.Token));
+        ingest = new Ingest(store, root, hot);
+        worker = Task.Run(() => ProcessAsync(stop.Token));
     }
 
-    public static async Task<SimFlow> OpenAsync(string root, bool dev)
+    public static async Task<SimFlow> OpenAsync(string root, bool dev,
+        Func<Uri, CancellationToken, Task<bool>>? probe = null)
     {
         var settings = DeviceSettings.Load(root);
-        ICamera? camera = null;
-        if (dev && settings.Camera == "sim-camera")
-        {
-            var driver = new CameraDriver(Path.GetFullPath(settings.HotFolder, Path.GetFullPath(settings.DataRoot, root)));
-            var found = await driver.DiscoverAsync(default).SingleAsync();
-            camera = (ICamera)await driver.OpenAsync(new(driver.Role, driver.Id, found.Match, new()), default);
-        }
-        var flow = new SimFlow(root, dev, settings, camera);
+        var flow = new SimFlow(root, dev, settings, probe);
+        await flow.DiscoverCamerasAsync(flow.stop.Token, startup: true);
         if (dev && settings.Printer == "sim-printer") await flow.BindPrinter();
         if (!dev && settings.Printer == "spooler")
         {
-            await flow.Discover();
+            await flow.DiscoverQueuesAsync(default);
             flow.Printer = await flow.OpenSpoolerAsync(default);
             flow.recovery = flow.Reattach();
         }
@@ -107,15 +108,53 @@ internal sealed class SimFlow : IAsyncDisposable
         return flow;
     }
 
-    public async Task Discover(CancellationToken ct = default)
+    private async Task DiscoverCamerasAsync(CancellationToken ct, bool startup = false)
     {
-        if (Dev)
+        var found = new List<Discovered>();
+        foreach (var driver in cameras)
         {
-            RefreshInventory();
+            // Keep simulator startup and --self-test offline. Doctor can scan for the HTTP tool in dev.
+            if (startup && Dev && driver.Id == "digicamcontrol" && Settings.Camera != driver.Id) continue;
+            try { found.AddRange(await driver.DiscoverAsync(ct).ToArrayAsync(ct)); }
+            catch (ArgumentException) { /* Invalid local shutter URL. Explicit binding stays unavailable. */ }
+        }
+        discoveredCameras = found;
+        await BindCameraAsync(ct);
+    }
+
+    private async Task BindCameraAsync(CancellationToken ct)
+    {
+        string? selected = SelectedDriver(DeviceRole.Camera);
+        if (Camera?.Descriptor.DriverId == selected || session != null)
+        {
+            if (Camera != null) await Camera.ProbeAsync(ct);
             return;
         }
+        if (Camera != null) await Camera.DisposeAsync();
+        Camera = null;
+        var driver = cameras.SingleOrDefault(d => d.Id == selected);
+        if (driver == null) return;
+        var match = discoveredCameras.FirstOrDefault(d => d.Descriptor.DriverId == selected)?.Match
+            ?? new DeviceMatch(null, null, null, null);
+        try
+        {
+            Camera = (ICamera)await driver.OpenAsync(new(driver.Role, driver.Id, match,
+                new() { ["url"] = Settings.DigiCamControlUrl, ["model"] = Settings.DigiCamControlModel }), ct);
+            if (Camera.Health.State != HealthState.Ok) await Camera.ProbeAsync(ct);
+        }
+        catch (ArgumentException) { Camera = null; }
+    }
+
+    public async Task Discover(CancellationToken ct = default)
+    {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, stop.Token);
-        var token = linked.Token;
+        await DiscoverCamerasAsync(linked.Token);
+        RefreshInventory();
+        if (!Dev) await DiscoverQueuesAsync(linked.Token);
+    }
+
+    private async Task DiscoverQueuesAsync(CancellationToken token)
+    {
         try
         {
             var queues = await new SpoolerDriver().DiscoverAsync(token).ToArrayAsync(token);
@@ -154,17 +193,21 @@ internal sealed class SimFlow : IAsyncDisposable
         if (Dev)
         {
             string? local = LocalOverride(role);
-            if (role == DeviceRole.Camera) return local == "sim-camera" ? "sim-camera" : null;
+            if (role == DeviceRole.Camera) return local is "hotfolder" or "digicamcontrol" ? local : "sim-camera";
             if (role == DeviceRole.Printer) return local == "sim-printer" ? "sim-printer" : null;
             return null;
         }
-        string? selected = DriverPrecedence.Select(role, AppliedConfig, LocalOverride(role));
+        string? selected = DriverPrecedence.Select(role, AppliedConfig, LocalOverride(role),
+            role == DeviceRole.Camera ? discoveredCameras.Select(d => d.Descriptor.DriverId) : null);
         return string.IsNullOrWhiteSpace(selected) || selected == "off" ? null : selected;
     }
 
     private void RefreshInventory()
     {
         var items = new List<InventoryItem>();
+        foreach (var candidate in discoveredCameras.Select(d => d.Descriptor))
+            if (candidate.DriverId != Camera?.Descriptor.DriverId)
+                items.Add(new InventoryItem(DeviceRole.Camera, candidate.DriverId, candidate.Model, null, candidate.Port));
         if (Camera is not null)
             items.Add(new InventoryItem(DeviceRole.Camera, Camera.Descriptor.DriverId, Camera.Descriptor.Model, null, Camera.Descriptor.Port));
         if (Dev)
@@ -239,6 +282,8 @@ internal sealed class SimFlow : IAsyncDisposable
     private async Task ReconcileDriversAsync(CancellationToken ct)
     {
         if (Dev || Printing || Job is not null) return;
+        await BindCameraAsync(ct);
+        RefreshInventory();
         string? selected = SelectedDriver(DeviceRole.Printer);
         bool wantSpooler = selected == "spooler";
         bool hasSpooler = Printer?.Descriptor.DriverId == "spooler";
@@ -258,7 +303,7 @@ internal sealed class SimFlow : IAsyncDisposable
                 Printer = null;
                 await old.DisposeAsync();
             }
-            await Discover(ct);
+            await DiscoverQueuesAsync(ct);
             try
             {
                 Printer = await OpenSpoolerAsync(ct);
@@ -280,7 +325,7 @@ internal sealed class SimFlow : IAsyncDisposable
         long remaining = Db.Remaining;
         int sheets = (int)Math.Clamp(remaining, 0, int.MaxValue);
         bool maintenance = Settings.Maintenance || Recovering || !Configured ||
-            Printer?.Health.State != HealthState.Ok || Dev && !Available;
+            Camera?.Health.State != HealthState.Ok || Printer?.Health.State != HealthState.Ok || Dev && !Available;
         var devices = new List<StatusDeviceInfo>
         {
             CameraStatus(),
@@ -429,6 +474,7 @@ internal sealed class SimFlow : IAsyncDisposable
 
     public async Task Buy(bool extra = false)
     {
+        if (Camera != null) await Camera.ProbeAsync(stop.Token);
         if (Printer != null && !Recovering) await Printer.ProbeAsync(stop.Token);
         if (!Available || !extra && (!Configured || Settings.Maintenance || IsClosedNow(DateTimeOffset.UtcNow)))
             throw new InvalidOperationException();
@@ -601,7 +647,7 @@ internal sealed class SimFlow : IAsyncDisposable
                 }
                 if (SelectedDriver(DeviceRole.Printer) == "spooler")
                 {
-                    await Discover(default);
+                    await DiscoverQueuesAsync(default);
                     Printer = await OpenSpoolerAsync(default);
                     RefreshInventory();
                 }
@@ -618,6 +664,7 @@ internal sealed class SimFlow : IAsyncDisposable
     public async Task<string> CaptureAsync(CancellationToken ct)
     {
         var id = session ?? throw new InvalidOperationException();
+        var camera = Camera ?? throw new InvalidOperationException();
         if (store.MayFire(id) != Shutter.Ready) throw new InvalidOperationException();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, stop.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -628,15 +675,9 @@ internal sealed class SimFlow : IAsyncDisposable
         string hash;
         try
         {
-            var outcome = await Task.Run(() => Camera!.CaptureAsync(new(id), token), token);
-            if (outcome is not CaptureOutcome.Accepted ok) throw new IOException("Capture refused");
-            while (true)
-            {
-                var arrival = await arrivals.Reader.ReadAsync(token);
-                if (arrival.Name != ok.ExpectedFileName || arrival.Photo.Session != id) continue;
-                hash = arrival.Photo.Hash;
-                break;
-            }
+            var outcome = await Task.Run(() => camera.CaptureAsync(new(id), token), token);
+            if (outcome is CaptureOutcome.Waiting) timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            hash = (await CaptureWait.NextAsync(arrivals.Reader, id, outcome, token)).Hash;
         }
         finally { ingest.Landed -= OnLanded; }
         while (true)

@@ -119,7 +119,7 @@ public partial class BoothWindow
             return;
         }
         bool tech = role == Access.Technician;
-        Heading(tech ? "Teknisi" : "Staf", $"Kamera · {flow.Camera?.Health.State}     Printer · {flow.Printer?.Health.State}     Kertas · {flow.Db.Remaining}");
+        Heading(tech ? "Teknisi" : "Staf", $"Kamera · {flow.Camera?.Health.State ?? HealthState.Missing}     Printer · {flow.Printer?.Health.State}     Kertas · {flow.Db.Remaining}");
         if (!Healthy) Add(Label("Kamera terputus. Panggil petugas.", 26, "Red"));
         var panel = new StackPanel();
         Add(Scroll(panel, 1210));
@@ -170,7 +170,16 @@ public partial class BoothWindow
                 Item(Btn(Healthy ? "Simulasikan kamera terputus" : "Sambungkan kamera", () => { camera.Disconnect(Healthy); OperatorPanel(); }));
             Item(Btn(Settings.Maintenance ? "Akhiri pemeliharaan" : "Pemeliharaan", () => { Settings.Maintenance = !Settings.Maintenance; Save(); }));
             Item(Label("Perangkat · berlaku setelah mulai ulang", 32));
-            Item(Btn("Kamera · " + Settings.Camera, () => { Settings.Camera = Settings.Camera == "sim-camera" ? "off" : "sim-camera"; Save(); }));
+            var choices = flow.CameraChoices.ToList();
+            if (!flow.Dev) choices.Insert(0, "");
+            int current = choices.IndexOf(Settings.Camera);
+            if (!flow.Dev && Settings.Camera == "sim-camera") current = 0;
+            string cameraName = current == 0 && !flow.Dev ? "Otomatis" : Settings.Camera;
+            Item(Btn("Kamera · " + cameraName, () =>
+            {
+                Settings.Camera = choices[(current + 1) % choices.Count];
+                Save();
+            }));
             string driver = flow.Dev ? "sim-printer" : "spooler";
             Item(Btn("Printer · " + Settings.Printer, () => { Settings.Printer = Settings.Printer == driver ? "off" : driver; Save(); }));
             if (flow.Dev)
@@ -218,6 +227,7 @@ public partial class BoothWindow
             Item(Btn("Log · " + Settings.LogLevel, () => { Settings.LogLevel = Settings.LogLevel == "Info" ? "Debug" : "Info"; Save(); }));
             Item(Btn("Doctor", () => Run(async () =>
             {
+                await flow.Discover();
                 if (bridge != null)
                 {
                     string text = await bridge.RunDoctorAsync();
@@ -225,7 +235,6 @@ public partial class BoothWindow
                     Notice.Text = text;
                     return;
                 }
-                await flow.Discover();
                 var cameraHealth = flow.Camera == null ? "—" : (await flow.Camera.ProbeAsync(default)).State.ToString();
                 var printerHealth = flow.Printer == null ? "—" : (await flow.Printer.ProbeAsync(default)).State.ToString();
                 OperatorPanel();

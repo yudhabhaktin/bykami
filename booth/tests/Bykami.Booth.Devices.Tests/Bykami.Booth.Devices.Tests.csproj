@@ -11,6 +11,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
+    <ProjectReference Include="../../src/Bykami.Booth.Devices.Fallback/Bykami.Booth.Devices.Fallback.csproj" />
     <ProjectReference Include="../../src/Bykami.Booth.Devices.Sim/Bykami.Booth.Devices.Sim.csproj" />
   </ItemGroup>
 </Project>
