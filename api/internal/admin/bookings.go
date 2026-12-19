@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -121,77 +120,30 @@ func (c *Console) bookingDay(w http.ResponseWriter, r *http.Request, op string) 
 	// because the failure it reports is silent by design: a calendar that stopped
 	// syncing leaves the booth selling slots the owner has blocked, and the only
 	// symptom is a double booking weeks later.
-	resourceNames := make(map[string]string, len(resources))
-	for _, res := range resources {
-		resourceNames[res.ID] = res.Name
-	}
+	stateByID := map[string]booking.Sync{}
 	if state, err := c.booking.SyncState(r.Context()); err == nil {
-		for _, s := range state {
-			row := calendarRow{Resource: s.ResourceID, Name: resourceNames[s.ResourceID], Calendar: s.CalendarID, Error: s.Error}
-			if row.Name == "" {
-				row.Name = s.ResourceID
-			}
-			if !s.FetchedAt.IsZero() {
-				row.Synced = s.FetchedAt.In(wib).Format("2006-01-02 15:04")
-				row.Stale = time.Since(s.FetchedAt) > 30*time.Minute
-			}
-			p.Calendars = append(p.Calendars, row)
+		for _, st := range state {
+			stateByID[st.ResourceID] = st
 		}
 	} else {
 		c.log.Error("admin: bookings sync state", "err", err)
 	}
-	// Health rows follow the same room order as the calendar lanes, not the
-	// database's alphabetical resource order.
-	roomOrder := make(map[string]int, len(resources))
-	for i, res := range sortedCalendarRooms(resources) {
-		roomOrder[res.ID] = i
+	for _, res := range sortedCalendarRooms(resources) {
+		st := stateByID[res.ID]
+		row := calendarRow{
+			Resource: res.ID, Name: res.Name, Calendar: res.GoogleCalendarID,
+			GoogleAccount: res.GoogleAccount, Error: st.Error,
+		}
+		if !st.FetchedAt.IsZero() {
+			row.Synced = st.FetchedAt.In(wib).Format("2006-01-02 15:04")
+			row.Stale = time.Since(st.FetchedAt) > 30*time.Minute
+		}
+		p.Calendars = append(p.Calendars, row)
 	}
-	sort.SliceStable(p.Calendars, func(i, j int) bool {
-		oi, oki := roomOrder[p.Calendars[i].Resource]
-		oj, okj := roomOrder[p.Calendars[j].Resource]
-		if oki && okj && oi != oj {
-			return oi < oj
-		}
-		if oki != okj {
-			return oki
-		}
-		return p.Calendars[i].Resource < p.Calendars[j].Resource
-	})
-	p.SyncSummary, p.SyncIssues = summarizeCalendarHealth(p.Calendars)
+	p.HealthGroups = buildHealthGroups(resources, p.Calendars)
+	p.SyncSummary, p.SyncIssues = summarizeCalendarHealth(p.HealthGroups)
 
 	c.render(w, r, http.StatusOK, "bookings.html", p)
-}
-
-// summarizeCalendarHealth builds the one-line status shown above the grid and
-// tells the template whether the details should start open. Empty calendars,
-// recorded sync errors and stale polls are all worth opening for.
-func summarizeCalendarHealth(rows []calendarRow) (string, bool) {
-	if len(rows) == 0 {
-		return "", false
-	}
-	connected, issues := 0, 0
-	for _, row := range rows {
-		if row.Calendar != "" {
-			connected++
-		} else {
-			issues++
-		}
-		if row.Error != "" {
-			issues++
-		}
-		if row.Stale {
-			issues++
-		}
-		// A room can have a calendar id stored and still never have completed a
-		// poll yet; that is waiting, not healthy, so the disclosure opens.
-		if row.Calendar != "" && row.Synced == "" && row.Error == "" {
-			issues++
-		}
-	}
-	if issues == 0 {
-		return fmt.Sprintf("%d/%d kalender ruang terhubung", connected, len(rows)), false
-	}
-	return fmt.Sprintf("%d/%d kalender ruang terhubung · %d perlu diperiksa", connected, len(rows), issues), true
 }
 
 // bookingCancel releases a slot on the customer's behalf.

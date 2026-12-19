@@ -98,12 +98,6 @@ var (
 	// it has no calendar to poll or share. Chat-only rows (Fotografer) are agreed
 	// over WhatsApp and must stay out of the calendar checklist and mapping flow.
 	ErrNotCalendarResource = errors.New("booking: resource has no online booking calendar")
-	// ErrCalendarInUse means another bookable room already points at that
-	// calendar. Two rooms sharing one calendar block each other's availability.
-	ErrCalendarInUse = errors.New("booking: calendar is already connected to another room")
-	// ErrCalendarAccount means the room is managed by a different Google account
-	// than the one currently being connected.
-	ErrCalendarAccount = errors.New("booking: room belongs to a different Google account")
 	// ErrNotReschedulable means a Google-side move cannot be applied without
 	// breaking the booking grid or the room's open hours.
 	ErrNotReschedulable = errors.New("booking: calendar move is not reschedulable")

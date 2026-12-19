@@ -1,0 +1,174 @@
+{{define "masterdata.html"}}
+{{template "head" .}}
+
+<header class="page-head">
+  <h1>Master data</h1>
+  <p class="page-lede">Pilihan background di formulir booking.</p>
+</header>
+
+{{template "messages" .}}
+
+{{if .ConfirmBackdropID}}
+  <section class="card master-confirm" role="alert" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Nonaktifkan {{.ConfirmBackdropName}}?</h2>
+    <p class="small muted">
+      Dipakai di {{.ConfirmBackdropPackages}} paket. Pilihan akan hilang dari formulir
+      booking; booking lama tetap menampilkan “{{.ConfirmBackdropName}}”.
+    </p>
+    <div class="actions">
+      <form method="post" action="/master-data/backdrops/{{.ConfirmBackdropID}}/active" class="inline">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="active" value="0">
+        <input type="hidden" name="confirm" value="1">
+        <button type="submit" class="secondary danger">Ya, nonaktifkan</button>
+      </form>
+      <a class="button secondary" href="/master-data#bd-{{.ConfirmBackdropID}}">Batal</a>
+    </div>
+  </section>
+{{end}}
+
+<section class="section-block" id="katalog">
+  <div class="section-head"><h2>Katalog background</h2></div>
+  <p class="small muted">
+    Nama, status, dan jumlah pemakaian. Background tidak dihapus — nonaktifkan untuk
+    menyembunyikannya dari formulir booking tanpa menghapus riwayat booking.
+  </p>
+
+  <form class="card master-add-form" method="post" action="/master-data/backdrops">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="field">
+      <label for="backdrop-name">Nama background</label>
+      <input id="backdrop-name" name="name" type="text" required maxlength="40" placeholder="mis. Burgundy" autocomplete="off">
+    </div>
+    <button type="submit">Tambah</button>
+  </form>
+
+  <div class="scroll-x record-wrap">
+    <table class="data-table data-table--records master-catalog">
+      <thead>
+        <tr><th>Nama</th><th>Slug</th><th>Status</th><th>Dipakai</th><th>Aksi</th></tr>
+      </thead>
+      <tbody>
+        {{range .BackdropCatalog}}
+          <tr id="bd-{{.ID}}">
+            <td class="cell-primary" data-label="Nama">
+              <span class="master-backdrop-name">{{.Name}}</span>
+              <details class="inline-edit">
+                <summary class="small">Ubah nama</summary>
+                <form class="inline-edit-form" method="post" action="/master-data/backdrops/{{.ID}}/rename">
+                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                  <label class="sr-only" for="rename-{{.ID}}">Nama baru untuk {{.Name}}</label>
+                  <input id="rename-{{.ID}}" name="name" type="text" value="{{.Name}}" maxlength="40" required>
+                  <button class="secondary" type="submit">Simpan</button>
+                </form>
+                <p class="small muted">Nama baru tampil juga di booking lama. Warna berbeda? Tambah baru.</p>
+              </details>
+            </td>
+            <td class="small" data-label="Slug"><code>{{.ID}}</code></td>
+            <td data-label="Status">
+              {{if .Active}}<span class="state on">aktif</span>{{else}}<span class="state off">nonaktif</span>{{end}}
+            </td>
+            <td class="small" data-label="Dipakai">{{.PackageCount}} paket · {{.BookingCount}} booking</td>
+            <td class="cell-actions" data-label="Aksi">
+              <form method="post" action="/master-data/backdrops/{{.ID}}/active" class="inline">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="active" value="{{if .Active}}0{{else}}1{{end}}">
+                {{if .Active}}<button class="secondary" type="submit">Nonaktifkan</button>{{else}}<button type="submit">Aktifkan</button>{{end}}
+              </form>
+            </td>
+          </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section-block" id="paket">
+  <div class="section-head"><h2>Pilihan per paket</h2></div>
+  <p class="small muted">
+    Urutan di sini sama dengan urutan dropdown di formulir booking. Paket tanpa
+    pilihan tidak menampilkan dropdown background. Maksimal 12 pilihan per paket.
+  </p>
+
+  {{range .BackdropGroups}}
+    <section class="master-group" id="group-{{.ID}}">
+      <h3>{{.Title}}</h3>
+      {{if .ReadOnly}}
+        <div class="card master-readonly">
+          <p class="small muted">Tanpa background — paket ini tidak menampilkan pilihan.</p>
+          <ul class="master-readonly-list">
+            {{range .Packages}}<li id="pkg-{{.ID}}"><strong>{{.Name}}</strong></li>{{end}}
+          </ul>
+        </div>
+      {{else}}
+        <div class="master-packages">
+          {{range .Packages}}
+            <article class="card master-package" id="pkg-{{.ID}}">
+              <header class="master-package-head">
+                <h4 tabindex="-1">{{.Name}}</h4>
+                <span class="small muted tabular">{{len .Backdrops}} pilihan</span>
+              </header>
+              {{if eq $.PkgTarget .ID}}
+                {{if $.PackageNotice}}<p class="notice" role="status">{{$.PackageNotice}}</p>{{end}}
+                {{if $.PackageError}}<p class="error" role="alert">{{$.PackageError}}</p>{{end}}
+              {{end}}
+              {{if .Backdrops}}
+                <ol class="master-options">
+                  {{$pkg := .}}
+                  {{range $i, $b := .Backdrops}}
+                    <li class="master-option{{if not $b.Active}} is-inactive{{end}}">
+                      <span class="master-option-num tabular">{{inc $i}}</span>
+                      <span class="master-option-name">{{$b.Name}}{{if not $b.Active}} <span class="state off">nonaktif — tersembunyi</span>{{end}}</span>
+                      <span class="master-option-actions">
+                        <form method="post" action="/master-data/packages/{{$pkg.ID}}/backdrops/{{$b.ID}}/move" class="inline">
+                          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                          <input type="hidden" name="dir" value="up">
+                          <button class="icon-btn" type="submit" aria-label="Naikkan {{$b.Name}} di {{$pkg.Name}}" title="Naik"{{if eq $i 0}} disabled{{end}}>
+                            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M5 12.5 10 7.5l5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                          </button>
+                        </form>
+                        <form method="post" action="/master-data/packages/{{$pkg.ID}}/backdrops/{{$b.ID}}/move" class="inline">
+                          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                          <input type="hidden" name="dir" value="down">
+                          <button class="icon-btn" type="submit" aria-label="Turunkan {{$b.Name}} di {{$pkg.Name}}" title="Turun"{{if eq (inc $i) (len $pkg.Backdrops)}} disabled{{end}}>
+                            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                          </button>
+                        </form>
+                        <form method="post" action="/master-data/packages/{{$pkg.ID}}/backdrops/{{$b.ID}}/remove" class="inline">
+                          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                          <button class="icon-btn icon-btn--remove" type="submit" aria-label="Hapus {{$b.Name}} dari {{$pkg.Name}}" title="Hapus">
+                            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                          </button>
+                        </form>
+                      </span>
+                    </li>
+                  {{end}}
+                </ol>
+              {{else}}
+                <p class="empty master-empty">Belum ada pilihan — formulir booking tidak menampilkan background.</p>
+              {{end}}
+              {{if .AtLimit}}
+                <p class="small muted master-limit">Maksimal 12 pilihan per paket.</p>
+              {{else if .Addable}}
+                <form class="master-add-option" method="post" action="/master-data/packages/{{.ID}}/backdrops">
+                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                  <label class="sr-only" for="add-{{.ID}}">Tambah background ke {{.Name}}</label>
+                  <select id="add-{{.ID}}" name="backdrop_id" required>
+                    <option value="">— pilih background —</option>
+                    {{range .Addable}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+                  </select>
+                  <button class="secondary" type="submit">Tambah</button>
+                </form>
+              {{else}}
+                <p class="small muted master-limit">Semua background aktif sudah dipakai.</p>
+              {{end}}
+            </article>
+          {{end}}
+        </div>
+      {{end}}
+    </section>
+  {{end}}
+</section>
+
+{{template "foot" .}}
+{{end}}

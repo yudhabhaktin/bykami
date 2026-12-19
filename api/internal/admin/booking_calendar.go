@@ -60,24 +60,25 @@ type timelineBlock struct {
 }
 
 type calendarEvent struct {
-	ID        string
-	TopPx     int
-	HeightPx  int
-	TimeRange string
-	Code      string
-	Customer  string
-	Package   string
-	Backdrop  string
-	Headcount int
-	ShowMeta  bool
-	Compact   bool
-	Tiny      bool
-	Mirrored  bool
-	Conflict  bool
-	Href      string
-	AriaLabel string
-	Title     string
-	Style     template.CSS
+	ID           string
+	TopPx        int
+	HeightPx     int
+	TimeRange    string
+	Code         string
+	Customer     string
+	Package      string
+	Backdrop     string
+	Headcount    int
+	ShowMeta     bool
+	Compact      bool
+	Tiny         bool
+	Mirrored     bool
+	Conflict     bool
+	ConflictNote string
+	Href         string
+	AriaLabel    string
+	Title        string
+	Style        template.CSS
 
 	// Layout-only fields used while building the room lane; not rendered.
 	startMin int
@@ -92,26 +93,30 @@ type roomView struct {
 	Code       string
 	LegendName string
 	Tone       int
+	GroupKey   string
+	GroupLabel string
 	Events     []calendarEvent
-	Busy       []timelineBlock
 	Closures   []timelineBlock
 }
 
 type agendaItem struct {
-	Kind      string // booking, busy, closure, break
-	Tone      int
-	RoomCode  string
-	RoomName  string
-	TimeRange string
-	Title     string
-	Customer  string
-	Package   string
-	Meta      string
-	Backdrop  string
-	Headcount int
-	Conflict  bool
-	Href      string
-	AriaLabel string
+	Kind         string // booking, busy, closure, break
+	Tone         int
+	RoomCode     string
+	RoomName     string
+	GroupLabel   string
+	Chips        string
+	TimeRange    string
+	Title        string
+	Customer     string
+	Package      string
+	Meta         string
+	Backdrop     string
+	Headcount    int
+	Conflict     bool
+	ConflictNote string
+	Href         string
+	AriaLabel    string
 
 	_sortFrom int
 	_sortTo   int
@@ -122,8 +127,19 @@ type agendaGroup struct {
 	Items     []agendaItem
 }
 
+type calendarGroupView struct {
+	Key       string
+	Label     string
+	Account   string
+	LaneCount int
+	Flex      template.CSS
+	Rooms     []roomView
+	Busy      []timelineBlock
+}
+
 type calendarView struct {
 	Rooms          []roomView
+	Groups         []calendarGroupView
 	TimelineHeight int
 	TimelineStart  string
 	TimelineEnd    string
@@ -143,7 +159,113 @@ type calendarRoomMeta struct {
 	code   string
 	legend string
 	tone   int
-	order  int
+}
+
+type calendarAccountMeta struct {
+	key   string
+	label string
+	order int
+}
+
+// calendarHealthGroup is one shared Google calendar and the rooms linked to
+// it. State is computed from the room sync rows: one failure makes the group
+// gagal, a missing mapping makes it belum terhubung, and only a fully synced
+// group is considered healthy.
+type calendarHealthGroup struct {
+	Key        string
+	Label      string
+	Account    string
+	Calendar   string
+	State      string
+	StateLabel string
+	Synced     string
+	Error      string
+	Healthy    bool
+	Rooms      []calendarRow
+}
+
+type roomGroupInfo struct {
+	Key     string
+	Label   string
+	Account string
+	Order   int
+}
+
+// The two Google accounts that own calendars. Everything in these two groups
+// shares that account's primary calendar; group order follows the owner's
+// running order (booth first, studio second).
+var knownCalendarAccounts = map[string]calendarAccountMeta{
+	"boothbykami@gmail.com":      {key: "booth", label: "Booth", order: 0},
+	"kamistudiobykami@gmail.com": {key: "studio", label: "Studio", order: 1},
+}
+
+var calendarLaneRanks = map[string]map[string]int{
+	"booth":  {"photobox-vintage": 0, "photobox-maroon": 1, "photobox-lighting": 2},
+	"studio": {"photobox-y2k": 0, "self-photo": 1},
+}
+
+func groupAccountAddress(res booking.Resource) string {
+	if account := strings.TrimSpace(res.GoogleAccount); account != "" {
+		return account
+	}
+	cal := strings.TrimSpace(res.GoogleCalendarID)
+	if cal == "" {
+		return ""
+	}
+	if strings.HasSuffix(strings.ToLower(cal), "@group.calendar.google.com") {
+		return ""
+	}
+	return cal
+}
+
+func accountLabel(account string) string {
+	account = strings.ToLower(strings.TrimSpace(account))
+	if meta, ok := knownCalendarAccounts[account]; ok {
+		return meta.label
+	}
+	if account == "" {
+		return "Google Calendar"
+	}
+	local := account
+	if i := strings.Index(local, "@"); i >= 0 {
+		local = local[:i]
+	}
+	local = strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(local)
+	words := strings.Fields(local)
+	for i, w := range words {
+		if w == "" {
+			continue
+		}
+		words[i] = strings.ToUpper(w[:1]) + w[1:]
+	}
+	if len(words) == 0 {
+		return "Google Calendar"
+	}
+	return strings.Join(words, " ")
+}
+
+func resourceRoomGroup(res booking.Resource) roomGroupInfo {
+	account := groupAccountAddress(res)
+	cal := strings.TrimSpace(res.GoogleCalendarID)
+	key := strings.ToLower(account)
+	if key == "" && cal != "" {
+		key = "calendar:" + strings.ToLower(cal)
+	}
+	if key == "" {
+		return roomGroupInfo{Key: "unlinked", Label: "Belum terhubung", Order: 99}
+	}
+	if meta, ok := knownCalendarAccounts[strings.ToLower(account)]; ok {
+		return roomGroupInfo{Key: meta.key, Label: meta.label, Account: account, Order: meta.order}
+	}
+	label := accountLabel(account)
+	if account == "" {
+		label = "Google Calendar"
+	}
+	display := account
+	if display == "" {
+		display = cal
+	}
+	return roomGroupInfo{Key: key, Label: label, Account: display, Order: 50}
 }
 
 // The five calendar-synced rooms get a fixed order, short code, and colour.
@@ -152,11 +274,11 @@ type calendarRoomMeta struct {
 // The swatches are 2–3% tints of the Studio palette; their text pairs are all
 // above 7:1 contrast, and the solid stripes are decorative.
 var knownCalendarRooms = map[string]calendarRoomMeta{
-	"photobox-y2k":      {code: "Y2K", legend: "Y2K", tone: 0, order: 0},
-	"photobox-vintage":  {code: "VIN", legend: "Vintage", tone: 1, order: 1},
-	"photobox-maroon":   {code: "MAR", legend: "Maroon", tone: 2, order: 2},
-	"photobox-lighting": {code: "LGT", legend: "LIGHTING", tone: 3, order: 3},
-	"self-photo":        {code: "SPF", legend: "Self photo", tone: 4, order: 4},
+	"photobox-y2k":      {code: "Y2K", legend: "Y2K", tone: 0},
+	"photobox-vintage":  {code: "VIN", legend: "Vintage", tone: 1},
+	"photobox-maroon":   {code: "MAR", legend: "Maroon", tone: 2},
+	"photobox-lighting": {code: "LGT", legend: "LIGHTING", tone: 3},
+	"self-photo":        {code: "SPF", legend: "Self photo", tone: 4},
 }
 
 func normalizeBookingView(raw string) string {
@@ -203,20 +325,31 @@ func buildWeek(day time.Time, view string, now time.Time) []weekDayLink {
 	return week
 }
 
+func laneRankFor(res booking.Resource, groupKey string) int {
+	if ranks, ok := calendarLaneRanks[groupKey]; ok {
+		if n, ok := ranks[res.ID]; ok {
+			return n
+		}
+	}
+	if meta, ok := knownCalendarRooms[res.ID]; ok {
+		return 100 + meta.tone
+	}
+	return 1000
+}
+
 func sortedCalendarRooms(resources []booking.Resource) []booking.Resource {
 	out := append([]booking.Resource(nil), resources...)
 	sort.SliceStable(out, func(i, j int) bool {
-		mi, oki := knownCalendarRooms[out[i].ID]
-		mj, okj := knownCalendarRooms[out[j].ID]
-		pi, pj := 1000, 1000
-		if oki {
-			pi = mi.order
+		gi, gj := resourceRoomGroup(out[i]), resourceRoomGroup(out[j])
+		if gi.Order != gj.Order {
+			return gi.Order < gj.Order
 		}
-		if okj {
-			pj = mj.order
+		if gi.Key != gj.Key {
+			return gi.Key < gj.Key
 		}
-		if pi != pj {
-			return pi < pj
+		rI, rJ := laneRankFor(out[i], gi.Key), laneRankFor(out[j], gj.Key)
+		if rI != rJ {
+			return rI < rJ
 		}
 		if !strings.EqualFold(out[i].Name, out[j].Name) {
 			return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
@@ -413,6 +546,7 @@ func buildCalendarDay(
 	}
 
 	rooms := make([]roomView, 0, len(resources))
+	roomGroups := make([]roomGroupInfo, 0, len(resources))
 	roomByID := make(map[string]int, len(resources))
 	usedTones := map[int]bool{}
 	sorted := sortedCalendarRooms(resources)
@@ -433,26 +567,49 @@ func buildCalendarDay(
 			usedTones[tone] = true
 			code = roomShortCode(res.Name, res.ID)
 		}
+		group := resourceRoomGroup(res)
 		rooms = append(rooms, roomView{
 			ID: res.ID, Name: res.Name, Code: code, LegendName: legend, Tone: tone,
+			GroupKey: group.Key, GroupLabel: group.Label,
 		})
+		roomGroups = append(roomGroups, group)
 		roomByID[res.ID] = len(rooms) - 1
 	}
 	if len(rooms) == 0 {
 		return cal
 	}
 
+	// Contiguous calendar groups in lane order. Each group renders one shared
+	// header and one hatched Google busy layer across all of its lanes.
+	type groupPlan struct {
+		meta    roomGroupInfo
+		roomIdx []int
+	}
+	var plans []groupPlan
+	planByKey := map[string]int{}
+	for idx, group := range roomGroups {
+		pi, ok := planByKey[group.Key]
+		if !ok {
+			pi = len(plans)
+			planByKey[group.Key] = pi
+			plans = append(plans, groupPlan{meta: group})
+		}
+		plans[pi].roomIdx = append(plans[pi].roomIdx, idx)
+	}
+
 	// Schedule layer: breaks span every room; whole-studio closures are drawn
 	// once across the lane field, room-specific closures only in that lane.
 	var breakSpans []minuteSpan
 	type agendaSeed struct {
-		kind      string
-		roomIndex int
-		from, to  int
-		timeRange string
-		label     string
-		roomCode  string
-		roomName  string
+		kind       string
+		roomIndex  int
+		from, to   int
+		timeRange  string
+		label      string
+		roomCode   string
+		roomName   string
+		groupLabel string
+		chips      string
 	}
 	var seeds []agendaSeed
 	for _, br := range sched.Breaks {
@@ -478,6 +635,7 @@ func buildCalendarDay(
 		})
 	}
 	closureCutsByRoom := make([][]minuteSpan, len(rooms))
+	var allClosureSpans []minuteSpan
 	for _, cl := range sched.Closures {
 		sp, ok := clipSpan(minuteSpan{minutesFrom(base, cl.StartsAt), minutesFrom(base, cl.EndsAt)}, open, shut)
 		if !ok {
@@ -490,6 +648,7 @@ func buildCalendarDay(
 		}
 		timeRange := clockSpan(sp.start, sp.end)
 		if strings.TrimSpace(cl.ResourceID) == "" {
+			allClosureSpans = append(allClosureSpans, sp)
 			for i := range rooms {
 				closureCutsByRoom[i] = append(closureCutsByRoom[i], sp)
 			}
@@ -541,6 +700,7 @@ func buildCalendarDay(
 		byRoom[idx] = append(byRoom[idx], b)
 	}
 
+	occupancyByGroup := map[string][]minuteSpan{}
 	rawBusyByRoom := make([][]minuteSpan, len(rooms))
 	for _, br := range busy {
 		idx, ok := roomByID[br.ResourceID]
@@ -577,6 +737,7 @@ func buildCalendarDay(
 			}, open, shut)
 			if occOK {
 				occupancyCuts = append(occupancyCuts, occSpan)
+				occupancyByGroup[room.GroupKey] = append(occupancyByGroup[room.GroupKey], occSpan)
 			}
 			sess := minuteSpan{
 				start: minutesFrom(base, b.StartsAt),
@@ -672,37 +833,95 @@ func buildCalendarDay(
 		}
 		room.Events = events
 
-		// Cached Google busy ranges: hide whatever is already shown as a
-		// confirmed booking (its whole reserved slot, not just the session
-		// minutes), a recurring break, or a closure. The remainder is honestly
-		// unknown owner time and gets the neutral hatch + "Sibuk · Google".
-		cuts := make([]minuteSpan, 0, len(breakSpans)+len(closureCuts)+len(occupancyCuts))
+	}
+
+	// Shared-calendar Google busy: collect every room's cached ranges in the
+	// group, then remove the whole reserved slot of every confirmed booking on
+	// any room in that group (mirrored sibling events are not extra busy time),
+	// plus breaks and whole-studio closures. What remains is account-level owner
+	// time and is drawn once across the calendar's lanes.
+	rawBusyByGroup := map[string][]minuteSpan{}
+	for idx := range rooms {
+		key := rooms[idx].GroupKey
+		rawBusyByGroup[key] = append(rawBusyByGroup[key], rawBusyByRoom[idx]...)
+	}
+	groupBusySpans := map[string][]minuteSpan{}
+	groups := make([]calendarGroupView, 0, len(plans))
+	for _, plan := range plans {
+		g := calendarGroupView{
+			Key:       plan.meta.Key,
+			Label:     plan.meta.Label,
+			Account:   plan.meta.Account,
+			LaneCount: len(plan.roomIdx),
+			Flex:      template.CSS(fmt.Sprintf("flex:%d 1 0", len(plan.roomIdx))),
+		}
+		cuts := make([]minuteSpan, 0, len(breakSpans)+len(allClosureSpans)+len(occupancyByGroup[g.Key]))
 		cuts = append(cuts, breakSpans...)
-		cuts = append(cuts, closureCuts...)
-		cuts = append(cuts, occupancyCuts...)
-		for _, sp := range subtractSpans(rawBusyByRoom[idx], cuts) {
+		cuts = append(cuts, allClosureSpans...)
+		cuts = append(cuts, occupancyByGroup[g.Key]...)
+		codes := make([]string, 0, len(plan.roomIdx))
+		for _, idx := range plan.roomIdx {
+			codes = append(codes, rooms[idx].Code)
+		}
+		for _, sp := range subtractSpans(rawBusyByGroup[g.Key], cuts) {
 			height := (sp.end - sp.start) * calendarPxPerMinute
 			if height < 6 {
 				height = 6
 			}
 			timeRange := clockSpan(sp.start, sp.end)
-			title := "Sibuk · Google, " + room.Name + ", " + timeRange + " WIB"
-			room.Busy = append(room.Busy, timelineBlock{
+			label := "Sibuk · Google"
+			if g.Label != "" {
+				label += " · " + g.Label
+			}
+			aria := "Sibuk · Google · " + g.Label + ", semua ruang " + strings.Join(codes, ", ") + ", " + timeRange + " WIB"
+			g.Busy = append(g.Busy, timelineBlock{
 				TopPx:     (sp.start - open) * calendarPxPerMinute,
 				HeightPx:  height,
-				Label:     "Sibuk · Google",
+				Label:     label,
 				TimeRange: timeRange,
-				Title:     title,
-				AriaLabel: title,
+				Title:     aria,
+				AriaLabel: aria,
 				Style:     positionStyle((sp.start-open)*calendarPxPerMinute, height),
 			})
+			groupBusySpans[g.Key] = append(groupBusySpans[g.Key], sp)
+			code := strings.ToUpper(g.Label)
+			if code == "" {
+				code = "GOOGLE"
+			}
 			seeds = append(seeds, agendaSeed{
-				kind: "busy", roomIndex: idx, from: sp.start, to: sp.end,
+				kind: "busy", roomIndex: -1, from: sp.start, to: sp.end,
 				timeRange: timeRange, label: "Sibuk · Google",
-				roomCode: room.Code, roomName: room.Name,
+				roomCode: code, roomName: g.Label, groupLabel: g.Label,
+				chips: strings.Join(codes, " · "),
 			})
 		}
+		for _, idx := range plan.roomIdx {
+			g.Rooms = append(g.Rooms, rooms[idx])
+		}
+		groups = append(groups, g)
 	}
+	// A booking that overlaps account-level Google busy time is a conflict,
+	// not a reason to hide either block: outline the card and say so.
+	for idx := range rooms {
+		spans := groupBusySpans[rooms[idx].GroupKey]
+		if len(spans) == 0 {
+			continue
+		}
+		for ei := range rooms[idx].Events {
+			ev := &rooms[idx].Events[ei]
+			if overlapsAny(minuteSpan{ev.startMin, ev.endMin}, spans) {
+				if !ev.Conflict {
+					ev.Conflict = true
+					ev.ConflictNote = "Bentrok Google"
+				}
+				if !strings.Contains(ev.AriaLabel, "bentrok google") {
+					ev.AriaLabel += ", bentrok google"
+					ev.Title = ev.AriaLabel
+				}
+			}
+		}
+	}
+	cal.Groups = groups
 	cal.Rooms = rooms
 
 	// Agenda: chronological all-room cards for the narrow layout. A room
@@ -738,10 +957,11 @@ func buildCalendarDay(
 		items = append(items, agendaItem{
 			Kind: "booking", Tone: cal.Rooms[idx].Tone,
 			RoomCode: cal.Rooms[idx].Code, RoomName: cal.Rooms[idx].Name,
-			TimeRange: ev.TimeRange, Title: ev.Customer, Customer: ev.Customer,
+			GroupLabel: cal.Rooms[idx].GroupLabel,
+			TimeRange:  ev.TimeRange, Title: ev.Customer, Customer: ev.Customer,
 			Package: ev.Package, Meta: meta, Backdrop: ev.Backdrop,
-			Headcount: ev.Headcount, Conflict: ev.Conflict, Href: ev.Href,
-			AriaLabel: ev.AriaLabel, _sortFrom: ev.startMin,
+			Headcount: ev.Headcount, Conflict: ev.Conflict, ConflictNote: ev.ConflictNote,
+			Href: ev.Href, AriaLabel: ev.AriaLabel, _sortFrom: ev.startMin,
 		})
 	}
 	for _, sd := range seeds {
@@ -759,6 +979,12 @@ func buildCalendarDay(
 		}
 		if sd.roomIndex >= 0 && sd.roomIndex < len(cal.Rooms) {
 			item.Tone = cal.Rooms[sd.roomIndex].Tone
+			item.GroupLabel = cal.Rooms[sd.roomIndex].GroupLabel
+		}
+		if sd.kind == "busy" {
+			item.GroupLabel = sd.groupLabel
+			item.Chips = sd.chips
+			item.AriaLabel = "Sibuk · Google · " + sd.roomName + ", semua ruang " + strings.ReplaceAll(sd.chips, " · ", ", ") + ", " + sd.timeRange + " WIB"
 		}
 		items = append(items, item)
 	}
@@ -807,4 +1033,106 @@ var bulanIndonesia = [...]string{"Januari", "Februari", "Maret", "April", "Mei",
 func tanggalWIB(t time.Time) string {
 	local := t.In(wib)
 	return fmt.Sprintf("%s, %d %s %d", hariIndonesia[int(local.Weekday())], local.Day(), bulanIndonesia[int(local.Month())-1], local.Year())
+}
+
+// buildHealthGroups turns flat room sync rows into calendar groups in the same
+// lane order as the calendar. Both /bookings and /settings render from it.
+func buildHealthGroups(resources []booking.Resource, rows []calendarRow) []calendarHealthGroup {
+	if len(resources) == 0 {
+		if len(rows) == 0 {
+			return nil
+		}
+	}
+	byID := make(map[string]calendarRow, len(rows))
+	for _, row := range rows {
+		byID[row.Resource] = row
+	}
+	var out []calendarHealthGroup
+	groupIdx := map[string]int{}
+	for _, res := range sortedCalendarRooms(resources) {
+		group := resourceRoomGroup(res)
+		gi, ok := groupIdx[group.Key]
+		if !ok {
+			gi = len(out)
+			groupIdx[group.Key] = gi
+			out = append(out, calendarHealthGroup{Key: group.Key, Label: group.Label, Account: group.Account})
+		}
+		row, ok := byID[res.ID]
+		if !ok {
+			row = calendarRow{Resource: res.ID, Name: res.Name, Calendar: res.GoogleCalendarID}
+		}
+		if row.Name == "" {
+			row.Name = res.Name
+		}
+		row.GoogleAccount = res.GoogleAccount
+		if meta, known := knownCalendarRooms[res.ID]; known {
+			row.Code, row.Tone = meta.code, meta.tone
+		} else {
+			row.Code, row.Tone = roomShortCode(res.Name, res.ID), 0
+		}
+		if out[gi].Account == "" {
+			if acct := groupAccountAddress(res); acct != "" {
+				out[gi].Account = acct
+			}
+		}
+		if out[gi].Calendar == "" && row.Calendar != "" {
+			out[gi].Calendar = row.Calendar
+		}
+		out[gi].Rooms = append(out[gi].Rooms, row)
+	}
+	for i := range out {
+		g := &out[i]
+		var anyErr, anyMissing, anyStale, allSynced bool
+		allSynced = len(g.Rooms) > 0
+		for _, row := range g.Rooms {
+			if row.Error != "" && !anyErr {
+				anyErr = true
+				g.Error = row.Error
+			}
+			if row.Calendar == "" {
+				anyMissing = true
+			}
+			if row.Stale {
+				anyStale = true
+			}
+			if row.Synced == "" {
+				allSynced = false
+			} else if row.Synced > g.Synced {
+				g.Synced = row.Synced
+			}
+		}
+		switch {
+		case anyErr:
+			g.State, g.StateLabel = "danger", "gagal"
+		case anyMissing:
+			g.State, g.StateLabel = "off", "belum terhubung"
+		case anyStale:
+			g.State, g.StateLabel = "warn", "tertunda"
+		case allSynced:
+			g.State, g.StateLabel = "on", "terhubung"
+			g.Healthy = true
+		default:
+			g.State, g.StateLabel = "warn", "menunggu"
+		}
+	}
+	return out
+}
+
+func summarizeCalendarHealth(groups []calendarHealthGroup) (string, bool) {
+	if len(groups) == 0 {
+		return "", false
+	}
+	connected, issues, rooms := 0, 0, 0
+	for _, g := range groups {
+		rooms += len(g.Rooms)
+		if g.Healthy {
+			connected++
+		} else {
+			issues++
+		}
+	}
+	if issues == 0 {
+		return fmt.Sprintf("%d/%d kalender Google terhubung · %d ruang", connected, len(groups), rooms), false
+	}
+	return fmt.Sprintf("%d/%d kalender Google terhubung · %d ruang · %d perlu diperiksa", connected, len(groups), rooms, issues), true
 }

@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -15,11 +16,11 @@ func seedCalendarCatalogue(t *testing.T, f fixture) {
 	t.Helper()
 	stmts := []string{
 		`INSERT INTO booking_resources (id, name, google_calendar_id, google_account, created_at) VALUES
-		 ('photobox-y2k','Photobox Y2K','y2k@group.calendar.google.com','studio',unixepoch()),
-		 ('photobox-vintage','Photobox Vintage','vin@group.calendar.google.com','booth',unixepoch()),
-		 ('photobox-maroon','Photobox Maroon','mar@group.calendar.google.com','booth',unixepoch()),
-		 ('photobox-lighting','Photobox LIGHTING','lgt@group.calendar.google.com','studio',unixepoch()),
-		 ('self-photo','Self photo','self@group.calendar.google.com','studio',unixepoch())`,
+		 ('photobox-y2k','Photobox Y2K','kamistudiobykami@gmail.com','kamistudiobykami@gmail.com',unixepoch()),
+		 ('photobox-vintage','Photobox Vintage','boothbykami@gmail.com','boothbykami@gmail.com',unixepoch()),
+		 ('photobox-maroon','Photobox Maroon','boothbykami@gmail.com','boothbykami@gmail.com',unixepoch()),
+		 ('photobox-lighting','Photobox LIGHTING','boothbykami@gmail.com','boothbykami@gmail.com',unixepoch()),
+		 ('self-photo','Self photo','kamistudiobykami@gmail.com','kamistudiobykami@gmail.com',unixepoch())`,
 		`INSERT INTO booking_services
 		  (id, resource_id, name, service_line, price_idr, price_per_person, duration_minutes, buffer_minutes,
 		   headcount_min, headcount_max, order_index, booking_mode, created_at) VALUES
@@ -205,7 +206,7 @@ func TestBookingCalendarShowsClosuresAndHidesBusyAlreadyOnTheLane(t *testing.T) 
 	// Busy ranges are residual owner time: 13–14 free stays; 14–15 loses the
 	// booking's reserved 14:00–14:30 slot, leaving 14:30–15:00; 12–12:30 is
 	// wholly inside the closure and disappears.
-	re := regexp.MustCompile(`title="Sibuk · Google, Photobox Y2K, ([^"]+) WIB"`)
+	re := regexp.MustCompile(`title="Sibuk · Google · Studio, semua ruang Y2K, SPF, ([^"]+) WIB"`)
 	match := re.FindAllStringSubmatch(body, -1)
 	got := map[string]bool{}
 	for _, m := range match {
@@ -250,8 +251,13 @@ func TestBookingCalendarHealthStartsClosedWhenHealthyAndOpensOnFailure(t *testin
 	if !strings.Contains(body, `<details class="cal-health">`) {
 		t.Error("healthy calendar health disclosure is not closed")
 	}
-	if !strings.Contains(body, "5/5 kalender ruang terhubung") {
-		t.Error("healthy summary does not count all five rooms")
+	if !strings.Contains(body, "2/2 kalender Google terhubung · 5 ruang") {
+		t.Error("healthy summary does not count both shared calendars and all five rooms")
+	}
+	for _, want := range []string{"Booth", "Studio", "boothbykami@gmail.com", "kamistudiobykami@gmail.com", "Sibuk · Google"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("grouped calendar does not show %q", want)
+		}
 	}
 
 	if err := desk.RecordSyncFailure(t.Context(), "photobox-maroon", "notFound — check it is shared"); err != nil {
@@ -287,6 +293,86 @@ func TestBookingCalendarFallsBackToCalendarForUnknownViewAndDateAlias(t *testing
 		// The week strip and prev/next keep the chosen date.
 		if !strings.Contains(body, "view=kalender") || !strings.Contains(body, "Rina Wulandari") {
 			t.Errorf("%s calendar missing its links or booking", path)
+		}
+	}
+}
+
+func TestBookingCalendarGroupsRoomsBySharedAccountCalendar(t *testing.T) {
+	f := newFixture(t)
+	seedCalendarCatalogue(t, f)
+	day := tomorrowAt(14).In(booking.WIB)
+	from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, booking.WIB)
+	desk := booking.New(f.db, 0)
+
+	// Y2K has a booking at 14:00 (reserving 14:00–14:30). Its sibling on the
+	// same account, Self photo, holds the account's busy cache for the day. The
+	// one shared Studio busy layer must subtract Y2K's reserved slot once.
+	bookCalendar(t, f, "photobox-y2k", "Rina Wulandari", day, "")
+	busy := []booking.Busy{
+		{StartsAt: from.Add(13 * time.Hour), EndsAt: from.Add(13*time.Hour + 30*time.Minute)},
+		{StartsAt: from.Add(14 * time.Hour), EndsAt: from.Add(15 * time.Hour)},
+	}
+	if err := desk.ReplaceBusy(t.Context(), "self-photo", from, from.AddDate(0, 0, 1), busy); err != nil {
+		t.Fatalf("replace busy: %v", err)
+	}
+	for _, id := range []string{"photobox-vintage", "photobox-maroon", "photobox-lighting", "photobox-y2k"} {
+		if err := desk.ReplaceBusy(t.Context(), id, from, from.AddDate(0, 0, 1), nil); err != nil {
+			t.Fatalf("sync %s: %v", id, err)
+		}
+	}
+
+	cookie := f.signIn(t)
+	w := f.get(t, "/bookings?day="+day.Format("2006-01-02"), cookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("calendar = %d, want 200", w.Code)
+	}
+	body := w.Body.String()
+
+	// Two group headers, booth first with three lanes and studio second with two.
+	if got := strings.Count(body, `class="cal-group-head"`); got != 2 {
+		t.Errorf("group headers = %d, want 2", got)
+	}
+	if got := strings.Count(body, `class="cal-group"`); got != 2 {
+		t.Errorf("group lane wrappers = %d, want 2", got)
+	}
+	for _, want := range []string{
+		`style="flex:3 1 0"`, `style="flex:2 1 0"`,
+		`title="boothbykami@gmail.com"`, `title="kamistudiobykami@gmail.com"`,
+		`class="cal-legend-group-name">Booth`, `class="cal-legend-group-name">Studio`,
+		`title="Sibuk · Google · Studio, semua ruang Y2K, SPF, 13:00–13:30 WIB"`,
+		`title="Sibuk · Google · Studio, semua ruang Y2K, SPF, 14:30–15:00 WIB"`,
+		"semua ruang di akun",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("grouped calendar does not show %q", want)
+		}
+	}
+	if got := strings.Count(body, `class="cal-busy cal-busy-group"`); got != 2 {
+		t.Errorf("group busy bands = %d, want 2 (one residual per span, not one per lane)", got)
+	}
+	if strings.Contains(body, "14:00–14:30 WIB") {
+		t.Error("shared busy layer still covers the booking's reserved slot")
+	}
+	if strings.Contains(body, `Sibuk · Google · Booth, semua ruang`) {
+		t.Error("booth group has busy time even though only the studio account's cache held ranges")
+	}
+
+	// Mobile agenda: one shared busy card per range carrying both room codes,
+	// and bookings carry their group name as a kicker.
+	if got := strings.Count(body, `agenda-chips">Y2K · SPF`); got != 2 {
+		t.Errorf("shared busy agenda chips = %d, want 2", got)
+	}
+	if !strings.Contains(body, `agenda-group-name">Studio`) {
+		t.Error("agenda booking card does not carry the Studio group kicker")
+	}
+
+	// Health disclosure speaks per shared calendar, not per room.
+	for _, want := range []string{
+		"2/2 kalender Google terhubung · 5 ruang",
+		"Sinkron terakhir", "kalender Google terhubung",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("health disclosure does not show %q", want)
 		}
 	}
 }

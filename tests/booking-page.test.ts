@@ -83,6 +83,12 @@ describe("Studio booking page", () => {
     expect(booking).toContain('"/v1/booking/services"');
   });
 
+  it.skipIf(!exists)("gives Photobox LIGHTING a real result thumbnail on its booking card", () => {
+    expect(booking).toContain('"photobox-lighting": "photobox-lighting"');
+    expect(booking).toContain('"photobox-lighting": "Contoh hasil di bilik Photobox LIGHTING"');
+    expect(existsSync(resolve(root, "sites/studio/public/img/paket/photobox-lighting.jpg"))).toBe(true);
+  });
+
   it.skipIf(!exists)("formats card prices as Rp. and removes the per-card /orang suffix with a shared note", () => {
     expect(booking).toContain("Harga photobox berlaku per orang.");
     expect(booking).toContain('function rupiah(n) { return "Rp. " + idr.format(n); }');

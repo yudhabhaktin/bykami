@@ -4,91 +4,70 @@
 <header class="page-head">
   <h1>Hubungkan Google</h1>
   <p class="page-lede">
-    Masuk sebagai <strong class="tabular">{{.GoogleAccount | email}}</strong>.
-    Buat atau pilih satu kalender khusus untuk tiap ruang yang dikelola akun ini.
+    Masuk sebagai <strong class="tabular">{{.GoogleAccount}}</strong> · kalender utama.
   </p>
 </header>
 {{template "messages" .}}
 
-<p class="small muted">
-  Tombol <strong>Buat &amp; Hubungkan</strong> membuat kalender khusus bernama
-  “by KAMI — nama ruang”, membagikannya ke
-  <span class="tabular">{{.ServiceAccount | email}}</span> dengan izin
-  “Make changes to events”, memeriksa akses service account, lalu menyimpannya ke
-  ruang itu. Kalender utama dan kalender milik akun lain tidak dipakai. Ruang yang
-  dikelola akun Google lain hanya ditampilkan sebagai info — ulangi dari Pengaturan
-  dengan akun itu.
-</p>
-<p class="small muted">
-  Kalender baru mulai kosong: event manual dan libur di kalender lama tidak ikut
-  dipindahkan, jadi tambahkan lagi di kalender ruang yang baru. Booking dan
-  pembatalan langsung dikirim ke Google; menghapus atau memindahkan event booking
-  di Google Calendar juga membatalkan atau memindahkan booking di aplikasi.
-</p>
-
-{{if .GoogleHasManaged}}
-  <div class="actions">
-    <form method="post" action="/settings/google/auto-all">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit">Buat &amp; hubungkan semua ruangan</button>
-    </form>
-  </div>
+<div class="card google-primary-card">
+  <div class="section-head"><h2>Kalender utama</h2></div>
+  <p class="google-primary-address tabular">{{.GoogleAccount}}</p>
   <p class="small muted">
-    Membuat dan menghubungkan kalender khusus untuk semua ruang yang dikelola akun
-    ini; ruang milik akun Google lain dilewati.
+    Kalender utama akun ini dibagikan sekali ke
+    <span class="tabular">{{.ServiceAccount | email}}</span> dengan izin
+    “Make changes to events”. Semua ruang yang dicentang memakai kalender yang
+    sama; tidak ada kalender khusus per ruang.
   </p>
-{{end}}
-
-<div class="scroll-x record-wrap">
-  <table class="data-table data-table--records">
-    <thead>
-      <tr><th>Ruang</th><th>Kalender</th><th>Status</th></tr>
-    </thead>
-    <tbody>
-      {{range .Calendars}}
-        <tr>
-          <td class="cell-primary" data-label="Ruang">{{.Name}}<br><span class="small muted tabular">{{.Resource}}</span></td>
-          <td class="cell-field" data-label="Kalender">
-            {{if .ManagedHere}}
-              {{if ne .State "terhubung"}}
-                <form class="cell-form" method="post" action="/settings/google/auto">
-                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                  <input type="hidden" name="resource" value="{{.Resource}}">
-                  <button class="secondary" type="submit">{{if or (eq .State "belum") (eq .State "migrasi")}}Buat &amp; Hubungkan{{else}}Hubungkan ulang{{end}}</button>
-                </form>
-              {{end}}
-              {{if $.GoogleCalendars}}
-                <form class="cell-form" method="post" action="/settings/google/connect">
-                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                  <input type="hidden" name="resource" value="{{.Resource}}">
-                  <select name="calendar_id" aria-label="Kalender untuk {{.Name}}">
-                    <option value="">— pilih kalender yang sudah ada —</option>
-                    {{range $.GoogleCalendars}}
-                      <option value="{{.ID}}">{{.Name}}</option>
-                    {{end}}
-                  </select>
-                  <button class="secondary" type="submit">Gunakan kalender ini</button>
-                </form>
-              {{end}}
-            {{else}}
-              <p class="small muted">Dikelola akun Google lain: <span class="tabular">{{.GoogleAccount}}</span></p>
-            {{end}}
-            {{if .Calendar}}<p class="small muted tabular cell-current">Kalender sekarang: {{.Calendar}}</p>{{end}}
-            {{if and .Legacy .ManagedHere}}<p class="small muted">Masih memakai kalender utama akun. Buat kalender khusus agar ruang ini tidak berbagi jadwal dengan ruang lain.</p>{{end}}
-          </td>
-          <td class="small cell-status" data-label="Status">
-            <span class="state {{if eq .State "terhubung"}}on{{else if or (eq .State "migrasi") (eq .State "bermasalah")}}warn{{else}}off{{end}}">{{.StateLabel}}</span>
-          </td>
-        </tr>
-      {{end}}
-    </tbody>
-  </table>
+  <p class="small muted">
+    Ruang di akun lain tetap di akun itu. Centang ruang di bawah untuk
+    memindahkannya ke akun ini; booking mendatang yang sudah tercatat di Google
+    Calendar ikut dipindahkan saat sinkron berikutnya.
+  </p>
 </div>
+
+<form method="post" action="/settings/google/connect" class="google-map-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="section-head">
+    <h2>Ruang di akun ini</h2>
+  </div>
+  <fieldset class="google-rooms">
+    <legend class="sr-only">Pilih ruang yang memakai kalender utama akun ini</legend>
+    {{range .GoogleRooms}}
+      <div class="card google-room-row{{if .OnAccount}} is-current{{end}}">
+        <label class="google-room-label">
+          {{if .OnAccount}}
+            <input type="checkbox" checked disabled>
+            <input type="hidden" name="rooms" value="{{.Resource}}">
+          {{else}}
+            <input type="checkbox" name="rooms" value="{{.Resource}}">
+          {{end}}
+          <span class="cal-room-code cal-tone-{{.Tone}}">{{.Code}}</span>
+          <span class="google-room-copy">
+            <strong>{{.Name}}</strong>
+            {{if .OnAccount}}
+              <span class="small muted">Sudah di akun ini · {{$.GoogleAccount}}</span>
+            {{else if .OtherAccount}}
+              <span class="small muted">Saat ini di {{.OtherLabel}} ({{.OtherAccount}}) — centang untuk memindahkan</span>
+            {{else}}
+              <span class="small muted">Belum terhubung ke akun Google</span>
+            {{end}}
+            {{if .Calendar}}
+              <span class="small muted tabular">Kalender sekarang: {{.Calendar}}</span>
+            {{end}}
+          </span>
+        </label>
+      </div>
+    {{end}}
+  </fieldset>
+  <div class="actions">
+    <button type="submit">Simpan &amp; bagikan kalender</button>
+  </div>
+</form>
 
 <div class="actions">
   <form method="post" action="/settings/google/finish">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <button type="submit">Selesai</button>
+    <button type="submit" class="secondary">Selesai</button>
   </form>
 </div>
 <p class="small muted">

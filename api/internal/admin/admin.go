@@ -215,7 +215,6 @@ func (c *Console) Handler() http.Handler {
 	mux.HandleFunc("POST /bookings/block", c.staffOnly(c.bookingBlock))
 
 	mux.HandleFunc("GET /settings", c.staffOnly(c.settings))
-	mux.HandleFunc("POST /settings/calendar/{id}", c.staffOnly(c.settingsCalendar))
 	mux.HandleFunc("POST /settings/sync", c.staffOnly(c.settingsSync))
 
 	mux.HandleFunc("POST /settings/google/start", c.staffOnly(c.googleStart))
@@ -226,9 +225,15 @@ func (c *Console) Handler() http.Handler {
 	mux.HandleFunc("GET /settings/google/callback", c.googleCallback)
 	mux.HandleFunc("GET /settings/google", c.staffOnly(c.googleMap))
 	mux.HandleFunc("POST /settings/google/connect", c.staffOnly(c.googleConnect))
-	mux.HandleFunc("POST /settings/google/auto", c.staffOnly(c.googleAuto))
-	mux.HandleFunc("POST /settings/google/auto-all", c.staffOnly(c.googleAutoAll))
 	mux.HandleFunc("POST /settings/google/finish", c.staffOnly(c.googleFinish))
+
+	mux.HandleFunc("GET /master-data", c.staffOnly(c.masterData))
+	mux.HandleFunc("POST /master-data/backdrops", c.staffOnly(c.masterBackdropAdd))
+	mux.HandleFunc("POST /master-data/backdrops/{id}/rename", c.staffOnly(c.masterBackdropRename))
+	mux.HandleFunc("POST /master-data/backdrops/{id}/active", c.staffOnly(c.masterBackdropActive))
+	mux.HandleFunc("POST /master-data/packages/{service}/backdrops", c.staffOnly(c.masterPackageBackdropAdd))
+	mux.HandleFunc("POST /master-data/packages/{service}/backdrops/{backdrop}/move", c.staffOnly(c.masterPackageBackdropMove))
+	mux.HandleFunc("POST /master-data/packages/{service}/backdrops/{backdrop}/remove", c.staffOnly(c.masterPackageBackdropRemove))
 
 	mux.HandleFunc("GET /frames", c.staffOnly(c.frameIndex))
 	mux.HandleFunc("POST /frames", c.staffOnly(c.frameUpload))
@@ -388,6 +393,7 @@ type page struct {
 	SyncSummary  string
 	SyncIssues   bool
 	UpdatedLabel string
+	HealthGroups []calendarHealthGroup
 
 	// Settings
 	ServiceAccount string
@@ -410,6 +416,17 @@ type page struct {
 	GoogleAccount    string
 	GoogleCalendars  []googleCalendarRow
 	GoogleHasManaged bool
+	GoogleRooms      []googleRoomRow
+
+	// Master data — backgrounds
+	BackdropCatalog         []booking.BackdropAdmin
+	BackdropGroups          []backdropGroupView
+	ConfirmBackdropID       string
+	ConfirmBackdropName     string
+	ConfirmBackdropPackages int
+	PkgTarget               string
+	PackageNotice           string
+	PackageError            string
 
 	// Operator management
 	Operators    []adminauth.Credential
@@ -447,6 +464,8 @@ type googleCalendarRow struct {
 type calendarRow struct {
 	Resource      string
 	Name          string
+	Code          string
+	Tone          int
 	Calendar      string
 	GoogleAccount string
 	// ManagedHere is true when the signed-in Google account (or an unclaimed
@@ -1141,6 +1160,8 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 		return "bookings", "shell--wide", false
 	case "frames.html":
 		return "frames", "shell--wide", false
+	case "masterdata.html":
+		return "master-data", "shell--wide", false
 	case "operators.html":
 		return "operators", "shell--wide", false
 	case "settings.html":

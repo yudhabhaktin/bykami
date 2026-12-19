@@ -3,7 +3,7 @@
 
 <header class="page-head">
   <h1>Pengaturan</h1>
-  <p class="page-lede">Kelola koneksi Google Calendar dan kalender setiap ruang.</p>
+  <p class="page-lede">Kelola koneksi Google Calendar dan ruang yang memakai kalender tiap akun.</p>
 </header>
 {{template "messages" .}}
 
@@ -11,8 +11,9 @@
   <div class="section-head"><h2>Google Calendar</h2></div>
   <div class="card connect-card">
     <p class="small muted">
-      Hubungkan kalender studio agar jadwal booking dan Google Calendar selalu sinkron.
-      Proses ini tidak menyimpan token Google.
+      Hubungkan akun Google pemilik kalender agar jadwal booking dan Google
+      Calendar selalu sinkron. Satu akun memakai satu kalender utama yang
+      dibagikan ke semua ruangnya; proses ini tidak menyimpan token Google.
     </p>
     <div class="google-connect">
       <form method="post" action="/settings/google/start">
@@ -22,14 +23,15 @@
     </div>
     {{if .GoogleConnect}}
       <p class="small muted flush">
-        Masuk dengan akun pemilik kalender, lalu buat atau pilih kalender khusus
-        untuk tiap ruang. Konsol membuat kalender terpisah, membagikannya ke service
-        account, dan memeriksa aksesnya. Tidak ada token yang disimpan.
+        Masuk dengan <strong>boothbykami@gmail.com</strong> untuk ruang booth
+        (Vintage, Maroon, LIGHTING) atau <strong>kamistudiobykami@gmail.com</strong>
+        untuk ruang studio (Y2K, Self photo), lalu centang ruang yang memakai
+        kalender utama akun itu. Tidak ada kalender khusus yang dibuat.
       </p>
     {{else}}
       <p class="small muted flush">
         Tombol aktif setelah kunci service account dan aplikasi OAuth Google
-        terpasang di server. Sementara itu, bagikan kalender secara manual.
+        terpasang di server.
       </p>
     {{end}}
   </div>
@@ -43,6 +45,11 @@
       <li class="{{if .GoogleOAuth}}ok{{else}}off{{end}}">
         Aplikasi OAuth Google {{if .GoogleOAuth}}terkonfigurasi{{else}}belum dikonfigurasi{{end}}
       </li>
+      {{range .HealthGroups}}
+        <li class="{{if .Healthy}}ok{{else}}off{{end}}">
+          Kalender {{.Label}}{{if .Account}} ({{.Account}}){{end}} {{if .Healthy}}terhubung{{else}}belum terhubung{{end}}
+        </li>
+      {{end}}
       <li class="{{if .GoogleCalendarLinked}}ok{{else}}off{{end}}">
         Kalender ruang {{if .GoogleCalendarLinked}}sudah terhubung{{else}}belum terhubung{{end}}
       </li>
@@ -58,11 +65,12 @@
       <details class="manual-share">
         <summary class="small">Cara membagikan kalender secara manual</summary>
         <p class="small muted">
-          Di Google Calendar, buka Setelan kalender → Bagikan dengan orang tertentu →
+          Di Google Calendar, buka Setelan kalender untuk akun booth
+          (<strong>boothbykami@gmail.com</strong>) dan akun studio
+          (<strong>kamistudiobykami@gmail.com</strong>) → Bagikan dengan orang tertentu →
           tambahkan <span class="tabular">{{.ServiceAccount | email}}</span> dengan izin
-          <strong>“Make changes to events”</strong>. Salin Calendar ID dari
-          Setelan kalender → Integrasikan kalender, lalu tempel di kolom ID ruang.
-          Y2K, Self photo, dan LIGHTING ada di akun studio; Vintage dan Maroon di akun booth.
+          <strong>“Make changes to events”</strong>. Kalender utama yang sudah dibagikan
+          dipakai bersama oleh semua ruang yang dicentang untuk akun tersebut.
         </p>
       </details>
     {{else}}
@@ -82,54 +90,49 @@
 </div>
 
 <div class="section-block">
-  <div class="section-head"><h2>Kalender per ruang</h2></div>
-  <div class="scroll-x record-wrap">
-    <table class="data-table data-table--records data-table--rooms">
-      <thead>
-        <tr><th>Ruang</th><th>Google Calendar ID</th><th>Status</th><th>Sinkron terakhir</th></tr>
-      </thead>
-      <tbody>
-        {{range .Calendars}}
-          <tr>
-            <td class="cell-primary" data-label="Ruang">{{.Name}}<br><span class="small muted tabular">{{.Resource}}</span></td>
-            <td class="cell-field" data-label="Google Calendar ID">
-              <form class="cell-form" method="post" action="/settings/calendar/{{.Resource}}">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                {{/*
-                  Kosongkan untuk melepas — the empty string detaches, which is the
-                  only way to stop a sync from here and is worth saying rather than
-                  leaving an operator to guess.
-                */}}
-                <input type="text" name="calendar_id" value="{{.Calendar}}"
-                       placeholder="abc123@group.calendar.google.com"
-                       autocapitalize="off" autocorrect="off" spellcheck="false"
-                       aria-label="Google Calendar ID untuk {{.Name}}">
-                <button class="secondary" type="submit">Simpan</button>
-              </form>
-            </td>
-            <td class="small cell-status" data-label="Status">
-              {{if .Legacy}}
-                <span class="state warn">perlu migrasi</span>
-              {{else if .Error}}
-                <span class="state danger">gagal</span>
-              {{else if not .Calendar}}
-                <span class="state off">belum terhubung</span>
-              {{else if .Stale}}
-                <span class="state warn">tertunda</span>
-              {{else if .Synced}}
-                <span class="state on">aktif</span>
-              {{else}}
-                <span class="state off">belum pernah sinkron</span>
-              {{end}}
-            </td>
-            <td class="small tabular muted cell-synced" data-label="Sinkron terakhir">
-              {{if .Error}}{{.Error}}{{else if .Synced}}{{.Synced}}{{end}}
-            </td>
-          </tr>
+  <div class="section-head"><h2>Kalender ruang</h2></div>
+  <p class="small muted">
+    Ruang mengikuti kalender utama akun Google-nya. Beberapa ruang boleh berbagi
+    satu kalender; event manual di kalender akun berlaku untuk semua ruang di akun itu.
+  </p>
+  {{if not .HealthGroups}}
+    <p class="empty">Belum ada ruang dengan kalender aktif.</p>
+  {{end}}
+  {{range .HealthGroups}}
+    <div class="card settings-calendar-group">
+      <div class="settings-calendar-head">
+        <div>
+          <h3>{{.Label}}</h3>
+          <p class="small muted tabular">{{if .Account}}{{.Account}}{{else}}Belum ada akun Google{{end}}</p>
+        </div>
+        <span class="state {{if eq .State "on"}}on{{else if eq .State "danger"}}danger{{else if eq .State "warn"}}warn{{else}}off{{end}}">{{.StateLabel}}</span>
+      </div>
+      <p class="small muted settings-calendar-meta">
+        {{if .Error}}{{.Error}}{{else if .Synced}}Sinkron terakhir {{.Synced}}{{else}}Belum pernah sinkron{{end}}
+      </p>
+      <ul class="settings-room-list">
+        {{range .Rooms}}
+          <li class="settings-room-row">
+            <div class="room-line">
+              <span class="cal-room-code cal-tone-{{.Tone}}">{{.Code}}</span>
+              <span class="room-title">{{.Name}}</span>
+              <span class="small muted tabular">{{.Resource}}</span>
+            </div>
+            <div class="small muted room-status">
+              {{if .Error}}{{.Error}}{{else if .Synced}}Sinkron {{.Synced}}{{else}}Belum pernah sinkron{{end}}
+            </div>
+            <div class="room-badge">
+              {{if .Error}}<span class="state danger">gagal</span>
+              {{else if not .Calendar}}<span class="state off">belum terhubung</span>
+              {{else if .Stale}}<span class="state warn">tertunda</span>
+              {{else if .Synced}}<span class="state on">aktif</span>
+              {{else}}<span class="state off">belum pernah sinkron</span>{{end}}
+            </div>
+          </li>
         {{end}}
-      </tbody>
-    </table>
-  </div>
+      </ul>
+    </div>
+  {{end}}
 
   {{if .ServiceAccount}}
     <div class="actions">
@@ -140,7 +143,7 @@
     </div>
     <p class="small muted">
       Menjalankan satu putaran sinkronisasi sekarang, tanpa menunggu satu menit.
-      Kalau sebuah kalender belum dibagikan, alasannya akan muncul di kolom Status.
+      Kalau sebuah kalender belum dibagikan, alasannya akan muncul di status akun.
     </p>
   {{end}}
 </div>
@@ -148,9 +151,10 @@
 <div class="section-block">
   <h2>Yang tidak diatur di sini</h2>
   <p class="small muted">
-    Jam buka, istirahat Dzuhur dan Maghrib, paket dan harga masih diatur lewat
-    <code>bykami booking</code> di server. Semuanya jarang berubah — beda dengan
-    kalender, yang harus bisa dihubungkan tanpa akses shell.
+    Pilihan background untuk formulir booking ada di menu
+    <a href="/master-data">Master data</a>. Jam buka, istirahat Dzuhur dan
+    Maghrib, paket dan harga masih diatur lewat <code>bykami booking</code> di
+    server.
   </p>
 </div>
 
