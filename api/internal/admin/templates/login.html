@@ -1,7 +1,10 @@
 {{define "login.html"}}
 {{template "head" .}}
 
-<h1>Masuk</h1>
+<div class="auth-intro">
+  <h1>Masuk</h1>
+  <p class="auth-lede">Gunakan akun operator untuk membuka konsol by KAMI.</p>
+</div>
 
 {{if not .Enrolled}}
   <p class="error">
@@ -11,7 +14,7 @@
   </p>
 {{end}}
 
-<div class="card">
+<div class="card auth-card">
   {{template "messages" .}}
 
   <form method="post" action="/login">
@@ -28,13 +31,13 @@
     <button type="submit">Masuk</button>
   </form>
 
-  <p class="small muted" style="margin-top:1rem">
+  <p class="auth-help">
     Kata sandi adalah satu-satunya cara masuk — tidak ada kode yang dikirim
     lewat WhatsApp atau SMS. Jika lupa, minta admin untuk membuatkan yang baru.
   </p>
 </div>
 
-<p class="small muted" style="margin-top:1.5rem">
+<p class="auth-foot">
   Konsol operator. Bukan halaman pelanggan.
 </p>
 

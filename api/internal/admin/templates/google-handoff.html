@@ -13,18 +13,20 @@
 <h1>Hubungkan Google</h1>
 {{template "messages" .}}
 
-{{if .Error}}
-  <p><a href="/settings">Kembali ke Pengaturan</a></p>
-{{else}}
-  <p>
-    <a href="/settings/google"><strong>Lanjutkan memilih kalender →</strong></a>
-  </p>
-  <p class="small muted">
-    Izin Google ini hanya dipakai sekali, untuk membagikan kalender yang kamu
-    pilih ke service account. Setelah itu izinnya dibuang — tidak ada token yang
-    disimpan.
-  </p>
-{{end}}
+<div class="card">
+  {{if .Error}}
+    <p><a href="/settings">Kembali ke Pengaturan</a></p>
+  {{else}}
+    <div class="actions">
+      <a href="/settings/google"><strong>Lanjutkan memilih kalender →</strong></a>
+    </div>
+    <p class="small muted flush">
+      Izin Google ini hanya dipakai sekali, untuk membagikan kalender yang kamu
+      pilih ke service account. Setelah itu izinnya dibuang — tidak ada token yang
+      disimpan.
+    </p>
+  {{end}}
+</div>
 
 {{template "foot" .}}
 {{end}}

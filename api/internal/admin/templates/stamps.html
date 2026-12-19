@@ -1,61 +1,21 @@
 {{define "stamps.html"}}
 {{template "head" .}}
 
-<!--
-  The card's own grid. Scoped to this page rather than added to the shared
-  stylesheet: .slot is already taken there by the frame previews, where it means
-  a photo hole, and one word meaning two things is how a stylesheet stops being
-  readable.
--->
-<style>
-.stampgrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-}
-.stampcell {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: var(--space-3);
-  min-height: 6rem;
-}
-.stampcell .no { font-size: 20px; font-weight: 600; letter-spacing: -0.04em; line-height: 1.2; }
-.stampcell .gift { font-size: 13px; color: var(--muted); white-space: normal; }
-.stampcell.on { border-color: var(--good); }
-.stampcell.void { border-style: dashed; color: var(--muted); }
-.stampcell.off { color: var(--faint); }
-/*
- * The outstanding list at phone width: three cells that wrap instead of a
- * six-column table that scrolls sideways, and a Tukar button that is a real tap
- * target again. Scoped through .gifts so it beats the shared form.inline
- * button rule, which a plain .gifts button would lose to silently.
- */
-.gifts td { white-space: normal; }
-/* The last cell's own right padding is what pushed 6px of sideways scroll onto
-   a 360px phone. */
-.gifts td:last-child { padding-right: 0; }
-.gifts form.inline button { min-height: var(--tap); }
-/* The shared button's 16px side padding leaves "Tukar" less room than it
-   needs in a grid cell, which overflows the label; the cell already has its
-   own padding. */
-.stampcell button { padding-inline: 0; }
-</style>
-
-<h1>Stempel</h1>
+<header class="page-head">
+  <h1>Stempel</h1>
+  <p class="page-lede">Cari kartu pelanggan lewat nomor WhatsApp, atau tulis stempel dari struk hari ini.</p>
+</header>
 
 {{template "messages" .}}
 
-<div class="card">
-  <form method="get" action="/stamps">
-    <div class="field">
-      <label for="phone">Nomor WhatsApp</label>
-      <input id="phone" name="phone" type="tel" inputmode="tel" placeholder="0812…"
-             value="{{.StampQuery}}" required autofocus>
-    </div>
-    <button type="submit">Cari kartu</button>
-  </form>
-</div>
+<form class="search-form" method="get" action="/stamps">
+  <div class="field">
+    <label for="phone">Nomor WhatsApp</label>
+    <input id="phone" name="phone" type="tel" inputmode="tel" placeholder="0812…"
+           value="{{.StampQuery}}" required autofocus>
+  </div>
+  <button type="submit">Cari kartu</button>
+</form>
 
 {{if not .StampSearched}}
   <!--
@@ -71,107 +31,117 @@
   </p>
 {{end}}
 
-{{if .StampCard}}
-  <h2>Kartu {{.StampCard.CardNo}}</h2>
-  <div class="card">
-    <p class="small muted" style="margin:0">{{or .StampCard.Name "—"}} · {{.StampCard.Phone}}</p>
-    <p class="balance tabular" style="margin:0">{{.StampCard.Filled}} / {{.StampCard.StampsPerCard}}</p>
-    <p class="small muted" style="margin:0">
-      Satu stempel = {{rupiah .StampCard.AmountPerStampIDR}}. Sisa pembulatan tidak dihitung.
-    </p>
-    <div class="stampgrid">
-      {{range .StampCard.Slots}}
-        <div class="stampcell {{if .Filled}}on{{else}}off{{end}}">
-          <div class="no tabular">{{.No}}</div>
-          <div class="small">
-            {{if .Filled}}terisi{{else}}kosong{{end}}
-          </div>
-          {{if .Label}}<div class="gift">{{.Label}}</div>{{end}}
-          {{if .Reward}}
-            {{if .Reward.RedeemedAt}}
-              <div class="state off">sudah ditukar</div>
-            {{else if .Reward.Available}}
-              <div class="state on">siap ditukar</div>
-              <form method="post" action="/stamps/redeem">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <input type="hidden" name="phone" value="{{$.StampCard.Phone}}">
-                <input type="hidden" name="reward" value="{{.Reward.ID}}">
-                <button type="submit">Tukar</button>
-              </form>
-            {{else}}
-              <!-- The same-day rule, shown rather than sprung on the customer.
-                   Worded as the outstanding list words it: the rule is that a
-                   gift earned today becomes redeemable at the next WIB
-                   midnight, so the date was only ever the word "besok". -->
-              <div class="state off">bisa ditukar besok</div>
+{{if or .StampCard .StampSearched}}
+  <div class="stamp-work">
+    {{if .StampCard}}
+      <section class="stamp-column">
+        <h2>Kartu {{.StampCard.CardNo}}</h2>
+        <div class="card stamp-panel">
+          <p class="small muted flush">{{or .StampCard.Name "—"}} · {{.StampCard.Phone}}</p>
+          <p class="balance tabular">{{.StampCard.Filled}} / {{.StampCard.StampsPerCard}}</p>
+          <p class="small muted flush">
+            Satu stempel = {{rupiah .StampCard.AmountPerStampIDR}}. Sisa pembulatan tidak dihitung.
+          </p>
+          <div class="stampgrid">
+            {{range .StampCard.Slots}}
+              <div class="stampcell {{if .Filled}}on{{else}}off{{end}}">
+                <div class="no tabular">{{.No}}</div>
+                <div class="small">
+                  {{if .Filled}}terisi{{else}}kosong{{end}}
+                </div>
+                {{if .Label}}<div class="gift">{{.Label}}</div>{{end}}
+                {{if .Reward}}
+                  {{if .Reward.RedeemedAt}}
+                    <div class="state off">sudah ditukar</div>
+                  {{else if .Reward.Available}}
+                    <div class="state on">siap ditukar</div>
+                    <form method="post" action="/stamps/redeem">
+                      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                      <input type="hidden" name="phone" value="{{$.StampCard.Phone}}">
+                      <input type="hidden" name="reward" value="{{.Reward.ID}}">
+                      <button type="submit">Tukar</button>
+                    </form>
+                  {{else}}
+                    <!-- The same-day rule, shown rather than sprung on the customer.
+                         Worded as the outstanding list words it: the rule is that a
+                         gift earned today becomes redeemable at the next WIB
+                         midnight, so the date was only ever the word "besok". -->
+                    <div class="state off">bisa ditukar besok</div>
+                  {{end}}
+                {{end}}
+              </div>
             {{end}}
+          </div>
+          {{if .StampEarlier}}
+            <p class="small muted mt-4">
+              <a href="#hadiah">{{.StampEarlier}} hadiah dari kartu sebelumnya belum ditukar.</a>
+            </p>
           {{end}}
         </div>
-      {{end}}
-    </div>
-    {{if .StampEarlier}}
-      <p class="small muted" style="margin:0">
-        <a href="#hadiah">{{.StampEarlier}} hadiah dari kartu sebelumnya belum ditukar.</a>
-      </p>
+      </section>
+    {{else if .StampSearched}}
+      <section class="stamp-column">
+        <p class="muted">
+          Nomor itu belum terdaftar. Tulis stempel pertama dengan nama pelanggan di
+          bawah, dan akunnya dibuat sekalian — tidak ada OTP, tidak ada formulir.
+        </p>
+      </section>
     {{end}}
-  </div>
-{{else if .StampSearched}}
-  <p class="muted">
-    Nomor itu belum terdaftar. Tulis stempel pertama dengan nama pelanggan di
-    bawah, dan akunnya dibuat sekalian — tidak ada OTP, tidak ada formulir.
-  </p>
-{{end}}
 
-{{if .StampSearched}}
-  <h2>Tulis stempel</h2>
-  <div class="card">
-    <p class="small muted">
-      Nominal dibaca dari struk dan ditulis apa adanya. Satu stempel per kelipatan
-      penuh, dibulatkan ke bawah per transaksi — jadi Rp 88.500 mendapat 1 stempel
-      dan Rp 885.000 mendapat 19, bukan 20.
-    </p>
-    <form method="post" action="/stamps/purchase">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="phone" value="{{.StampQuery}}">
-      <div class="row">
-        <div class="field">
-          <label for="amount">Nominal dari struk (Rp)</label>
-          <input id="amount" name="amount" type="number" step="1" min="1" required
-                 class="tabular" placeholder="88500">
+    {{if .StampSearched}}
+      <section class="stamp-column">
+        <h2>Tulis stempel</h2>
+        <div class="card form-panel">
+          <p class="small muted">
+            Nominal dibaca dari struk dan ditulis apa adanya. Satu stempel per kelipatan
+            penuh, dibulatkan ke bawah per transaksi — jadi Rp 88.500 mendapat 1 stempel
+            dan Rp 885.000 mendapat 19, bukan 20.
+          </p>
+          <form method="post" action="/stamps/purchase">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <input type="hidden" name="phone" value="{{.StampQuery}}">
+            <div class="row">
+              <div class="field">
+                <label for="amount">Nominal dari struk (Rp)</label>
+                <input id="amount" name="amount" type="number" step="1" min="1" required
+                       class="tabular" placeholder="88500">
+              </div>
+              <div class="field">
+                <label for="reference">No. struk / pesanan (opsional)</label>
+                <input id="reference" name="reference" placeholder="mis. INV-0913-04">
+              </div>
+            </div>
+            {{if not .StampCard}}
+              <div class="field">
+                <label for="name">Nama (wajib untuk nomor baru)</label>
+                <input id="name" name="name" placeholder="mis. Isyara Hadza" required>
+              </div>
+            {{end}}
+            <button type="submit">Simpan stempel</button>
+          </form>
         </div>
-        <div class="field">
-          <label for="reference">No. struk / pesanan (opsional)</label>
-          <input id="reference" name="reference" placeholder="mis. INV-0913-04">
-        </div>
-      </div>
-      {{if not .StampCard}}
-        <div class="field">
-          <label for="name">Nama (wajib untuk nomor baru)</label>
-          <input id="name" name="name" placeholder="mis. Isyara Hadza" required>
-        </div>
-      {{end}}
-      <button type="submit">Simpan stempel</button>
-    </form>
+      </section>
+    {{end}}
   </div>
 {{end}}
 
 <h2>Stempel hari ini</h2>
 {{if .StampToday}}
-  <div class="card scroll-x">
-    <table>
+  <div class="scroll-x record-wrap">
+    <table class="data-table data-table--records">
       <thead>
         <tr><th>Jam</th><th>Nomor</th><th>Nominal</th><th>Stempel</th><th>Referensi</th><th>Operator</th><th></th></tr>
       </thead>
       <tbody>
         {{range .StampToday}}
           <tr>
-            <td class="tabular">{{clock .CreatedAt}}</td>
-            <td class="tabular">{{.Phone}}</td>
-            <td class="tabular">{{rupiah .AmountIDR}}</td>
-            <td class="tabular">+{{.Stamps}}</td>
-            <td class="reason muted">{{.ReferenceID}}</td>
-            <td class="tabular">{{.Operator}}</td>
-            <td>
+            <td class="tabular cell-primary" data-label="Jam">{{clock .CreatedAt}}</td>
+            <td class="tabular" data-label="Nomor">{{.Phone}}</td>
+            <td class="tabular" data-label="Nominal">{{rupiah .AmountIDR}}</td>
+            <td class="tabular" data-label="Stempel">+{{.Stamps}}</td>
+            <td class="reason muted" data-label="Referensi">{{.ReferenceID}}</td>
+            <td class="tabular" data-label="Operator">{{.Operator}}</td>
+            <td class="cell-actions">
               {{if .Voided}}
                 <span class="muted" title="{{.VoidReason}}">dibatalkan</span>
               {{else}}
@@ -179,7 +149,7 @@
                   <input type="hidden" name="csrf" value="{{$.CSRF}}">
                   <input type="hidden" name="phone" value="{{$.StampQuery}}">
                   <input type="hidden" name="purchase" value="{{.ID}}">
-                  <input name="reason" placeholder="alasan" required>
+                  <input name="reason" placeholder="alasan" aria-label="Alasan pembatalan" required>
                   <button class="danger" type="submit">Batalkan</button>
                 </form>
               {{end}}
@@ -195,7 +165,7 @@
     yang hadiahnya belum ditukar yang bisa dibatalkan.
   </p>
 {{else}}
-  <p class="muted">Belum ada stempel hari ini.</p>
+  <p class="empty">Belum ada stempel hari ini.</p>
 {{end}}
 
 <h2 id="hadiah">Hadiah menunggu</h2>
@@ -205,8 +175,8 @@
   {{else}}
     <p class="small muted">Semua {{len .StampRewards}} hadiah yang belum ditukar, terlama di atas.</p>
   {{end}}
-  <div class="card scroll-x">
-    <table class="gifts">
+  <div class="scroll-x record-wrap">
+    <table class="gifts data-table data-table--records data-table--gifts">
       <thead>
         <tr><th>Nama</th><th>Hadiah</th><th></th></tr>
       </thead>
@@ -217,7 +187,7 @@
             <td>{{.Label}}<br>
               {{if .Available}}<span class="state on">siap ditukar</span>{{else}}<span class="state off">bisa ditukar besok</span>{{end}}
             </td>
-            <td>
+            <td class="cell-actions">
               <form class="inline" method="post" action="/stamps/redeem">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="phone" value="{{.Phone}}">
@@ -232,9 +202,9 @@
   </div>
 {{else}}
   {{if .StampCard}}
-    <p class="muted">Nomor ini tidak punya hadiah yang menunggu.</p>
+    <p class="empty">Nomor ini tidak punya hadiah yang menunggu.</p>
   {{else}}
-    <p class="muted">Tidak ada hadiah yang menunggu.</p>
+    <p class="empty">Tidak ada hadiah yang menunggu.</p>
   {{end}}
 {{end}}
 

@@ -1,13 +1,15 @@
 {{define "google-map.html"}}
 {{template "head" .}}
 
-<h1>Hubungkan Google</h1>
+<header class="page-head">
+  <h1>Hubungkan Google</h1>
+  <p class="page-lede">
+    Masuk sebagai <strong class="tabular">{{.GoogleAccount | email}}</strong>.
+    Pilih kalender untuk tiap ruang yang dikelola akun ini.
+  </p>
+</header>
 {{template "messages" .}}
 
-<p>
-  Masuk sebagai <strong class="tabular">{{.GoogleAccount | email}}</strong>.
-  Pilih kalender untuk tiap ruang yang dikelola akun ini.
-</p>
 <p class="small muted">
   Menyimpan satu baris membagikan kalender itu ke
   <span class="tabular">{{.ServiceAccount | email}}</span> dengan izin “Make changes to
@@ -15,20 +17,20 @@
   lain dibiarkan saja — ulangi dari Pengaturan dengan akun itu.
 </p>
 
-<div class="scroll-x">
-  <table>
+<div class="scroll-x record-wrap">
+  <table class="data-table data-table--records">
     <thead>
-      <tr><th>Ruang</th><th>Kalender</th><th></th></tr>
+      <tr><th>Ruang</th><th>Kalender</th><th>Status</th></tr>
     </thead>
     <tbody>
       {{range .Calendars}}
         <tr>
-          <td>{{.Name}}<br><span class="small muted tabular">{{.Resource}}</span></td>
-          <td>
+          <td class="cell-primary" data-label="Ruang">{{.Name}}<br><span class="small muted tabular">{{.Resource}}</span></td>
+          <td class="cell-field" data-label="Kalender">
             <form class="cell-form" method="post" action="/settings/google/connect">
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
               <input type="hidden" name="resource" value="{{.Resource}}">
-              <select name="calendar_id">
+              <select name="calendar_id" aria-label="Kalender untuk {{.Name}}">
                 <option value="">— pilih kalender —</option>
                 {{range $.GoogleCalendars}}
                   {{/*
@@ -45,7 +47,7 @@
               <button class="secondary" type="submit">Hubungkan</button>
             </form>
           </td>
-          <td class="small">
+          <td class="small" data-label="Status">
             {{if .Calendar}}
               <span class="state on">terhubung</span><br>
               <span class="muted tabular">{{.Calendar}}</span>
@@ -59,10 +61,12 @@
   </table>
 </div>
 
-<form method="post" action="/settings/google/finish">
-  <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <button type="submit">Selesai</button>
-</form>
+<div class="actions">
+  <form method="post" action="/settings/google/finish">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Selesai</button>
+  </form>
+</div>
 <p class="small muted">
   Menutup sesi ini dan membuang izin Google. Izin juga hangus sendiri setelah
   15 menit.

@@ -1,69 +1,74 @@
 {{define "frames.html"}}
 {{template "head" .}}
 
-<h1>Frame</h1>
+<header class="page-head">
+  <h1>Frame</h1>
+  <p class="page-lede">Pantau frame yang dipakai booth sekarang, unggah frame baru, dan atur katalognya.</p>
+</header>
 
 {{template "messages" .}}
 
-<h2 style="margin-top:0">Di booth sekarang</h2>
-<p class="small muted">
-  Yang benar-benar dipilih pelanggan. Ini bukan isi katalog di bawah: booth
-  menjumlahkan desain bawaan aplikasinya dengan frame katalog yang terbit, jadi
-  daftar ini biasanya lebih panjang. Booth melapor tiap lima menit.
-</p>
-
-{{if not .Booths}}
-  <p class="muted">
-    Belum ada booth yang melapor. Booth yang versinya lama belum bisa melapor,
-    dan booth yang belum di-<em>enrol</em> tidak menghubungi server sama sekali —
-    keduanya tetap menjual seperti biasa.
+<div class="section-block">
+  <h2>Di booth sekarang</h2>
+  <p class="small muted">
+    Yang benar-benar dipilih pelanggan. Ini bukan isi katalog di bawah: booth
+    menjumlahkan desain bawaan aplikasinya dengan frame katalog yang terbit, jadi
+    daftar ini biasanya lebih panjang. Booth melapor tiap lima menit.
   </p>
-{{end}}
 
-{{range .Booths}}
-  <h3>{{.Outlet}} <span class="muted small tabular">({{len .Designs}} desain)</span></h3>
-  {{if .Silent}}
-    <p class="warn">
-      Laporan terakhir {{.Reported}}. Sudah lewat lima belas menit, jadi daftar
-      di bawah adalah kondisi terakhir yang diketahui, bukan kondisi sekarang.
+  {{if not .Booths}}
+    <p class="empty">
+      Belum ada booth yang melapor. Booth yang versinya lama belum bisa melapor,
+      dan booth yang belum di-<em>enrol</em> tidak menghubungi server sama sekali —
+      keduanya tetap menjual seperti biasa.
     </p>
-  {{else}}
-    <p class="small muted">Dilaporkan {{.Reported}}.</p>
   {{end}}
 
-  {{if not .Designs}}
-    <p class="error">Booth ini tidak menawarkan satu desain pun.</p>
-  {{end}}
-
-  <div class="frames">
-  {{range .Designs}}
-    <div class="card frame">
-      <div class="preview" style="aspect-ratio: {{.Width}} / {{.Height}}">
-        {{if .Art}}<img src="{{.Art}}" alt="Frame {{.Name}}" loading="lazy">{{end}}
-        {{$w := .Width}}{{$h := .Height}}
-        {{range $i, $c := .Cells}}
-          <span class="slot" style="{{slot $c $w $h}}">{{inc $i}}</span>
-        {{end}}
-      </div>
-
-      <p class="frame-name">{{.Name}}</p>
-      <p class="small muted" style="margin:0">
-        {{.Layout}} · {{len .Cells}} foto
-        <br>
-        {{if .FromCatalogue}}
-          dari katalog
-        {{else}}
-          bawaan aplikasi booth
-        {{end}}
+  {{range .Booths}}
+    <h3>{{.Outlet}} <span class="muted small tabular">({{len .Designs}} desain)</span></h3>
+    {{if .Silent}}
+      <p class="warn">
+        Laporan terakhir {{.Reported}}. Sudah lewat lima belas menit, jadi daftar
+        di bawah adalah kondisi terakhir yang diketahui, bukan kondisi sekarang.
       </p>
+    {{else}}
+      <p class="small muted">Dilaporkan {{.Reported}}.</p>
+    {{end}}
+
+    {{if not .Designs}}
+      <p class="error">Booth ini tidak menawarkan satu desain pun.</p>
+    {{end}}
+
+    <div class="frames">
+    {{range .Designs}}
+      <div class="card frame">
+        <div class="preview" style="aspect-ratio: {{.Width}} / {{.Height}}">
+          {{if .Art}}<img src="{{.Art}}" alt="Frame {{.Name}}" loading="lazy">{{end}}
+          {{$w := .Width}}{{$h := .Height}}
+          {{range $i, $c := .Cells}}
+            <span class="slot" style="{{slot $c $w $h}}">{{inc $i}}</span>
+          {{end}}
+        </div>
+
+        <p class="frame-name">{{.Name}}</p>
+        <p class="frame-meta">
+          {{.Layout}} · {{len .Cells}} foto
+          <br>
+          {{if .FromCatalogue}}
+            dari katalog
+          {{else}}
+            bawaan aplikasi booth
+          {{end}}
+        </p>
+      </div>
+    {{end}}
     </div>
   {{end}}
-  </div>
-{{end}}
+</div>
 
 <h2>Unggah frame baru</h2>
 
-<div class="card">
+<div class="card form-panel">
   <p class="small muted">
     Unggah PNG-nya saja. Ukuran lembar dibaca dari dimensi file, dan posisi foto
     dibaca dari area transparannya — jadi tidak ada koordinat yang perlu diketik,
@@ -74,7 +79,7 @@
     <div class="field">
       <label for="art">File frame (PNG transparan)</label>
       <input id="art" name="art" type="file" accept="image/png" required>
-      <p class="small muted" style="margin:.375rem 0 0">Kanvas: {{.Sheets}}.</p>
+      <p class="small muted field-help">Kanvas: {{.Sheets}}.</p>
     </div>
     <div class="row">
       <div class="field">
@@ -106,7 +111,7 @@
 <h2>Katalog <span class="muted small tabular">({{len .Frames}})</span></h2>
 
 {{if not .Frames}}
-  <p class="muted">Belum ada frame yang diunggah. Booth masih memakai desain bawaan.</p>
+  <p class="empty">Belum ada frame yang diunggah. Booth masih memakai desain bawaan.</p>
 {{end}}
 
 <div class="frames">
@@ -121,7 +126,7 @@
     </div>
 
     <p class="frame-name">{{.Name}}</p>
-    <p class="small muted" style="margin:0 0 .75rem">
+    <p class="frame-meta">
       {{if .Group}}{{.Group}} · {{end}}{{.Layout}} · {{len .Cells}} foto · {{kb .Bytes}} KB
       <br>{{season .}}
     </p>
@@ -140,20 +145,22 @@
       <p class="state off">Terbit — belum sampai di booth</p>
     {{end}}
 
-    <form method="post" action="/frames/{{.ID}}/publish">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      {{if .Published}}
-        <input type="hidden" name="publish" value="0">
-        <button class="secondary" type="submit">Tarik dari booth</button>
-      {{else}}
-        <input type="hidden" name="publish" value="1">
-        <button type="submit">Terbitkan</button>
-      {{end}}
-    </form>
+    <div class="frame-actions">
+      <form method="post" action="/frames/{{.ID}}/publish">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        {{if .Published}}
+          <input type="hidden" name="publish" value="0">
+          <button class="secondary" type="submit">Tarik dari booth</button>
+        {{else}}
+          <input type="hidden" name="publish" value="1">
+          <button type="submit">Terbitkan</button>
+        {{end}}
+      </form>
+    </div>
 
     <details>
       <summary class="small">Musim &amp; hapus</summary>
-      <form method="post" action="/frames/{{.ID}}/season" style="margin-top:.75rem">
+      <form method="post" action="/frames/{{.ID}}/season">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <div class="row">
           <div class="field">
@@ -167,7 +174,7 @@
         </div>
         <button class="secondary" type="submit">Simpan musim</button>
       </form>
-      <form method="post" action="/frames/{{.ID}}/delete" style="margin-top:.75rem">
+      <form method="post" action="/frames/{{.ID}}/delete">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <button class="danger" type="submit">Hapus frame</button>
       </form>

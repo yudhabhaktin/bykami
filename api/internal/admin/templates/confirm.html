@@ -3,7 +3,7 @@
 
 <h1>Konfirmasi</h1>
 
-<p class="muted">
+<p class="auth-lede">
   Kata sandi Anda sudah dikonfirmasi. Tidak ada yang berubah sampai Anda
   menekan tombol di bawah.
 </p>
@@ -11,7 +11,7 @@
 <div class="card">
   {{template "messages" .}}
 
-  <p style="margin:0 0 1rem">
+  <p class="confirm-meta">
     Tindakan: <strong>{{.ConfirmAction}}</strong><br>
     Operator: <strong>{{.ReauthLabel}}</strong>
   </p>
@@ -29,7 +29,7 @@
     <button type="submit">Jalankan</button>
   </form>
 
-  <p class="small muted" style="margin-top:1rem">
+  <p class="auth-help">
     Konfirmasi ini hanya berlaku sebentar. Kalau kedaluwarsa, ulangi dari
     halaman Operator.
   </p>
