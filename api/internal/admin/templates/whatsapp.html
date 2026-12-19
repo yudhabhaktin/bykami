@@ -1,0 +1,97 @@
+{{define "whatsapp.html"}}
+{{template "head" .}}
+{{$v := .WhatsApp}}
+<header class="page-head"><h1>{{if $v.Pair}}Penautan WhatsApp{{else}}WhatsApp{{end}}</h1></header>
+{{template "messages" .}}
+{{if $v.Pair}}
+<section class="card">
+{{if eq $v.State "qr"}}
+  <h2>Pindai dengan ponsel pengirim.</h2>
+  <ol>
+    <li>Buka WhatsApp di ponsel nomor bykami.</li>
+    <li>Ketuk ⋮ atau Setelan/Pengaturan → <strong>Perangkat tertaut</strong> → <strong>Tautkan perangkat</strong>.</li>
+    <li>Arahkan kamera ke kode ini.</li>
+  </ol>
+  <img src="{{$v.QR}}" alt="Kode QR WhatsApp" style="max-width:100%">
+  <p><em>Kode berganti sekitar setiap 20 detik dan halaman ini diperbarui otomatis. Sesi penautan berakhir pukul {{clock $v.PairUntil}}.</em></p>
+{{else if eq $v.State "preparing"}}
+  <h2>Menyiapkan kode QR…</h2>
+  <p>Sesi penautan berakhir pukul {{clock $v.PairUntil}}.</p>
+{{else if eq $v.State "expired"}}
+  <h2>Kode QR kedaluwarsa karena belum dipindai.</h2>
+  <form method="post" action="/whatsapp/connect">{{template "fleet-csrf" .}}<button>Mulai ulang</button></form>
+{{else if eq $v.State "exhausted"}}
+  <h2>Sudah 3 kali dimulai ulang.</h2>
+  <p><a href="/whatsapp">Kembali ke halaman WhatsApp</a> untuk mencoba lagi.</p>
+{{else if eq $v.State "unreachable"}}
+  <h2>Layanan WhatsApp tidak dapat dihubungi.</h2>
+  <p>Mencoba lagi…</p>
+{{else if eq $v.State "rejected"}}
+  <h2>Token WhatsApp ditolak layanan.</h2>
+  <p>Periksa <code>WUZAPI_TOKEN</code> di server dan pastikan pengguna WuzAPI sudah dibuat.</p>
+{{else if eq $v.State "no-window"}}
+  <h2>Tidak ada sesi penautan aktif untuk Anda.</h2>
+  <p>Mulai dari <a href="/whatsapp">halaman WhatsApp</a>.</p>
+{{end}}
+</section>
+{{else}}
+<section class="card">
+<h2>Pengirim WhatsApp</h2>
+{{if eq $v.State "s0"}}
+<p><strong>Pengirim WhatsApp belum dikonfigurasi.</strong> Pengiriman galeri lewat WhatsApp nonaktif: booth tidak dapat mengantrekan nomor pelanggan. Minta admin server mengisi <code>WUZAPI_URL</code> dan <code>WUZAPI_TOKEN</code>, lalu memulai ulang layanan.</p>
+{{else if eq $v.State "s1"}}
+<p><strong>Layanan WhatsApp tidak dapat dihubungi.</strong> Pesan galeri tetap di antrean dan dikirim setelah layanan pulih.</p>
+{{if $v.Detail}}<p>{{$v.Detail}}</p>{{end}}
+<a href="/whatsapp">Periksa lagi</a>
+{{else if eq $v.State "s1b"}}
+<p><strong>Token WhatsApp ditolak layanan.</strong> Periksa <code>WUZAPI_TOKEN</code> di server dan pastikan pengguna WuzAPI sudah dibuat.</p>
+{{else if eq $v.State "s2"}}
+<p><strong>WhatsApp belum tertaut.</strong> Pesan galeri ditahan sampai nomor pengirim ditautkan.</p>
+<form method="post" action="/whatsapp/connect">{{template "fleet-csrf" .}}{{template "fleet-password" .}} <button>Tautkan WhatsApp</button></form>
+{{else if eq $v.State "s3"}}
+<p><strong>Penautan sedang berlangsung.</strong></p>
+{{if $v.OwnWindow}}<p><a href="/whatsapp/pair">Buka kode QR</a></p>{{else}}<p>Operator lain sedang menautkan WhatsApp.</p>{{end}}
+{{else if eq $v.State "s4"}}
+<p><strong>{{if $v.PhoneDigits}}Tertaut ke +{{$v.PhoneDigits}}.{{else}}Tertaut.{{end}}</strong> Pesan galeri dikirim dari nomor ini.</p>
+<form method="post" action="/whatsapp/logout">{{template "fleet-csrf" .}}{{template "fleet-password" .}} <button>Putuskan tautan</button></form>
+{{else if eq $v.State "s5"}}
+<p><strong>Terputus dari WhatsApp.</strong>{{if $v.PhoneDigits}} Nomor +{{$v.PhoneDigits}} masih tersimpan.{{end}} Layanan biasanya menyambung ulang sendiri dalam satu menit.</p>
+<form method="post" action="/whatsapp/connect">{{template "fleet-csrf" .}}{{template "fleet-password" .}} <button>Sambungkan ulang</button></form>
+{{end}}
+</section>
+<section class="card">
+<h2>Antrean pengiriman</h2>
+<p>{{$v.Stats.Queued}} menunggu · {{$v.Stats.Sent24h}} terkirim · {{$v.Stats.Failed24h}} gagal (24 jam terakhir){{if not $v.LastSent.IsZero}} · terakhir terkirim {{clock $v.LastSent}} WIB{{end}}</p>
+</section>
+<section class="card">
+<h2>Pesan galeri WhatsApp</h2>
+{{if $v.Template.Version}}<p>Versi {{$v.Template.Version}} · disimpan oleh {{$v.Template.By}}, {{tanggal $v.Template.At}}</p>{{else}}<p>Memakai pesan bawaan.</p>{{end}}
+{{if $v.ShowPreview}}<p>Pratinjau:</p><pre style="white-space:pre-wrap">{{$v.Preview}}</pre>{{end}}
+<form method="post" action="/whatsapp/template">
+{{template "fleet-csrf" .}}
+<label>Isi pesan<textarea style="width:100%" rows="5" maxlength="1000" name="body">{{$v.Body}}</textarea></label>
+<p>Wajib memuat <code>{link}</code> tepat satu kali. Maksimal 1000 karakter. Tanpa tautan lain. *tebal* dan _miring_ diformat oleh WhatsApp.</p>
+{{template "fleet-password" .}} <button>Simpan pesan</button>
+<button name="preview" value="1" formnovalidate>Pratinjau</button>
+</form>
+<form method="post" action="/whatsapp/template">
+{{template "fleet-csrf" .}}
+<input type="hidden" name="body" value="{{$v.Default}}">
+{{template "fleet-password" .}} <button>Kembalikan ke pesan bawaan</button>
+</form>
+<details><summary>5 versi terakhir</summary>
+{{range $v.History}}<details><summary>Versi {{.Version}} · {{.By}} · {{tanggal .At}}</summary><pre style="white-space:pre-wrap">{{.Body}}</pre></details>{{else}}<p>Belum ada versi tersimpan.</p>{{end}}
+</details>
+</section>
+{{if eq $v.State "s4"}}
+<section class="card" id="uji">
+<h2>Kirim pesan uji</h2>
+<p>Mengirim pesan tersimpan ke satu nomor dengan tautan contoh <code>https://gallery.bykami.id/g/contoh</code> (tautan ini tidak bisa dibuka). Maksimal 1 pesan per 30 detik dan 20 per hari.</p>
+<form method="post" action="/whatsapp/test">{{template "fleet-csrf" .}}
+<label>Nomor WhatsApp (08… atau +62…) <input type="tel" name="phone" required></label> <button>Kirim pesan uji</button>
+</form>
+</section>
+{{end}}
+{{end}}
+{{template "foot" .}}
+{{end}}

@@ -338,9 +338,9 @@ for every local user:
 ```yaml
 # r2vars.yml, mode 0600, gitignored
 app_r2_enabled: true
-app_r2_endpoint: "https://<account>.r2.cloudflarestorage.com"
-app_r2_access_key_id: "..."
-app_r2_secret_access_key: "..."
+app_backup_r2_endpoint: "https://<account>.r2.cloudflarestorage.com"
+app_backup_r2_access_key_id: "..."
+app_backup_r2_secret_access_key: "..."
 ```
 
 ```bash
@@ -551,3 +551,30 @@ hostname to resolve to anything.
 4. Only then remove the port 22 ingress rule from the security group
 
 Closing 22 before step 3 leaves a box reachable only through the VNC console.
+
+### Booth API environment
+
+Keep secrets in the owner's private local `booth.vars.yml` and pass it
+with `-e @booth.vars.yml`. Encode each entire public PEM file as standard
+base64 on one line. All booth settings below default to empty strings.
+
+**Before upgrading with off-box backups enabled**, rename existing backup
+variables from `app_r2_` to `app_backup_r2_` for `endpoint`, `bucket`,
+`access_key_id` and `secret_access_key`. The backup bucket still defaults
+to `bykami-backups`. Keep `app_r2_enabled`, retention and budget unchanged.
+Use separate gallery credentials and a separate bucket for the API.
+
+| Role variable | API environment | Purpose |
+| --- | --- | --- |
+| `app_booth_release_pubkey_b64` | `BOOTH_RELEASE_PUBKEY` | Release verification key |
+| `app_booth_vendor_pubkey_b64` | `BOOTH_VENDOR_PUBKEY` | Vendor verification key |
+| `app_booth_min_version` | `BOOTH_MIN_VERSION` | Minimum booth version |
+| `app_booth_release_repo` | `BOOTH_RELEASE_REPO` | GitHub owner/repository |
+| `app_wuzapi_url` | `WUZAPI_URL` | Private WhatsApp gateway |
+| `app_wuzapi_token` | `WUZAPI_TOKEN` | Gateway user token |
+| `app_r2_endpoint` | `R2_ENDPOINT` | Gallery storage endpoint |
+| `app_r2_bucket` | `R2_BUCKET` | Private gallery bucket |
+| `app_r2_access_key_id` | `R2_ACCESS_KEY_ID` | Gallery access key ID |
+| `app_r2_secret_access_key` | `R2_SECRET_ACCESS_KEY` | Gallery secret key |
+| `app_r2_region` | `R2_REGION` | Storage signing region |
+| `app_gallery_base_url` | `GALLERY_BASE_URL` | Public gallery origin |
