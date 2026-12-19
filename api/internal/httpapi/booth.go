@@ -1,9 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"errors"
+	"github.com/bhaktiyudha/bykami/api/internal/booths"
+	"github.com/bhaktiyudha/bykami/api/internal/releases"
 	"io"
 	"net/http"
 	"strings"
@@ -11,20 +15,6 @@ import (
 
 	"github.com/bhaktiyudha/bykami/api/internal/frames"
 )
-
-// The booth sync surface.
-//
-// A booth is not a user. It has no phone, cannot receive a one-time code, and
-// runs unattended in a shop — so it authenticates with a shared secret from its
-// environment file rather than through identity. That is a different trust
-// level and it gets a different, deliberately tiny, surface: two read-only
-// routes that serve published frame artwork and nothing else.
-//
-// One secret for every booth rather than one each. With a single outlet, per-
-// booth tokens would be a table, an enrolment flow and a revocation story built
-// for a fleet that does not exist; what they would buy is the ability to revoke
-// one booth without touching the others. When there is a second outlet that
-// becomes worth having — and the note in agent/README.md says so.
 
 // boothManifest is what a booth polls for. Deliberately not the artwork: a
 // booth checks in every few minutes and almost always finds nothing changed, so
@@ -143,6 +133,13 @@ func (a *API) boothReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if b := current(r); b.ID != "" {
+		if req.Outlet != "" && req.Outlet != b.Outlet.Code {
+			a.fail(w, 409, "outlet mismatch")
+			return
+		}
+		req.Outlet = b.Outlet.Code
+	}
 	designs := make([]frames.Design, 0, len(req.Templates))
 	for _, t := range req.Templates {
 		designs = append(designs, frames.Design{
@@ -214,30 +211,46 @@ type boothReportResponse struct {
 	Want []string `json:"want"`
 }
 
-// booth admits a request carrying the booth token.
-//
-// Constant-time comparison of a hash rather than of the tokens themselves: the
-// hash is fixed width, so the comparison cannot leak the secret's length, and
-// subtle.ConstantTimeCompare on differing lengths returns early anyway.
-func (a *API) booth(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if len(a.boothToken) == 0 {
-			// No token configured means the sync surface does not exist, not
-			// that it is open. Same shape as authEnabled: a box nobody switched
-			// on cannot be reached.
-			a.fail(w, http.StatusServiceUnavailable, "booth sync is not configured")
-			return
-		}
+type boothKey struct{}
 
-		presented, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="booth"`)
-			a.fail(w, http.StatusUnauthorized, "booth token required")
-			return
+func current(r *http.Request) booths.Booth {
+	b, _ := r.Context().Value(boothKey{}).(booths.Booth)
+	return b
+}
+
+func (a *API) booth(h http.HandlerFunc, legacy, recovery bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Bykami-Server-Time", time.Now().UTC().Format(time.RFC3339))
+		v := r.Header.Get("Bykami-Booth-Version")
+		if v == "" {
+			a.log.Info("legacy agent", "route", r.Pattern)
 		}
-		sum := sha256.Sum256([]byte(presented))
-		if subtle.ConstantTimeCompare(sum[:], a.boothToken) != 1 {
-			a.fail(w, http.StatusUnauthorized, "booth token required")
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		sum := sha256.Sum256([]byte(token))
+		shared := ok && subtle.ConstantTimeCompare(sum[:], a.boothToken) == 1
+		if !legacy || !shared {
+			var b booths.Booth
+			if ok && !shared && token != "" && a.fleet != nil {
+				var err error
+				b, err = a.fleet.Authenticate(r.Context(), token, r.Header.Get("Bykami-Booth-Component"))
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					a.internal(w, "booth auth", err)
+					return
+				}
+			}
+			if b.ID == "" {
+				if legacy && len(a.boothToken) == 0 {
+					a.fail(w, 503, "booth sync is not configured")
+					return
+				}
+				w.Header().Set("WWW-Authenticate", `Bearer realm="booth"`)
+				a.fail(w, 401, "booth token required")
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), boothKey{}, b))
+		}
+		if !recovery && a.fleet != nil && releases.Below(v, a.fleet.MinVersion) {
+			a.write(w, 426, map[string]string{"error": "booth update required", "code": "upgrade_required"})
 			return
 		}
 		h(w, r)

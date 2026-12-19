@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/bhaktiyudha/bykami/api/internal/booking"
+	"github.com/bhaktiyudha/bykami/api/internal/booths"
 	"github.com/bhaktiyudha/bykami/api/internal/frames"
 	"github.com/bhaktiyudha/bykami/api/internal/identity"
 	"github.com/bhaktiyudha/bykami/api/internal/instagram"
@@ -78,6 +79,7 @@ type API struct {
 	// when none is configured. The hash rather than the secret so that a heap
 	// dump or a stray log of this struct does not carry the token itself.
 	boothToken []byte
+	fleet      *booths.Fleet
 
 	// authEnabled gates every auth route. False is the safe default and the
 	// production setting today: infrastructure.md holds the trial box to
@@ -123,9 +125,8 @@ type Config struct {
 	// AuthEnabled false leaves /healthz working and every auth route answering
 	// 503, which is the deployed configuration today.
 	AuthEnabled bool
-	// BoothToken is the shared secret booths present, in plain text. Empty leaves
-	// the sync routes answering 503 — the same shape as AuthEnabled, so a box
-	// nobody configured cannot serve a catalogue.
+	Fleet       *booths.Fleet
+	// BoothToken enables legacy frame sync.
 	BoothToken string
 	// BookingOrigins are extra CORS origins for the booking routes, for local
 	// development. Empty in production.
@@ -137,9 +138,9 @@ func New(cfg Config) http.Handler {
 	a := &API{
 		identity: cfg.Identity, loyalty: cfg.Loyalty, frames: cfg.Frames,
 		membership: cfg.Membership,
-		booths:     cfg.Booths,
-		booking:    cfg.Booking,
-		instagram:  cfg.Instagram, instagramAccount: cfg.InstagramAccount,
+		booths:     cfg.Booths, fleet: cfg.Fleet,
+		booking:   cfg.Booking,
+		instagram: cfg.Instagram, instagramAccount: cfg.InstagramAccount,
 		health: cfg.Health, log: cfg.Log, authEnabled: cfg.AuthEnabled,
 		bookingOrigins: cfg.BookingOrigins,
 	}
@@ -164,18 +165,20 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET /v1/me", a.authenticated(a.me))
 	mux.HandleFunc("GET /v1/me/loyalty", a.authenticated(a.statement))
 
-	// The booth sync surface. Read-only, and gated by a shared secret rather
-	// than a session — see booth.go for why a booth is not a user.
-	mux.HandleFunc("GET /v1/booth/frames", a.booth(a.boothFrames))
-	mux.HandleFunc("GET /v1/booth/frames/{id}", a.booth(a.boothArtwork))
-
-	// And the booth saying what it ended up with, which is not the same list:
-	// it also holds the designs built into the agent binary and whatever is in
-	// that machine's -templates folder. Write-only from the booth's side and
-	// read only by the console — see booth.go for why it is authority for
-	// nothing.
-	mux.HandleFunc("POST /v1/booth/templates", a.booth(a.boothReport))
-	mux.HandleFunc("PUT /v1/booth/templates/art/{sha256}", a.booth(a.boothArtworkUpload))
+	// Only these four paths admit the legacy shared bearer.
+	mux.HandleFunc("GET /v1/booth/frames", a.booth(a.boothFrames, true, false))
+	mux.HandleFunc("GET /v1/booth/frames/{id}", a.booth(a.boothArtwork, true, false))
+	mux.HandleFunc("POST /v1/booth/templates", a.booth(a.boothReport, true, false))
+	mux.HandleFunc("PUT /v1/booth/templates/art/{sha256}", a.booth(a.boothArtworkUpload, true, false))
+	if a.fleet != nil {
+		mux.HandleFunc("POST /v1/booth/enroll", a.enroll)
+		mux.HandleFunc("POST /v1/booth/heartbeat", a.booth(a.heartbeat, false, true))
+		mux.HandleFunc("GET /v1/booth/config", a.booth(a.config, false, false))
+		mux.HandleFunc("POST /v1/booth/events", a.booth(a.events, false, false))
+		mux.HandleFunc("POST /v1/booth/diagnostics", a.booth(a.diagnostics, false, false))
+		mux.HandleFunc("GET /v1/booth/releases/stable", a.stable)
+		mux.HandleFunc("GET /v1/booth/vendor/{name}/{version}", a.booth(a.vendor, false, true))
+	}
 
 	// The social mirror. Public on purpose — see social.go: it is a copy of
 	// content that is already public, fetched by the browser of anyone reading
