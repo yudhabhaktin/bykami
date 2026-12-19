@@ -19,7 +19,7 @@
     <ul class="small master-confirm-list">
       <li>Berlaku untuk booking baru mulai sekarang.</li>
       <li>{{if $cp.UpcomingBookings}}{{$cp.UpcomingBookings}} booking mendatang{{else}}Booking yang sudah ada{{end}} tetap memakai harga saat booking.</li>
-      <li>Website depan ikut berubah dalam ±3–5 menit.</li>
+      <li>{{if .DirectPublish}}Website depan biasanya diperbarui otomatis dalam ±3–5 menit.{{else}}Website depan ikut berubah otomatis dalam beberapa menit.{{end}}</li>
     </ul>
     {{if $cp.ReasonInput}}<p class="small muted">Alasan: {{$cp.ReasonInput}}</p>{{end}}
     <form method="post" action="/master-data/packages/{{$cp.PackageID}}">
@@ -71,7 +71,26 @@
 <section class="section-block" id="paket-harga">
   <div class="section-head">
     <h2>Paket &amp; harga</h2>
-    <span class="small muted tabular">revisi #{{.PricingRevision}}</span>
+  </div>
+  <div class="card">
+    <h3>Status website</h3>
+    <p class="tabular">Admin memakai revisi #{{.PricingRevision}}.</p>
+    <p>
+      {{if not .WebsiteRevision}}
+        Revisi website belum terbaca — coba lagi sebentar.
+      {{else if eq .WebsiteRevision .PricingRevision}}
+        Website sudah memakai revisi #{{.WebsiteRevision}}.
+      {{else}}
+        Website masih revisi #{{.WebsiteRevision}} — {{if .DirectPublish}}sedang diperbarui (biasanya ±3–5 menit).{{else}}sinkronisasi otomatis dijadwalkan setiap 5 menit.{{end}}
+      {{end}}
+    </p>
+    {{if .CanManage}}
+      {{if not .DirectPublish}}<p class="small muted">Penerbitan langsung belum dikonfigurasi. Website mengikuti sinkronisasi otomatis.</p>{{end}}
+      <form method="post" action="/master-data/publish">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit" class="secondary">Terbitkan ulang</button>
+      </form>
+    {{end}}
   </div>
   <p class="small muted">
     Nama dan deskripsi paket berlaku untuk semua ruangan. Harga, satuan, dan
