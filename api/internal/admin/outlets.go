@@ -60,7 +60,7 @@ func (c *Console) outletRoutes(mux *http.ServeMux) {
 }
 
 func (c *Console) outlets(w http.ResponseWriter, r *http.Request, op string) {
-	p := page{Title: "Outlet", Operator: op, CanManage: true, CSRF: csrfToken(r), Error: r.URL.Query().Get("err")}
+	p := page{Title: "Outlet", Operator: op, CanManage: true, CSRF: csrfToken(r), Error: r.URL.Query().Get("err"), AbsensiTab: "outlet"}
 	if r.URL.Query().Get("ok") == "1" {
 		p.Notice = "Perubahan tersimpan."
 	}
