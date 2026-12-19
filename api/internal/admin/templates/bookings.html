@@ -36,9 +36,12 @@
             <tr>
               <td class="cell-primary" data-label="Ruang">{{.Resource}}</td>
               <td class="small muted" data-label="Google">{{if .Calendar}}{{.Calendar}}{{else}}— belum terhubung{{end}}</td>
-              <td class="small tabular" data-label="Sinkron">{{if .Synced}}{{.Synced}}{{else}}belum pernah{{end}}</td>
-              <td class="small" data-label="Status">
-                {{if .Error}}<span class="state danger">gagal: {{.Error}}</span>
+              <td class="small tabular" data-label="Sinkron">
+                {{if .Synced}}{{.Synced}}{{else}}belum pernah{{end}}
+                {{if .Error}}<br><span class="muted">{{.Error}}</span>{{end}}
+              </td>
+              <td class="small cell-status" data-label="Status">
+                {{if .Error}}<span class="state danger">gagal</span>
                 {{else if .Stale}}<span class="state warn">tertunda</span>
                 {{else if .Synced}}<span class="state on">aktif</span>{{end}}
               </td>
@@ -60,7 +63,7 @@
           Everything after them is who is coming and whether the booking landed.
         */}}
         <tr>
-          <th>Jam</th><th>Paket</th><th>Background</th><th>Nama</th><th>Orang</th>
+          <th>Jam</th><th>Nama</th><th>Paket</th><th>Background</th><th>Orang</th>
           <th>WhatsApp</th><th>Kalender</th><th>Status</th><th></th>
         </tr>
       </thead>
@@ -68,6 +71,7 @@
         {{range .Bookings}}
           <tr>
             <td class="tabular cell-primary" data-label="Jam">{{clock .StartsAt}}–{{clock .EndsAt}}</td>
+            <td class="cell-secondary" data-label="Nama">{{.Name}}</td>
             <td data-label="Paket">{{.ServiceID}}</td>
             {{/*
               An em dash rather than an empty cell for a package that offers no
@@ -75,7 +79,6 @@
               thing an operator must not conclude here.
             */}}
             <td data-label="Background">{{if .Backdrop}}{{.Backdrop}}{{else}}<span class="muted">—</span>{{end}}</td>
-            <td data-label="Nama">{{.Name}}</td>
             <td class="tabular" data-label="Orang">{{.Headcount}}</td>
             <td class="tabular" data-label="WhatsApp"><a href="https://wa.me/{{wa .Phone}}">{{.Phone}}</a></td>
             {{/*
@@ -85,7 +88,7 @@
               look at the sync row above.
             */}}
             <td class="small" data-label="Kalender">{{if .GCalEventID}}<span class="state on">tersimpan</span>{{else}}<span class="state off">belum</span>{{end}}</td>
-            <td class="small" data-label="Status">
+            <td class="small cell-status" data-label="Status">
               {{if eq .Status "cancelled"}}<span class="state off">dibatalkan</span>
               {{else}}<span class="state on">aktif</span>{{end}}
             </td>

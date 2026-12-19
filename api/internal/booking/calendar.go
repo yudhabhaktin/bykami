@@ -45,6 +45,55 @@ func (d *Desk) Resources(ctx context.Context) ([]Resource, error) {
 	return out, rows.Err()
 }
 
+// CalendarResources lists the active resources that actually have an online
+// bookable package. Fotografer is chat-only: it has no time slots, so polling a
+// Google calendar for it would invent busy ranges for times it never sells, and
+// requiring a calendar for it would leave the console's readiness checklist
+// permanently unfinished. The resource list, calendar worker, settings checklist,
+// health table and Google mapping all share this boundary.
+func (d *Desk) CalendarResources(ctx context.Context) ([]Resource, error) {
+	rows, err := d.db.QueryContext(ctx,
+		`SELECT r.id, r.name, r.google_calendar_id FROM booking_resources r
+		 WHERE r.active = 1
+		   AND EXISTS (
+		     SELECT 1 FROM booking_services s
+		     WHERE s.resource_id = r.id AND s.active = 1 AND s.booking_mode = 'web'
+		   )
+		 ORDER BY r.id`)
+	if err != nil {
+		return nil, fmt.Errorf("booking: calendar resources: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]Resource, 0, 8)
+	for rows.Next() {
+		var r Resource
+		if err := rows.Scan(&r.ID, &r.Name, &r.GoogleCalendarID); err != nil {
+			return nil, fmt.Errorf("booking: calendar resources: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// IsCalendarResource reports whether one resource accepts calendar sync.
+func (d *Desk) IsCalendarResource(ctx context.Context, id string) (bool, error) {
+	var ok bool
+	err := d.db.QueryRowContext(ctx,
+		`SELECT EXISTS (
+		   SELECT 1 FROM booking_resources r
+		   WHERE r.id = ? AND r.active = 1
+		     AND EXISTS (
+		       SELECT 1 FROM booking_services s
+		       WHERE s.resource_id = r.id AND s.active = 1 AND s.booking_mode = 'web'
+		     )
+		 )`, id).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("booking: calendar resource: %w", err)
+	}
+	return ok, nil
+}
+
 // ReplaceBusy swaps in a fresh set of busy ranges for one resource.
 //
 // Wholesale rather than incremental, in one transaction. A range the owner
@@ -117,6 +166,10 @@ func (d *Desk) SyncState(ctx context.Context) ([]Sync, error) {
 		 FROM booking_resources r
 		 LEFT JOIN booking_calendar_sync s ON s.resource_id = r.id
 		 WHERE r.active = 1
+		   AND EXISTS (
+		     SELECT 1 FROM booking_services sv
+		     WHERE sv.resource_id = r.id AND sv.active = 1 AND sv.booking_mode = 'web'
+		   )
 		 ORDER BY r.id`)
 	if err != nil {
 		return nil, fmt.Errorf("booking: sync state: %w", err)
@@ -224,6 +277,14 @@ func (d *Desk) ForgetEvent(ctx context.Context, bookingID string) error {
 // shows what came back, rather than pretending to validate here.
 func (d *Desk) SetCalendar(ctx context.Context, resourceID, calendarID string) error {
 	calendarID = strings.TrimSpace(calendarID)
+
+	ok, err := d.IsCalendarResource(ctx, resourceID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotCalendarResource, resourceID)
+	}
 
 	// A calendar id is an email address or the `…@group.calendar.google.com` form
 	// of one. Rejecting a value with no "@" catches the mistake somebody actually

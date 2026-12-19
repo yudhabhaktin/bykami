@@ -93,6 +93,10 @@ var (
 	ErrBackdropUnknown = errors.New("booking: that background is not offered with that package")
 	// ErrBadCalendarID means the value is not the shape of a Google Calendar id.
 	ErrBadCalendarID = errors.New("booking: not a calendar id")
+	// ErrNotCalendarResource means the resource has no online-bookable service, so
+	// it has no calendar to poll or share. Chat-only rows (Fotografer) are agreed
+	// over WhatsApp and must stay out of the calendar checklist and mapping flow.
+	ErrNotCalendarResource = errors.New("booking: resource has no online booking calendar")
 )
 
 // Resource is something that can be occupied at one instant — a photobox, a

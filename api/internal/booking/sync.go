@@ -143,7 +143,7 @@ func (w *Worker) Run(ctx context.Context) {
 // An error comes back only when the database itself could not be read, which is
 // not a condition retrying helps.
 func (w *Worker) Sync(ctx context.Context) error {
-	resources, err := w.desk.Resources(ctx)
+	resources, err := w.desk.CalendarResources(ctx)
 	if err != nil {
 		return err
 	}
@@ -193,6 +193,14 @@ func (w *Worker) mirror(ctx context.Context) {
 			continue
 		}
 		if resource.GoogleCalendarID == "" {
+			continue
+		}
+		eligible, err := w.desk.IsCalendarResource(ctx, resource.ID)
+		if err != nil {
+			w.log.Error("booking: check calendar resource", "booking", b.ID, "err", err)
+			continue
+		}
+		if !eligible {
 			continue
 		}
 		svc, err := w.desk.Service(ctx, b.ServiceID)
