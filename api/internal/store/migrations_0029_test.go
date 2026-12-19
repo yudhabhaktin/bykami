@@ -42,4 +42,46 @@ INSERT INTO bookings(id,resource_id,service_id,starts_at,ends_at,headcount,name,
 			t.Errorf("%s: %v", q, err)
 		}
 	}
+	if _, err := db.Exec("DELETE FROM attendance_logs"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DELETE FROM attendance_users WHERE id='u'"); err != nil {
+		t.Fatal(err)
+	}
+	var grants int
+	if err := db.QueryRow("SELECT COUNT(*) FROM outlet_grants").Scan(&grants); err != nil || grants != 0 {
+		t.Fatalf("person delete did not cascade grants: %d, %v", grants, err)
+	}
+}
+
+func TestOutletGrantsFreshDatabase(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for label, query := range map[string]string{
+		"outlet_grants table":      "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='outlet_grants'",
+		"outlet_grants columns":    "SELECT COUNT(*) FROM pragma_table_info('outlet_grants') WHERE name IN ('person_id','outlet_id','app','role','granted_by','granted_at')",
+		"booking_resources column": "SELECT COUNT(*) FROM pragma_table_info('booking_resources') WHERE name='outlet_id' AND \"notnull\"=0",
+		"outlet grants index":      "SELECT COUNT(*) FROM sqlite_schema WHERE type='index' AND name='idx_outlet_grants_outlet'",
+		"room outlet index":        "SELECT COUNT(*) FROM sqlite_schema WHERE type='index' AND name='idx_booking_resources_outlet'",
+		"grant person cascade":     "SELECT COUNT(*) FROM pragma_foreign_key_list('outlet_grants') WHERE \"table\"='attendance_users' AND \"from\"='person_id' AND on_delete='CASCADE'",
+		"grant outlet restrict":    "SELECT COUNT(*) FROM pragma_foreign_key_list('outlet_grants') WHERE \"table\"='outlets' AND \"from\"='outlet_id' AND on_delete='RESTRICT'",
+		"room outlet foreign key":  "SELECT COUNT(*) FROM pragma_foreign_key_list('booking_resources') WHERE \"table\"='outlets' AND \"from\"='outlet_id'",
+		"migration recorded":       "SELECT COUNT(*) FROM schema_migrations WHERE name='migrations/0029_outlet_grants.sql'",
+	} {
+		want := 1
+		if label == "outlet_grants columns" {
+			want = 6
+		}
+		var n int
+		if err := db.QueryRow(query).Scan(&n); err != nil || n != want {
+			t.Errorf("%s = %d, want %d (%v)", label, n, want, err)
+		}
+	}
+	var grants int
+	if err := db.QueryRow("SELECT COUNT(*) FROM outlet_grants").Scan(&grants); err != nil || grants != 0 {
+		t.Fatalf("fresh grants = %d, %v", grants, err)
+	}
 }

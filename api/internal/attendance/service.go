@@ -458,12 +458,13 @@ var (
 // UserInput is the admin's create/update payload. Pointers so a PATCH can omit
 // a field instead of zeroing it.
 type UserInput struct {
-	Email        *string   `json:"email"`
-	FullName     *string   `json:"full_name"`
-	EmployeeCode *string   `json:"employee_code"`
-	Role         *string   `json:"role"`
-	Status       *string   `json:"status"`
-	OutletIDs    *[]string `json:"outlet_ids"`
+	ConsoleOutlets []string  `json:"-"`
+	Email          *string   `json:"email"`
+	FullName       *string   `json:"full_name"`
+	EmployeeCode   *string   `json:"employee_code"`
+	Role           *string   `json:"role"`
+	Status         *string   `json:"status"`
+	OutletIDs      *[]string `json:"outlet_ids"`
 	// ShiftIDs assigns particular shifts (each covers its outlet). When it
 	// is omitted but OutletIDs is sent, the legacy outlet selection expands
 	// to every shift of those outlets.
@@ -570,6 +571,7 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID string, in Use
 	if err != nil {
 		return User{}, err
 	}
+	original := u
 	oldRole, oldStatus := u.Role, u.Status
 	if in.Email != nil {
 		email := strings.ToLower(strings.TrimSpace(*in.Email))
@@ -639,6 +641,14 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID string, in Use
 		return User{}, err
 	}
 	defer tx.Rollback()
+	if in.ConsoleOutlets != nil {
+		if in.Email != nil || in.Role != nil || in.OutletIDs != nil {
+			return User{}, ErrStaffScope
+		}
+		if err := checkStaffScope(ctx, tx, original, in.ConsoleOutlets, in.Status != nil); err != nil {
+			return User{}, err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE attendance_users
 		   SET email = ?, full_name = ?, employee_code = NULLIF(?, ''), role = ?, status = ?,
@@ -658,7 +668,11 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID string, in Use
 			return User{}, err
 		}
 	}
-	if assignmentsChanged {
+	if assignmentsChanged && in.ConsoleOutlets != nil {
+		if err := replaceScopedShifts(ctx, tx, u.ID, in.ConsoleOutlets, shiftIDs); err != nil {
+			return User{}, err
+		}
+	} else if assignmentsChanged {
 		if err := replaceShiftAssignments(ctx, tx, u.ID, shiftIDs); err != nil {
 			return User{}, err
 		}
@@ -696,6 +710,9 @@ func approverRef(id string) any {
 // attendance logs stay untouched (check-ins are permanent evidence). The
 // admin can re-activate the account later.
 func (s *Service) RevokeUserAccess(ctx context.Context, actorID, userID string) (User, error) {
+	return s.RevokeOutletStaff(ctx, actorID, userID, nil)
+}
+func (s *Service) RevokeOutletStaff(ctx context.Context, actorID, userID string, scopeIDs []string) (User, error) {
 	u, err := s.UserByID(ctx, userID)
 	if err != nil {
 		return User{}, err
@@ -708,6 +725,11 @@ func (s *Service) RevokeUserAccess(ctx context.Context, actorID, userID string) 
 		return User{}, err
 	}
 	defer tx.Rollback()
+	if scopeIDs != nil {
+		if err := checkStaffScope(ctx, tx, u, scopeIDs, true); err != nil {
+			return User{}, err
+		}
+	}
 	if err := guardLastAdmin(ctx, tx, u, "at least one active admin must remain"); err != nil {
 		return User{}, err
 	}
@@ -1304,14 +1326,17 @@ func (s *Service) DeleteOutlet(ctx context.Context, actorID, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var logged, assigned, apps bool
+	var logged, assigned, apps, grants, rooms, booths bool
 	err = tx.QueryRowContext(ctx, `SELECT
  EXISTS(SELECT 1 FROM attendance_logs WHERE outlet_id = ?1),
  EXISTS(SELECT 1 FROM attendance_outlet_assignments WHERE outlet_id = ?1)
  OR EXISTS(SELECT 1 FROM attendance_shift_staff ss JOIN attendance_shifts sh
  ON sh.id = ss.shift_id WHERE sh.outlet_id = ?1),
- EXISTS(SELECT 1 FROM outlet_apps WHERE outlet_id = ?1)
- FROM outlets WHERE id = ?1`, id).Scan(&logged, &assigned, &apps)
+ EXISTS(SELECT 1 FROM outlet_apps WHERE outlet_id = ?1),
+ EXISTS(SELECT 1 FROM outlet_grants WHERE outlet_id=?1),
+ EXISTS(SELECT 1 FROM booking_resources WHERE outlet_id=?1),
+ EXISTS(SELECT 1 FROM booths WHERE outlet_id=?1)
+ FROM outlets WHERE id = ?1`, id).Scan(&logged, &assigned, &apps, &grants, &rooms, &booths)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errOutletNotFound
 	}
@@ -1320,6 +1345,15 @@ func (s *Service) DeleteOutlet(ctx context.Context, actorID, id string) error {
 	}
 	if apps {
 		return apiErr(409, "OUTLET_HAS_APPS", "Outlet has installed apps.")
+	}
+	if grants {
+		return apiErr(409, "OUTLET_HAS_GRANTS", "Outlet has grants.")
+	}
+	if rooms {
+		return apiErr(409, "OUTLET_HAS_ROOMS", "Outlet has rooms.")
+	}
+	if booths {
+		return apiErr(409, "OUTLET_HAS_BOOTHS", "Outlet has booths.")
 	}
 	if logged {
 		return apiErr(409, "OUTLET_HAS_ATTENDANCE", "Outlet has attendance records.")

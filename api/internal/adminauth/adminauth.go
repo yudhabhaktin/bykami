@@ -200,12 +200,13 @@ func (r *Registry) verify(ctx context.Context, column string, value any, passwor
 // an Absensi grant or copy it into the console's permanent can_manage bit.
 const grantIDs = `SELECT outlet_id FROM outlet_grants WHERE person_id=au.id AND app='console' AND role='manager' ORDER BY outlet_id`
 const activeGrant = "(au.role='STAFF' AND au.status='ACTIVE' AND EXISTS(" + grantIDs + "))"
+const grantPresent = "(au.status='ACTIVE' AND EXISTS(SELECT 1 FROM outlet_grants g WHERE g.person_id=au.id AND g.app='console' AND g.role='manager'))"
 const activeAdmin = "(au.role='ADMIN' AND au.status='ACTIVE')"
 const fromCredentials = ` FROM admin_credentials c LEFT JOIN attendance_users au ON au.id=c.attendance_user_id `
 const columns = `c.id,c.label,c.can_manage,c.created_at,c.last_used_at,c.disabled_at,
  c.created_by,c.disabled_by,c.must_change,c.changed_at,c.reset_by,c.reset_at,
  COALESCE(c.email,''),COALESCE(c.google_sub,''),c.google_linked_at,c.password_enabled,
- c.source,COALESCE(c.attendance_user_id,''),COALESCE(` + activeAdmin + `,0),COALESCE(` + activeGrant + `,0)`
+ c.source,COALESCE(c.attendance_user_id,''),COALESCE(` + activeAdmin + `,0),COALESCE(` + grantPresent + `,0)`
 
 func readCredential(row interface{ Scan(...any) error }, extra ...any) (Credential, error) {
 	var c Credential

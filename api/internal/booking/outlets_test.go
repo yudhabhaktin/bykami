@@ -28,4 +28,14 @@ func TestResourceOutlets(t *testing.T) {
 	check("a")
 	set("a", true)
 	check("")
+	rooms, err := d.Resources(ctx)
+	if err != nil || len(rooms) != 2 || rooms[0].ID != "photobox" || rooms[0].OutletID != "b" || rooms[1].ID != "self-photo" || rooms[1].OutletID != "" {
+		t.Fatal("Resources", rooms, err)
+	}
+	room, err := d.Resource(ctx, "photobox")
+	if err != nil || room.OutletID != "b" {
+		t.Fatal("Resource", room, err)
+	}
+	set("missing", false, "photobox")
+	check("")
 }

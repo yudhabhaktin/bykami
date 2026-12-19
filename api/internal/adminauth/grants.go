@@ -127,3 +127,25 @@ func (r *Registry) SetConsoleGrants(ctx context.Context, actor, person string, i
 	}
 	return nil
 }
+
+// OutletManagers lists effective grants, including staff awaiting first sign-in.
+func (r *Registry) OutletManagers(ctx context.Context, id string) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT COALESCE(NULLIF(u.full_name,''),u.email)
+ FROM outlet_grants g JOIN attendance_users u ON u.id=g.person_id
+ WHERE g.outlet_id=? AND g.app='console' AND g.role='manager' AND u.role='STAFF' AND u.status='ACTIVE'
+ AND NOT EXISTS(SELECT 1 FROM admin_credentials c WHERE (c.attendance_user_id=u.id OR c.email=u.email)
+ AND (c.disabled_at IS NOT NULL OR c.source='console')) ORDER BY 1`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}

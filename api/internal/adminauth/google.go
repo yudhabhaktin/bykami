@@ -68,7 +68,7 @@ func (r *Registry) resolveGoogle(ctx context.Context, g GoogleIdentity, a Attend
 	}
 	defer tx.Rollback()
 	if !a.Active && a.ID != "" {
-		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM attendance_users au WHERE au.id=? AND au.google_sub=? AND "+activeGrant+")", a.ID, g.Sub).Scan(&a.Active)
+		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM attendance_users au WHERE au.id=? AND "+grantPresent+")", a.ID).Scan(&a.Active)
 		if err != nil {
 			return Credential{}, err
 		}

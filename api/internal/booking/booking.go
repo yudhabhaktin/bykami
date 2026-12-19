@@ -30,6 +30,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -577,6 +578,19 @@ func (d *Desk) Get(ctx context.Context, id string) (Booking, error) {
 // form collected and the customer has it in hand. Passing an empty phone is the
 // operator path — the console has already authenticated whoever is asking.
 func (d *Desk) Cancel(ctx context.Context, id, phone string) (Booking, error) {
+	return d.cancel(ctx, id, phone, nil)
+}
+
+// CancelAtOutlets repeats the room check inside the cancellation transaction
+// so a concurrent move or deactivation cannot authorize a stale request.
+func (d *Desk) CancelAtOutlets(ctx context.Context, id string, outlets []string) (Booking, error) {
+	if len(outlets) == 0 {
+		return Booking{}, ErrNoBooking
+	}
+	return d.cancel(ctx, id, "", outlets)
+}
+
+func (d *Desk) cancel(ctx context.Context, id, phone string, outlets []string) (Booking, error) {
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Booking{}, fmt.Errorf("booking: begin: %w", err)
@@ -590,6 +604,20 @@ func (d *Desk) Cancel(ctx context.Context, id, phone string) (Booking, error) {
 	}
 	if err != nil {
 		return Booking{}, err
+	}
+	if outlets != nil {
+		var outlet string
+		err := tx.QueryRowContext(ctx, `SELECT outlet_id FROM booking_resources r WHERE id=? AND active=1 AND outlet_id IS NOT NULL
+ AND EXISTS(SELECT 1 FROM booking_services WHERE resource_id=r.id AND active=1 AND booking_mode='web')`, b.ResourceID).Scan(&outlet)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Booking{}, ErrNoBooking
+		}
+		if err != nil {
+			return Booking{}, err
+		}
+		if !slices.Contains(outlets, outlet) {
+			return Booking{}, ErrNoBooking
+		}
 	}
 	// Wrong number reads as no such booking. Confirming that an id exists to
 	// somebody who cannot produce its phone number turns a guessed id into a
