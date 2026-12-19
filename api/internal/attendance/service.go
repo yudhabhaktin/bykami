@@ -815,7 +815,7 @@ func (s *Service) validOutletIDs(ctx context.Context, ids *[]string) ([]string, 
 			continue
 		}
 		var one int
-		err := s.db.QueryRowContext(ctx, `SELECT 1 FROM attendance_outlets WHERE id = ?`, id).Scan(&one)
+		err := s.db.QueryRowContext(ctx, `SELECT 1 FROM outlets WHERE id = ?`, id).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, apiErrDetails(400, "OUTLET_NOT_FOUND", "One of the selected outlets does not exist.", map[string]any{"outlet_id": id})
 		}
@@ -1120,7 +1120,7 @@ func (s *Service) validateOutlet(o Outlet) error {
 
 // ListOutlets returns every outlet.
 func (s *Service) ListOutlets(ctx context.Context) ([]Outlet, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+outletColumns+` FROM attendance_outlets ORDER BY LOWER(name), id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+outletColumns+` FROM outlets ORDER BY LOWER(name), id`)
 	if err != nil {
 		return nil, err
 	}
@@ -1148,7 +1148,7 @@ func (s *Service) ListOutlets(ctx context.Context) ([]Outlet, error) {
 
 // OutletByID loads one outlet.
 func (s *Service) OutletByID(ctx context.Context, id string) (Outlet, error) {
-	o, err := scanOutlet(s.db.QueryRowContext(ctx, `SELECT `+outletColumns+` FROM attendance_outlets WHERE id = ?`, id))
+	o, err := scanOutlet(s.db.QueryRowContext(ctx, `SELECT `+outletColumns+` FROM outlets WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Outlet{}, errOutletNotFound
 	}
@@ -1215,7 +1215,7 @@ func (s *Service) CreateOutlet(ctx context.Context, actorID string, in OutletInp
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO attendance_outlets (id, code, name, address, latitude, longitude, radius_meters, max_accuracy_meters,
+		INSERT INTO outlets (id, code, name, address, latitude, longitude, radius_meters, max_accuracy_meters,
 			timezone, shift_start_time, grace_minutes, checkin_open_before_minutes, checkin_close_after_minutes,
 			require_checkout, is_active, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1268,7 +1268,7 @@ func (s *Service) UpdateOutlet(ctx context.Context, actorID, id string, in Outle
 	}
 	now := s.now().Unix()
 	if _, err := s.db.ExecContext(ctx, `
-		UPDATE attendance_outlets SET code = ?, name = ?, address = ?, latitude = ?, longitude = ?,
+		UPDATE outlets SET code = ?, name = ?, address = ?, latitude = ?, longitude = ?,
 			radius_meters = ?, max_accuracy_meters = ?, timezone = ?, shift_start_time = ?, grace_minutes = ?,
 			checkin_open_before_minutes = ?, checkin_close_after_minutes = ?, require_checkout = ?, is_active = ?,
 			updated_at = ?

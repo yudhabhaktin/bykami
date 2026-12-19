@@ -234,8 +234,8 @@ func TestPricingMigrationBackfillsExistingSeededDatabase(t *testing.T) {
 	if got := scalar(`SELECT COUNT(*) FROM catalog_changes`); got != 20 {
 		t.Errorf("catalog_changes after repeat migrate = %d, want 20", got)
 	}
-	if got := scalar(`SELECT COUNT(*) FROM schema_migrations`); got != 19 {
-		t.Errorf("schema_migrations after repeat = %d, want 19", got)
+	if got := scalar(`SELECT COUNT(*) FROM schema_migrations`); got != 20 {
+		t.Errorf("schema_migrations after repeat = %d, want 20", got)
 	}
 }
 

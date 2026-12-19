@@ -356,3 +356,74 @@ func TestAdminManagerRepairIsNoOpOnEmptyTable(t *testing.T) {
 		t.Errorf("count = %d, want 0", n)
 	}
 }
+
+func TestOutletsMasterMigration(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var current, legacyTable, legacyView bool
+	if err := db.QueryRow(`
+		SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'outlets'),
+		       EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'attendance_outlets'),
+		       EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'view' AND name = 'attendance_outlets')`).
+		Scan(&current, &legacyTable, &legacyView); err != nil {
+		t.Fatal(err)
+	}
+	if !current || legacyTable || !legacyView {
+		t.Fatalf("outlets exists = %t, attendance_outlets table = %t, view = %t", current, legacyTable, legacyView)
+	}
+
+	for table, want := range map[string]string{
+		"attendance_outlet_assignments": "CASCADE",
+		"attendance_shifts":             "CASCADE",
+		"attendance_logs":               "NO ACTION",
+	} {
+		var action string
+		err := db.QueryRow(`SELECT on_delete FROM pragma_foreign_key_list(?)
+			WHERE "from" = 'outlet_id' AND "table" = 'outlets' AND "to" = 'id'`, table).Scan(&action)
+		if err != nil {
+			t.Fatalf("%s.outlet_id reference to outlets.id: %v", table, err)
+		}
+		if action != want {
+			t.Errorf("%s.outlet_id ON DELETE %s, want %s", table, action, want)
+		}
+	}
+
+	_, err = db.Exec(`
+		INSERT INTO attendance_users (id, email) VALUES ('u', 'staff@example.com');
+		INSERT INTO outlets (id, code, name, latitude, longitude)
+			VALUES ('a', 'AA', 'First', 0, 0), ('b', 'BB', 'Second', 0, 0);
+		INSERT INTO attendance_outlet_assignments (user_id, outlet_id) VALUES ('u', 'a');
+		INSERT INTO attendance_shifts (id, outlet_id, name, start_time, end_time)
+			VALUES ('s', 'a', 'Morning', '08:00', '12:00');
+		INSERT INTO attendance_logs (id, user_id, outlet_id, attendance_date, server_timestamp_utc,
+			latitude, longitude, gps_accuracy_meters, distance_meters, scheduled_shift_start,
+			grace_minutes_snapshot, photo_expires_at)
+			VALUES ('l', 'u', 'b', '2026-12-19', 1, 0, 0, 1, 0, '08:00', 0, 2);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var name string
+	if err := db.QueryRow(`SELECT name FROM attendance_outlets WHERE id = 'a'`).Scan(&name); err != nil || name != "First" {
+		t.Fatalf("legacy view read = %q, %v", name, err)
+	}
+
+	if _, err := db.Exec(`DELETE FROM outlets WHERE id = 'a'`); err != nil {
+		t.Fatal(err)
+	}
+	var assignments, shifts int
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM attendance_outlet_assignments),
+		(SELECT COUNT(*) FROM attendance_shifts)`).Scan(&assignments, &shifts); err != nil {
+		t.Fatal(err)
+	}
+	if assignments != 0 || shifts != 0 {
+		t.Errorf("cascade left %d assignments and %d shifts", assignments, shifts)
+	}
+	if _, err := db.Exec(`DELETE FROM outlets WHERE id = 'b'`); !IsConstraint(err) {
+		t.Errorf("deleting outlet with attendance history: got %v, want constraint violation", err)
+	}
+}
