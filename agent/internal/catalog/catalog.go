@@ -1,32 +1,5 @@
-// Package catalog is what the customer can buy at the booth.
-//
-// # This duplicates packages/content, and that is a known cost
-//
-// The marketing sites' catalogue lives in packages/content/src/verticals/studio.ts
-// and is the source of truth for prices. It is TypeScript, and the agent is a Go
-// binary cross-compiled for a Windows PC that may be offline, so it cannot read
-// it. The options were a build-time generator, a runtime fetch from the API, or
-// this — and the first two both make the booth's price list depend on something
-// that can be unavailable at the moment a customer is standing there.
-//
-// The cost is drift: a price changed on the website and not here is a booth
-// charging yesterday's price. catalog_test.go reads studio.ts and fails when
-// the two disagree, which turns drift from a silent bug into a red build.
-//
-// # The prices are marked unverified upstream
-//
-// studio.ts records every price as read off a gitignored PDF and never
-// confirmed with the owner. They are copied here unchanged rather than
-// re-guessed, so there is exactly one thing to correct when they are confirmed.
-//
-// # The booth sells one thing
-//
-// studio.ts still lists four packages, because the studio still sells four at
-// the counter. The self-service booth sells one — there is no attendant to
-// explain the difference between MIDI and MAXI to somebody standing at a screen,
-// and a price list is a step between a customer and the camera that earns
-// nothing. The one entry keeps the id `mini`, which is what anchors its price to
-// studio.ts and keeps the drift guard honest; its name is what the screen says.
+// Package catalog holds the booth's independent, offline session pricing.
+// The kiosk sells a single session under its own stable id, mini.
 package catalog
 
 import (
@@ -45,11 +18,7 @@ var ErrNotFound = errors.New("catalog: no such package")
 // ReprintIDR is what one extra print costs once the session's included print
 // has been claimed.
 //
-// A price, and therefore unverified in exactly the way every price in studio.ts
-// is: read off nothing, agreed with nobody, and here so that there is one place
-// to correct it. It is deliberately not in packages.json — a reprint is not a
-// session, and giving it a package id would put something on the price list
-// that cannot be bought at the start of one.
+// Reprints are sold separately after a session.
 const ReprintIDR = 20_000
 
 // Package is one purchasable session.
