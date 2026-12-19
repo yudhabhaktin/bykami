@@ -13,6 +13,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -73,6 +74,11 @@ type google struct {
 	eventStart  time.Time
 	eventEnd    time.Time
 	eventCode   int
+
+	// GET /calendars/{id}/events (list occurrences), one canned page per call.
+	eventListPages []string
+	eventListCalls int
+	eventListQuery url.Values
 }
 
 func newGoogle(t *testing.T) *google {
@@ -178,6 +184,23 @@ func newGoogle(t *testing.T) *google {
 		status := g.deleteStatus
 		g.mu.Unlock()
 		w.WriteHeader(status)
+	})
+
+	mux.HandleFunc("GET /calendars/{id}/events", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer tok_live" {
+			t.Errorf("Authorization = %q, want the minted token", got)
+		}
+		g.mu.Lock()
+		idx := g.eventListCalls
+		g.eventListCalls++
+		g.eventListQuery = r.URL.Query()
+		var page string
+		if idx < len(g.eventListPages) {
+			page = g.eventListPages[idx]
+		}
+		g.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(page))
 	})
 
 	mux.HandleFunc("GET /calendars/{id}/events/{event}", func(w http.ResponseWriter, r *http.Request) {

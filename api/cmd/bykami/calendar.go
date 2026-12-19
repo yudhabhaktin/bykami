@@ -58,6 +58,21 @@ func (a calendarAdapter) FreeBusy(ctx context.Context, calendarID string, from, 
 	return out, nil
 }
 
+// Occurrences satisfies booking.OccurrenceLister. The worker prefers it over
+// FreeBusy so a shared account calendar can drop app-mirrored booking events by
+// id while keeping manual owner blocks, one occurrence at a time.
+func (a calendarAdapter) Occurrences(ctx context.Context, calendarID string, from, to time.Time) ([]booking.Occurrence, error) {
+	events, err := a.client.ListEvents(ctx, calendarID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]booking.Occurrence, 0, len(events))
+	for _, ev := range events {
+		out = append(out, booking.Occurrence{ID: ev.ID, StartsAt: ev.StartsAt, EndsAt: ev.EndsAt})
+	}
+	return out, nil
+}
+
 func (a calendarAdapter) Insert(ctx context.Context, calendarID string, ev booking.Event) (string, error) {
 	return a.client.Insert(ctx, calendarID, gcal.Event{
 		Summary:     ev.Summary,

@@ -94,6 +94,31 @@ func (d *Desk) IsCalendarResource(ctx context.Context, id string) (bool, error) 
 	return ok, nil
 }
 
+// MirroredEventIDs lists the event ids that this app wrote into one calendar.
+// The worker subtracts them from listed calendar events so shared account
+// calendars do not turn one room's booking into busy time for its siblings.
+// Cancelled rows keep their event id until withdrawal deletes it; those events
+// are about to disappear and must not block anything while they wait.
+func (d *Desk) MirroredEventIDs(ctx context.Context, calendarID string) (map[string]bool, error) {
+	rows, err := d.db.QueryContext(ctx,
+		`SELECT gcal_event_id FROM bookings
+		 WHERE gcal_event_id IS NOT NULL AND gcal_event_id <> ''
+		   AND gcal_calendar_id = ?`, calendarID)
+	if err != nil {
+		return nil, fmt.Errorf("booking: mirrored event ids: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("booking: mirrored event ids: %w", err)
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // ReplaceBusy swaps in a fresh set of busy ranges for one resource.
 //
 // Wholesale rather than incremental, in one transaction. A range the owner
@@ -300,23 +325,22 @@ func (d *Desk) ForgetEvent(ctx context.Context, bookingID string) error {
 }
 
 // SetCalendar points a resource at a Google Calendar, or at nothing, without
-// changing which Google account manages the room. It is the manual settings-page
-// path; the connect flow uses SetGoogleCalendar, which also claims ownership.
+// changing which Google account manages the room. Kept for tests and internal
+// migrations; the console's settings flow uses SetGoogleCalendar.
 //
 // The id is only shape-checked here. Whether it exists and whether it has been
 // shared with the service account are questions only Google can answer, and it
-// answers them on the next poll — which is why the console has a button that
-// runs one and shows what came back, rather than pretending to validate here.
-//
-// Two active rooms may never share a calendar id: their events would block each
-// other's free/busy and one room's booking would take the other off sale.
+// answers them on the next poll. Multiple rooms may share one calendar: the
+// studio deliberately runs two account calendars, one for the booth rooms and
+// one for the studio rooms.
 func (d *Desk) SetCalendar(ctx context.Context, resourceID, calendarID string) error {
 	return d.setCalendar(ctx, resourceID, calendarID, "")
 }
 
-// SetGoogleCalendar binds a room to a calendar from the console's Google connect
-// flow and records the signed-in account as its manager. A room already claimed
-// by another Google account is refused rather than silently reassigned.
+// SetGoogleCalendar binds a room to a Google account's shared calendar from the
+// console's Google connect flow. The account is recorded as the manager; moving
+// a room to another account is allowed (the worker moves its future mirrored
+// events), and several rooms on one account point at the same calendar id.
 func (d *Desk) SetGoogleCalendar(ctx context.Context, resourceID, calendarID, account string) error {
 	account = strings.TrimSpace(account)
 	if calendarID != "" && account == "" {
@@ -351,34 +375,14 @@ func (d *Desk) setCalendar(ctx context.Context, resourceID, calendarID, account 
 	}
 	defer tx.Rollback()
 
-	var currentAccount, currentCalendar string
+	var exists int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT google_account, google_calendar_id FROM booking_resources WHERE id = ?`, resourceID,
-	).Scan(&currentAccount, &currentCalendar); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("booking: no resource %q", resourceID)
-		}
+		`SELECT COUNT(*) FROM booking_resources WHERE id = ?`, resourceID,
+	).Scan(&exists); err != nil {
 		return fmt.Errorf("booking: read resource: %w", err)
 	}
-
-	if account != "" {
-		if currentAccount != "" && !strings.EqualFold(currentAccount, account) {
-			return fmt.Errorf("%w: %s belongs to %s", ErrCalendarAccount, resourceID, currentAccount)
-		}
-		// Do not let this request steal a room another in-flight flow has just
-		// claimed: the read above and this update are in one transaction.
-	}
-	if calendarID != "" {
-		var other string
-		err := tx.QueryRowContext(ctx,
-			`SELECT id FROM booking_resources WHERE google_calendar_id = ? AND id <> ? LIMIT 1`,
-			calendarID, resourceID).Scan(&other)
-		if err == nil {
-			return fmt.Errorf("%w: %s is already used by %s", ErrCalendarInUse, calendarID, other)
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("booking: check calendar owner: %w", err)
-		}
+	if exists == 0 {
+		return fmt.Errorf("booking: no resource %q", resourceID)
 	}
 
 	if account != "" {

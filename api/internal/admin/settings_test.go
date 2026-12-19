@@ -112,70 +112,72 @@ func TestSettingsSaysWhenThereIsNoCredential(t *testing.T) {
 }
 
 func TestOperatorCanConnectACalendar(t *testing.T) {
-	cal := &fakeCalendar{}
-	f := newFixtureCal(t, cal)
+	g := newFakeGoogle(t)
+	f := newFixtureConnect(t, &fakeCalendar{}, g.connect(t))
 	seedBookingCatalogue(t, f.db)
 
 	cookie := f.signIn(t)
 	csrf := csrfFrom(t, f.get(t, "/settings", cookie).Body.String())
+	grant := grantFor(t, f, cookie, csrf)
+	page := f.getGrant(t, "/settings/google", cookie, grant).Body.String()
 
-	w := f.post(t, "/settings/calendar/self-photo",
-		url.Values{"csrf": {csrf}, "calendar_id": {"self@group.calendar.google.com"}}, cookie)
+	w := f.postGrant(t, "/settings/google/connect", url.Values{
+		"csrf": {csrfFrom(t, page)}, "rooms": {"photobox", "self-photo"},
+	}, cookie, grant)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("save = %d, want 303: %s", w.Code, w.Body)
 	}
 
-	var got string
-	if err := f.db.QueryRow(
-		`SELECT google_calendar_id FROM booking_resources WHERE id = 'self-photo'`).Scan(&got); err != nil {
-		t.Fatalf("read back: %v", err)
+	for _, id := range []string{"photobox", "self-photo"} {
+		var gotCal, gotAccount string
+		if err := f.db.QueryRow(
+			`SELECT google_calendar_id, google_account FROM booking_resources WHERE id = ?`, id).Scan(&gotCal, &gotAccount); err != nil {
+			t.Fatalf("read back %s: %v", id, err)
+		}
+		if gotCal != "studio@gmail.com" || gotAccount != "studio@gmail.com" {
+			t.Errorf("%s stored (%q, %q), want the shared studio primary", id, gotCal, gotAccount)
+		}
 	}
-	if got != "self@group.calendar.google.com" {
-		t.Errorf("stored %q", got)
-	}
-
-	// And it now shows on the page.
-	if !strings.Contains(f.get(t, "/settings", cookie).Body.String(), "self@group.calendar.google.com") {
-		t.Error("the saved calendar id is not shown back")
+	if !strings.Contains(f.get(t, "/settings", cookie).Body.String(), "studio@gmail.com") {
+		t.Error("the saved account calendar is not shown back on settings")
 	}
 }
 
-func TestConnectingACalendarRefusesSomethingThatIsNotOne(t *testing.T) {
-	cal := &fakeCalendar{}
-	f := newFixtureCal(t, cal)
+func TestConnectRejectsUnknownAndChatOnlyRooms(t *testing.T) {
+	g := newFakeGoogle(t)
+	f := newFixtureConnect(t, &fakeCalendar{}, g.connect(t))
 	seedBookingCatalogue(t, f.db)
-
+	if _, err := f.db.Exec(`INSERT INTO booking_resources (id, name, created_at) VALUES ('fotografer', 'Fotografer', unixepoch())`); err != nil {
+		t.Fatal(err)
+	}
 	cookie := f.signIn(t)
 	csrf := csrfFrom(t, f.get(t, "/settings", cookie).Body.String())
+	grant := grantFor(t, f, cookie, csrf)
+	page := f.getGrant(t, "/settings/google", cookie, grant).Body.String()
 
-	// The mistake somebody actually makes: pasting the calendar's name, or the URL
-	// out of the browser bar. Caught here, because the symptom otherwise is a sync
-	// that fails quietly for a week.
-	w := f.post(t, "/settings/calendar/self-photo",
-		url.Values{"csrf": {csrf}, "calendar_id": {"Kalender Studio"}}, cookie)
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("save = %d, want 303", w.Code)
+	for _, room := range []string{"tidak-ada", "fotografer"} {
+		w := f.postGrant(t, "/settings/google/connect", url.Values{
+			"csrf": {csrfFrom(t, page)}, "rooms": {room},
+		}, cookie, grant)
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("connect %s = %d, want 303", room, w.Code)
+		}
+		if loc := w.Header().Get("Location"); !strings.Contains(loc, "Ruang+tidak+ditemukan") {
+			t.Errorf("connect %s redirect = %q, want unknown-room error", room, loc)
+		}
 	}
-	loc := w.Header().Get("Location")
-	if !strings.Contains(loc, "err=") {
-		t.Fatalf("Location = %q, want an error", loc)
+	if rules := g.sharesFor("studio@gmail.com"); len(rules) != 0 {
+		t.Errorf("an invalid room shared the calendar anyway: %+v", rules)
 	}
-	// The real message, not a generic one — it has to say what a calendar id looks
-	// like, or the operator tries the same thing again.
-	if !strings.Contains(loc, "group.calendar.google.com") {
-		t.Errorf("the error does not show the expected shape: %q", loc)
-	}
-
-	var got string
-	f.db.QueryRow(`SELECT google_calendar_id FROM booking_resources WHERE id = 'self-photo'`).Scan(&got)
-	if got != "" {
-		t.Errorf("stored %q for a value that is not a calendar id", got)
+	var stored string
+	f.db.QueryRow(`SELECT google_calendar_id FROM booking_resources WHERE id = 'fotografer'`).Scan(&stored)
+	if stored != "" {
+		t.Errorf("chat-only resource calendar was stored: %q", stored)
 	}
 }
 
-func TestDetachingACalendarClearsWhatItCached(t *testing.T) {
-	cal := &fakeCalendar{}
-	f := newFixtureCal(t, cal)
+func TestMovingARoomToAnotherAccountClearsItsSyncCache(t *testing.T) {
+	f := newFixture(t)
 	seedBookingCatalogue(t, f.db)
 	desk := booking.New(f.db, 0)
 
@@ -186,48 +188,43 @@ func TestDetachingACalendarClearsWhatItCached(t *testing.T) {
 	}
 	if _, err := desk.Book(t.Context(), booking.Request{
 		ServiceID: "photobox-y2k", StartsAt: at, Headcount: 2,
-		Name: "Siti", Phone: "+6281200001111",
+		Name: "Siti", Phone: "+628****1111",
 	}); err == nil {
 		t.Fatal("the seeded busy range did not block the slot")
 	}
 
-	cookie := f.signIn(t)
-	csrf := csrfFrom(t, f.get(t, "/settings", cookie).Body.String())
-	if w := f.post(t, "/settings/calendar/photobox",
-		url.Values{"csrf": {csrf}, "calendar_id": {""}}, cookie); w.Code != http.StatusSeeOther {
-		t.Fatalf("detach = %d, want 303", w.Code)
+	if err := desk.SetGoogleCalendar(t.Context(), "photobox", "studio@gmail.com", "studio@gmail.com"); err != nil {
+		t.Fatalf("move account: %v", err)
 	}
-
-	// The cached ranges belonged to a calendar nobody is reading any more. Left in
-	// place they would keep the studio closed against a calendar it no longer
-	// consults, which is availability lost for no reason.
 	if _, err := desk.Book(t.Context(), booking.Request{
 		ServiceID: "photobox-y2k", StartsAt: at, Headcount: 2,
-		Name: "Siti", Phone: "+6281200001111",
+		Name: "Siti", Phone: "+628****1111",
 	}); err != nil {
-		t.Errorf("detaching the calendar left its cached busy ranges behind: %v", err)
+		t.Errorf("moving the room to another account left its old cached busy ranges behind: %v", err)
 	}
 }
 
 func TestSyncNowReportsWhatGoogleSaid(t *testing.T) {
-	cal := &fakeCalendar{failOn: "broken@group.calendar.google.com"}
+	cal := &fakeCalendar{failOn: "boothbykami@gmail.com"}
 	f := newFixtureCal(t, cal)
 	seedBookingCatalogue(t, f.db)
+	// One account calendar shared, one not — the ordinary halfway state of a
+	// first setup.
+	if _, err := f.db.Exec(`UPDATE booking_resources SET google_calendar_id = 'boothbykami@gmail.com', google_account = 'boothbykami@gmail.com' WHERE id = 'photobox'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`UPDATE booking_resources SET google_calendar_id = 'kamistudiobykami@gmail.com', google_account = 'kamistudiobykami@gmail.com' WHERE id = 'self-photo'`); err != nil {
+		t.Fatal(err)
+	}
 
 	cookie := f.signIn(t)
 	csrf := csrfFrom(t, f.get(t, "/settings", cookie).Body.String())
-
-	// One calendar shared, one not — the ordinary halfway state of a first setup.
-	f.post(t, "/settings/calendar/self-photo",
-		url.Values{"csrf": {csrf}, "calendar_id": {"good@group.calendar.google.com"}}, cookie)
-	f.post(t, "/settings/calendar/photobox",
-		url.Values{"csrf": {csrf}, "calendar_id": {"broken@group.calendar.google.com"}}, cookie)
 
 	if w := f.post(t, "/settings/sync", url.Values{"csrf": {csrf}}, cookie); w.Code != http.StatusSeeOther {
 		t.Fatalf("sync = %d, want 303: %s", w.Code, w.Body)
 	}
 	if cal.freeBusyCalls() < 2 {
-		t.Errorf("the button made %d freeBusy calls, want one per connected calendar", cal.freeBusyCalls())
+		t.Errorf("the button made %d freeBusy calls, want one per room reading a calendar", cal.freeBusyCalls())
 	}
 
 	body := f.get(t, "/settings", cookie).Body.String()
@@ -269,8 +266,8 @@ func TestSettingsRoutesNeedAnOperatorAndACSRFToken(t *testing.T) {
 	}
 
 	cookie := f.signIn(t)
-	for _, path := range []string{"/settings/calendar/photobox", "/settings/sync"} {
-		if w := f.post(t, path, url.Values{"calendar_id": {"x@group.calendar.google.com"}}, cookie); w.Code != http.StatusForbidden {
+	for _, path := range []string{"/settings/sync", "/settings/google/connect"} {
+		if w := f.post(t, path, url.Values{"rooms": {"photobox"}}, cookie); w.Code != http.StatusForbidden {
 			t.Errorf("%s without a CSRF token = %d, want 403", path, w.Code)
 		}
 	}
@@ -285,8 +282,8 @@ func TestSettingsRoutesNeedAnOperatorAndACSRFToken(t *testing.T) {
 }
 
 func TestSettingsLeavesChatOnlyResourcesOutOfGoogleCalendar(t *testing.T) {
-	cal := &fakeCalendar{}
-	f := newFixtureCal(t, cal)
+	g := newFakeGoogle(t)
+	f := newFixtureConnect(t, &fakeCalendar{}, g.connect(t))
 	seedBookingCatalogue(t, f.db)
 
 	if _, err := f.db.Exec(`INSERT INTO booking_resources (id, name, created_at)
@@ -301,14 +298,18 @@ func TestSettingsLeavesChatOnlyResourcesOutOfGoogleCalendar(t *testing.T) {
 		t.Fatalf("seed chat service: %v", err)
 	}
 	// Connect the two rooms that actually sell online time slots.
-	if _, err := f.db.Exec(`UPDATE booking_resources SET google_calendar_id = ?
-		WHERE id = 'self-photo'`, "self@group.calendar.google.com"); err != nil {
+	if _, err := f.db.Exec(`UPDATE booking_resources SET google_calendar_id = ?, google_account = ?
+		WHERE id = 'self-photo'`, "studio@gmail.com", "studio@gmail.com"); err != nil {
 		t.Fatalf("connect self-photo: %v", err)
+	}
+	if _, err := f.db.Exec(`UPDATE booking_resources SET google_calendar_id = ?, google_account = ?
+		WHERE id = 'photobox'`, "studio@gmail.com", "studio@gmail.com"); err != nil {
+		t.Fatalf("connect photobox: %v", err)
 	}
 
 	cookie := f.signIn(t)
 	body := f.get(t, "/settings", cookie).Body.String()
-	if strings.Contains(body, "Fotografer") || strings.Contains(body, `data-label="Ruang">photographer`) {
+	if strings.Contains(body, "Fotografer") {
 		t.Error("chat-only Fotografer is rendered as a calendar room")
 	}
 	if !strings.Contains(body, "sudah terhubung") {
@@ -316,13 +317,18 @@ func TestSettingsLeavesChatOnlyResourcesOutOfGoogleCalendar(t *testing.T) {
 	}
 
 	csrf := csrfFrom(t, body)
-	w := f.post(t, "/settings/calendar/fotografer",
-		url.Values{"csrf": {csrf}, "calendar_id": {"foto@group.calendar.google.com"}}, cookie)
+	grant := grantFor(t, f, cookie, csrf)
+	page := f.getGrant(t, "/settings/google", cookie, grant).Body.String()
+	if strings.Contains(page, "Fotografer") || strings.Contains(page, `value="fotografer"`) {
+		t.Error("chat-only Fotografer is offered on the Google mapping screen")
+	}
+	w := f.postGrant(t, "/settings/google/connect",
+		url.Values{"csrf": {csrfFrom(t, page)}, "rooms": {"fotografer"}}, cookie, grant)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("post chat-only room = %d, want 303", w.Code)
 	}
-	if loc := w.Header().Get("Location"); !strings.Contains(loc, "tidak+memakai+Google+Calendar") {
-		t.Errorf("Location = %q, want chat-only explanation", loc)
+	if loc := w.Header().Get("Location"); !strings.Contains(loc, "Ruang+tidak+ditemukan") {
+		t.Errorf("Location = %q, want unknown-room explanation", loc)
 	}
 	var stored string
 	f.db.QueryRow(`SELECT google_calendar_id FROM booking_resources WHERE id = 'fotografer'`).Scan(&stored)

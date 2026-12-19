@@ -38,6 +38,23 @@ type EventReader interface {
 	GetEvent(ctx context.Context, calendarID, eventID string) (EventState, error)
 }
 
+// Occurrence is one event on the owner's calendar in a polled window. Unlike a
+// free/busy Range it carries the event id, which is what lets a shared account
+// calendar skip app-mirrored booking events and keep only manual owner blocks.
+type Occurrence struct {
+	ID       string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
+// OccurrenceLister is optionally implemented by a Calendar that can list
+// events individually (Google can via events.list). The worker uses it instead
+// of FreeBusy when present; providers that only answer free/busy keep working
+// through the fallback, which is also what the availability-only fakes use.
+type OccurrenceLister interface {
+	Occurrences(ctx context.Context, calendarID string, from, to time.Time) ([]Occurrence, error)
+}
+
 // Calendar is the owner's calendar, as much of it as booking needs.
 //
 // An interface, and one owning its own types, for the reason identity.Sender is:
@@ -233,10 +250,10 @@ func (w *Worker) syncPass(ctx context.Context) error {
 	}
 
 	// Write our changes to Google before reading busy ranges back. A cancelled
-	// booking's event is deleted first so the FreeBusy poll below no longer sees
-	// it, and a new booking's event is inserted first so the cached ranges match
-	// what the room calendar actually holds. The earlier order left a cancelled
-	// booking blocking its slot until the next minute's poll.
+	// booking's event is deleted first so the poll below no longer sees it, and a
+	// new booking's event is inserted first so the cached ranges match what the
+	// room calendar actually holds. The earlier order left a cancelled booking
+	// blocking its slot until the next minute's poll.
 	w.withdraw(ctx)
 	w.mirror(ctx)
 
@@ -245,11 +262,12 @@ func (w *Worker) syncPass(ctx context.Context) error {
 	from := now.Add(-time.Hour)
 	to := now.Add(w.desk.window)
 
+	mirroredIDs := map[string]map[string]bool{}
 	for _, r := range resources {
 		if r.GoogleCalendarID == "" {
 			continue
 		}
-		busy, err := w.cal.FreeBusy(ctx, r.GoogleCalendarID, from, to)
+		busy, err := w.busyFor(ctx, r.GoogleCalendarID, from, to, mirroredIDs)
 		if err != nil {
 			// The cached ranges stay in place. See the migration on why this is a
 			// cache: stale availability risks a clash the operator can resolve with
@@ -267,6 +285,43 @@ func (w *Worker) syncPass(ctx context.Context) error {
 
 	w.reconcileAdminChanges(ctx)
 	return nil
+}
+
+// busyFor reads the owner-blocked ranges for one room's calendar.
+//
+// With an OccurrenceLister (production Google), it lists events and drops every
+// event whose id is already recorded as an app-mirrored booking on that
+// calendar. Rooms share account calendars by design, so a booking mirrored for
+// one room must not close its siblings; app bookings are enforced from the
+// database slots, and what remains is manual owner blocks, which apply to every
+// room on the account — even one overlapping an app booking, which FreeBusy's
+// merged ranges would have hidden. Without a lister the old free/busy answer is
+// used unchanged, keeping availability-only fakes and providers working.
+func (w *Worker) busyFor(ctx context.Context, calendarID string, from, to time.Time, cache map[string]map[string]bool) ([]Busy, error) {
+	lister, ok := w.cal.(OccurrenceLister)
+	if !ok {
+		return w.cal.FreeBusy(ctx, calendarID, from, to)
+	}
+	occurrences, err := lister.Occurrences(ctx, calendarID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	skip, ok := cache[calendarID]
+	if !ok {
+		skip, err = w.desk.MirroredEventIDs(ctx, calendarID)
+		if err != nil {
+			return nil, err
+		}
+		cache[calendarID] = skip
+	}
+	out := make([]Busy, 0, len(occurrences))
+	for _, ev := range occurrences {
+		if skip[ev.ID] || !ev.EndsAt.After(ev.StartsAt) {
+			continue
+		}
+		out = append(out, Busy{StartsAt: ev.StartsAt, EndsAt: ev.EndsAt})
+	}
+	return out, nil
 }
 
 // mirror writes confirmed bookings into the owner's calendar.
@@ -365,8 +420,8 @@ func (w *Worker) withdraw(ctx context.Context) {
 // booking as long as the new time fits the booking grid and the room.
 //
 // Only events created by this app are inspected — they are identified by the
-// stored gcal_event_id. FreeBusy still carries manual blocks; their deletion
-// needs no reconciliation because ReplaceBusy already replaces the cache.
+// stored gcal_event_id. Manual blocks still arrive through the calendar poll;
+// their deletion needs no reconciliation because the next poll replaces the cache.
 func (w *Worker) reconcileAdminChanges(ctx context.Context) {
 	reader, ok := w.cal.(EventReader)
 	if !ok {

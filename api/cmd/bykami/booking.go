@@ -220,7 +220,7 @@ func bookingSeed(ctx context.Context, db *sql.DB) error {
 	backdrops := []struct{ id, name string }{
 		{"white", "White"},
 		{"black", "Black"},
-		{"duck-egg", "Duck Egg"},
+		{"burgundy", "Burgundy"},
 		{"pink", "Pink"},
 		{"ivory", "Ivory"},
 		{"grey", "Grey"},
@@ -249,7 +249,7 @@ func bookingSeed(ctx context.Context, db *sql.DB) error {
 	}{
 		{
 			[]string{"self-mini", "self-midi", "self-maxi", "self-big-maxi"},
-			[]string{"white", "black", "duck-egg", "pink", "ivory", "grey"},
+			[]string{"white", "black", "burgundy", "pink", "ivory", "grey"},
 		},
 		{
 			[]string{"motif-midi", "motif-family", "motif-squad"},
@@ -303,23 +303,34 @@ func bookingSeed(ctx context.Context, db *sql.DB) error {
 		}
 	}
 
-	for _, b := range backdrops {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO booking_backdrops (id, name, created_at) VALUES (?, ?, ?)
-			 ON CONFLICT (id) DO NOTHING`, b.id, b.name, now); err != nil {
-			return fmt.Errorf("seed backdrop %s: %w", b.id, err)
-		}
+	// The backdrop catalogue is dashboard-managed master data. Seed it once,
+	// only into a database with no walls at all: rerunning `booking seed` must
+	// not resurrect a default an operator removed, overwrite a rename, or undo
+	// the order set on /master-data. Migrations that add a wall to an existing
+	// studio (0018) guard themselves the same way.
+	var existingBackdrops int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM booking_backdrops`).Scan(&existingBackdrops); err != nil {
+		return fmt.Errorf("count backdrops: %w", err)
 	}
+	if existingBackdrops == 0 {
+		for _, b := range backdrops {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO booking_backdrops (id, name, created_at) VALUES (?, ?, ?)
+				 ON CONFLICT (id) DO NOTHING`, b.id, b.name, now); err != nil {
+				return fmt.Errorf("seed backdrop %s: %w", b.id, err)
+			}
+		}
 
-	for _, set := range backdropSets {
-		for _, service := range set.services {
-			for i, backdrop := range set.backdrops {
-				if _, err := tx.ExecContext(ctx,
-					`INSERT INTO booking_service_backdrops (service_id, backdrop_id, order_index)
-					 VALUES (?, ?, ?)
-					 ON CONFLICT (service_id, backdrop_id) DO NOTHING`,
-					service, backdrop, i); err != nil {
-					return fmt.Errorf("seed backdrop %s for %s: %w", backdrop, service, err)
+		for _, set := range backdropSets {
+			for _, service := range set.services {
+				for i, backdrop := range set.backdrops {
+					if _, err := tx.ExecContext(ctx,
+						`INSERT INTO booking_service_backdrops (service_id, backdrop_id, order_index)
+						 VALUES (?, ?, ?)
+						 ON CONFLICT (service_id, backdrop_id) DO NOTHING`,
+						service, backdrop, i); err != nil {
+						return fmt.Errorf("seed backdrop %s for %s: %w", backdrop, service, err)
+					}
 				}
 			}
 		}

@@ -1670,6 +1670,218 @@ table.data-table tr:target { background: var(--accent-soft); }
   .agenda-group { grid-template-columns: 42px minmax(0, 1fr); padding: 8px; }
 }
 
+
+/* ---------- Shared calendar groups and health groups ---------- */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.button.secondary { background: var(--surface); border-color: var(--control-line); color: var(--text); }
+.button.secondary:hover { background: var(--surface-subtle); border-color: var(--text); color: var(--text); }
+
+.cal-head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  min-width: 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.cal-head .cal-corner {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  flex: 0 0 68px;
+  width: 68px;
+  align-self: stretch;
+  min-height: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+.cal-head-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.cal-group-row {
+  display: flex;
+  min-height: 32px;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--line);
+}
+.cal-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 10px;
+}
+.cal-group-head + .cal-group-head { box-shadow: inset 2px 0 0 rgba(24, 22, 20, 0.18); }
+.cal-group-label { flex: 0 0 auto; font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); }
+.cal-group-count { flex: 0 0 auto; font-size: 11px; line-height: 16px; color: var(--muted); }
+.cal-group-account { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cal-room-row { display: flex; min-height: 56px; background: var(--surface); }
+.cal-room-head:nth-child(2) { border-left: 1px solid var(--line); }
+.cal-room-head:first-child { border-left: 0; }
+
+.cal-lanes { display: flex; }
+.cal-group { position: relative; display: flex; flex: 1 1 0; min-width: 0; }
+.cal-group + .cal-group { box-shadow: inset 2px 0 0 rgba(24, 22, 20, 0.18); }
+.cal-group-lanes { display: flex; flex: 1 1 0; min-width: 0; height: 100%; }
+.cal-lane { flex: 1 1 0; min-width: 0; height: 100%; }
+.cal-group-overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.cal-overlay { z-index: 3; }
+.cal-event { z-index: 4; }
+.cal-busy-group {
+  left: 0;
+  right: 0;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4px 10px;
+  border-left: 0;
+  border-right: 0;
+  border-radius: 0;
+  background: repeating-linear-gradient(135deg, #F5F3EF 0 5px, #ECE9E4 5px 10px);
+  border-top: 1px dashed var(--cal-busy-line);
+  border-bottom: 1px dashed var(--cal-busy-line);
+}
+.cal-busy-group span {
+  flex: 0 1 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--cal-busy-line);
+  border-radius: 5px;
+  background: rgba(250, 248, 244, 0.92);
+  color: var(--cal-busy-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-legend-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cal-legend-group-name { font-size: 10px; font-weight: 700; line-height: 14px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.cal-legend-sep { flex: 0 0 1px; width: 1px; height: 16px; background: var(--line); }
+.cal-legend-note { font-weight: 400; color: var(--muted); }
+
+.cal-health-groups { border-top: 1px solid var(--line); }
+.cal-health-group { padding: 12px 14px; border-top: 1px solid var(--line); }
+.cal-health-group:first-child { border-top: 0; }
+.cal-health-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cal-health-group-label { font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); }
+.cal-health-account { min-width: 0; overflow-wrap: anywhere; }
+.cal-health-head .state { margin-left: auto; }
+.cal-health-meta { margin: 4px 0 8px; overflow-wrap: anywhere; }
+.cal-health-rooms { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.cal-health-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--room-bg);
+  color: var(--room-ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+.cal-health-code { font-size: 10px; font-weight: 700; line-height: 14px; letter-spacing: 0.04em; }
+.cal-health-name { font-weight: 600; }
+.cal-health-chip .state { padding: 1px 5px; font-size: 10px; line-height: 14px; }
+
+/* ---------- Settings: shared Google calendars ---------- */
+.google-primary-card { padding: 20px; margin-bottom: 20px; }
+.google-primary-address { margin: 0 0 10px; font-size: 20px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
+.google-map-form { margin-bottom: 8px; }
+.google-rooms { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 10px; }
+.google-room-row { padding: 0; margin: 0; }
+.google-room-label { display: flex; align-items: flex-start; gap: 12px; min-height: 64px; padding: 12px 14px; cursor: pointer; }
+.google-room-label input[type="checkbox"] { flex: 0 0 20px; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--accent); }
+.google-room-label input[disabled] { opacity: 0.7; }
+.google-room-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.google-room-copy strong { font-size: 14px; line-height: 20px; }
+.google-room-copy .small { overflow-wrap: anywhere; }
+.google-primary-card .section-head, .google-map-form .section-head { margin-bottom: 8px; }
+.settings-calendar-group { padding: 16px; margin-bottom: 12px; }
+.settings-calendar-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.settings-calendar-head h3 { margin: 0 0 2px; font-size: 16px; line-height: 22px; }
+.settings-calendar-head p { margin: 0; overflow-wrap: anywhere; }
+.settings-calendar-meta { margin: 6px 0 10px; overflow-wrap: anywhere; }
+.settings-room-list { list-style: none; margin: 0; padding: 0; }
+.settings-room-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.settings-room-row:first-child { border-top: 0; }
+.room-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.room-title { font-size: 14px; font-weight: 600; line-height: 20px; }
+.room-status { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.room-badge { align-self: center; }
+
+/* ---------- Master data: backgrounds ---------- */
+.master-add-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 16px; margin-bottom: 16px; }
+.master-add-form .field { flex: 1 1 220px; margin: 0; }
+.master-add-form button { flex: 0 0 auto; }
+.master-confirm { padding: 16px; margin-bottom: 16px; border-color: var(--warn-line); background: var(--warn-bg); color: var(--text); }
+.master-confirm h2 { margin: 0 0 6px; font-size: 18px; line-height: 1.3; }
+.master-confirm .actions { margin: 12px 0 0; }
+.master-catalog code { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.master-backdrop-name { font-weight: 600; }
+.inline-edit { margin-top: 6px; }
+.inline-edit summary { display: inline-flex; align-items: center; min-height: 48px; color: var(--accent); cursor: pointer; font-weight: 600; list-style: none; }
+.inline-edit summary::-webkit-details-marker { display: none; }
+.inline-edit-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 6px; }
+.inline-edit-form input { flex: 1 1 150px; min-width: 0; min-height: 48px; padding: 0 10px; }
+.inline-edit-form button { min-height: 48px; }
+.inline-edit p { margin: 4px 0 0; max-width: 36ch; }
+.master-group { margin: 22px 0 28px; }
+.master-group > h3 { margin: 0 0 10px; font-size: 16px; line-height: 22px; }
+.master-packages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.master-package { padding: 14px 16px; scroll-margin-top: 84px; }
+.master-package:target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.master-package-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.master-package-head h4 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+.master-package-head h4:focus { outline: none; }
+.master-package .notice, .master-package .error { margin: 0 0 10px; padding: 8px 10px; font-size: 13px; }
+.master-options { list-style: none; margin: 0 0 10px; padding: 0; }
+.master-option { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 0; border-top: 1px solid var(--line); }
+.master-option:first-child { border-top: 0; }
+.master-option-num { flex: 0 0 18px; color: var(--subtle-text); font-size: 12px; }
+.master-option-name { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.master-option.is-inactive .master-option-name { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
+.master-option.is-inactive .master-option-name .state { text-decoration: none; vertical-align: middle; }
+.master-option-actions { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.master-option-actions form.inline { margin: 0; }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 48px; height: 48px; min-width: 48px; min-height: 48px; padding: 0;
+  border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted);
+}
+.icon-btn:hover:not([disabled]) { background: var(--surface-subtle); border-color: var(--line); color: var(--text); }
+.icon-btn[disabled] { background: transparent; border-color: transparent; color: var(--line); cursor: not-allowed; }
+.icon-btn--remove:hover:not([disabled]) { color: var(--bad); background: var(--bad-bg); border-color: var(--bad-line); }
+.master-empty { margin: 0 0 10px; padding: 10px 12px; font-size: 13px; }
+.master-limit { margin: 8px 0 0; }
+.master-add-option { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.master-add-option select { flex: 1 1 160px; min-width: 0; min-height: 48px; padding: 0 10px; }
+.master-add-option button { flex: 0 0 auto; }
+.master-readonly { padding: 14px 16px; }
+.master-readonly p { margin: 0 0 8px; }
+.master-readonly-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); }
+
+@media (max-width: 900px) {
+  .master-packages { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .master-add-form { padding: 12px; }
+  .master-add-form .field { flex-basis: 100%; }
+  .master-add-form button { width: 100%; }
+  .inline-edit summary, .inline-edit-form input, .inline-edit-form button { min-height: 48px; }
+  .icon-btn { width: 48px; height: 48px; min-width: 48px; min-height: 48px; }
+  .master-option { gap: 4px; }
+  .master-option-actions { gap: 0; }
+  .google-room-label { min-height: 72px; padding: 12px; }
+  .settings-calendar-group { padding: 14px; }
+}
+
 </style>
 </head>
 <body>
@@ -1688,6 +1900,7 @@ table.data-table tr:target { background: var(--accent-soft); }
         <a href="/stamps"{{if eq .Nav "stamps"}} aria-current="page"{{end}}>Stempel</a>
         <a href="/bookings"{{if eq .Nav "bookings"}} aria-current="page"{{end}}>Booking</a>
         <a href="/frames"{{if eq .Nav "frames"}} aria-current="page"{{end}}>Frame</a>
+        <a href="/master-data"{{if eq .Nav "master-data"}} aria-current="page"{{end}}>Master data</a>
         <a href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Pengaturan</a>
         {{if .CanManage}}<a href="/operators"{{if eq .Nav "operators"}} aria-current="page"{{end}}>Operator</a>{{end}}
       </nav>

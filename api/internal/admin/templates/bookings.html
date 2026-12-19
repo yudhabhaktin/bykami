@@ -35,6 +35,63 @@
   {{end}}
 </nav>
 
+{{if .HealthGroups}}
+  {{/*
+    The calendars' health, on the page an operator opens daily. It stays a
+    closed one-line disclosure when both shared calendars are healthy and opens
+    itself as soon as a calendar is unconnected, stale or failing — the failure
+    is silent and the first symptom would otherwise be two groups at one door.
+  */}}
+  <details class="cal-health"{{if .SyncIssues}} open{{end}}>
+    <summary>
+      <span class="cal-health-mark{{if .SyncIssues}} is-issue{{end}}" aria-hidden="true"></span>
+      <span class="cal-health-title">Kalender Google</span>
+      <span class="cal-health-summary">{{.SyncSummary}}</span>
+    </summary>
+    <div class="cal-health-groups">
+      {{range .HealthGroups}}
+        <section class="cal-health-group">
+          <header class="cal-health-head">
+            <span class="cal-health-group-label">{{.Label}}</span>
+            <span class="small muted tabular cal-health-account">{{if .Account}}{{.Account}}{{else}}belum ada akun{{end}}</span>
+            <span class="state {{if eq .State "on"}}on{{else if eq .State "danger"}}danger{{else if eq .State "warn"}}warn{{else}}off{{end}}">{{.StateLabel}}</span>
+          </header>
+          <p class="cal-health-meta small muted">
+            {{if .Error}}{{.Error}}{{else if .Synced}}Sinkron terakhir {{.Synced}}{{else}}Belum pernah sinkron{{end}}
+          </p>
+          <ul class="cal-health-rooms">
+            {{range .Rooms}}
+              <li class="cal-health-chip cal-tone-{{.Tone}}">
+                <span class="cal-health-code">{{.Code}}</span>
+                <span class="cal-health-name">{{.Name}}</span>
+                {{if .Error}}<span class="state danger">gagal</span>
+                {{else if not .Calendar}}<span class="state off">belum terhubung</span>
+                {{else if .Stale}}<span class="state warn">tertunda</span>
+                {{else if .Synced}}<span class="state on">aktif</span>
+                {{else}}<span class="state warn">menunggu</span>{{end}}
+              </li>
+            {{end}}
+          </ul>
+        </section>
+      {{end}}
+    </div>
+  </details>
+{{end}}
+
+{{if eq .View "kalender"}} aria-current="true"{{end}}>Kalender</a>
+    <a href="{{.ListURL}}"{{if eq .View "daftar"}} aria-current="true"{{end}}>Daftar</a>
+  </nav>
+</div>
+
+<nav class="cal-week" aria-label="Pilih tanggal dalam minggu ini">
+  {{range .Week}}
+    <a class="cal-week-day{{if .Selected}} is-selected{{end}}{{if .Today}} is-today{{end}}" href="{{.URL}}"{{if .Selected}} aria-current="date"{{end}}>
+      <span class="cal-week-dow">{{.Weekday}}</span>
+      <span class="cal-week-num tabular">{{.DayNumber}}</span>
+    </a>
+  {{end}}
+</nav>
+
 {{if .Calendars}}
   {{/*
     The calendar's health, on the page an operator opens daily. It stays a
@@ -78,15 +135,21 @@
 {{end}}
 
 {{if eq .View "kalender"}}
-  {{if $cal.Rooms}}
+  {{if $cal.Groups}}
     <ul class="cal-legend" aria-label="Legenda warna ruang">
-      {{range $cal.Rooms}}
-        <li class="cal-legend-item cal-tone-{{.Tone}}"><span class="cal-swatch" aria-hidden="true"></span>{{.LegendName}}</li>
+      {{range $gi, $g := $cal.Groups}}
+        {{if $gi}}<li class="cal-legend-sep" aria-hidden="true"></li>{{end}}
+        <li class="cal-legend-group">
+          <span class="cal-legend-group-name">{{$g.Label}}</span>
+          {{range $g.Rooms}}
+            <span class="cal-legend-item cal-tone-{{.Tone}}"><span class="cal-swatch" aria-hidden="true"></span>{{.LegendName}}</span>
+          {{end}}
+        </li>
       {{end}}
-      <li class="cal-legend-item cal-busy-legend"><span class="cal-swatch cal-swatch-busy" aria-hidden="true"></span>Sibuk · Google</li>
+      <li class="cal-legend-sep" aria-hidden="true"></li>
+      <li class="cal-legend-item cal-busy-legend"><span class="cal-swatch cal-swatch-busy" aria-hidden="true"></span>Sibuk · Google <span class="cal-legend-note">(semua ruang di akun)</span></li>
     </ul>
   {{end}}
-
   <div class="cal-meta">
     <span>Diperbarui pukul {{.UpdatedLabel}} WIB</span>
     <a class="cal-refresh" href="{{.RefreshURL}}">Muat ulang</a>
@@ -95,55 +158,76 @@
   {{if not $cal.HasBookings}}<p class="cal-empty">Belum ada booking untuk tanggal ini.</p>{{end}}
 
   {{if $cal.Rooms}}
-    {{/* Desktop: one lane per room on a scrollable 09:00–21:00 timeline. */}}
+    {{/* Desktop: five room lanes grouped under the two shared Google calendars. */}}
     <div class="cal-desktop">
       <div class="cal-scroll" tabindex="0" role="region" aria-label="Kalender booking ruang, {{wib .Day}}">
         <div class="cal-inner">
-          <div class="cal-head-row">
+          <div class="cal-head">
             <div class="cal-corner">WIB</div>
-            {{range $cal.Rooms}}
-              <div class="cal-room-head cal-tone-{{.Tone}}">
-                <span class="cal-room-code">{{.Code}}</span>
-                <span class="cal-room-name">{{.Name}}</span>
+            <div class="cal-head-main">
+              <div class="cal-group-row">
+                {{range $cal.Groups}}
+                  <div class="cal-group-head" style="{{.Flex}}" title="{{.Account}}">
+                    <span class="cal-group-label">{{.Label}}</span>
+                    <span class="cal-group-count">· {{.LaneCount}} ruang</span>
+                    {{if .Account}}<span class="cal-group-account">{{.Account}}</span>{{end}}
+                  </div>
+                {{end}}
               </div>
-            {{end}}
+              <div class="cal-room-row">
+                {{range $cal.Rooms}}
+                  <div class="cal-room-head cal-tone-{{.Tone}}">
+                    <span class="cal-room-code">{{.Code}}</span>
+                    <span class="cal-room-name">{{.Name}}</span>
+                  </div>
+                {{end}}
+              </div>
+            </div>
           </div>
           <div class="cal-body" style="height: {{$cal.TimelineHeight}}px">
             <div class="cal-gutter" aria-hidden="true">
               {{range $i, $h := $cal.HourLabels}}<span class="cal-hour{{if eq $i 0}} is-first{{end}}" style="{{$h.Style}}">{{$h.Label}}</span>{{end}}
             </div>
             <div class="cal-lanes">
-              {{range $cal.Rooms}}
-                <div class="cal-lane cal-tone-{{.Tone}}" role="group" aria-label="{{.Name}}">
-                  {{range .Closures}}
-                    <div class="cal-closure" style="{{.Style}}" role="img" aria-label="{{.AriaLabel}}" title="{{.Title}}">
-                      <span class="cal-closure-label">{{.Label}}</span>
-                    </div>
-                  {{end}}
-                  {{range .Busy}}
-                    <div class="cal-busy" style="{{.Style}}" role="img" aria-label="{{.AriaLabel}}" title="{{.Title}}">
-                      <span>{{.Label}}</span>
-                    </div>
-                  {{end}}
-                  {{range .Events}}
-                    <a class="cal-event{{if .Conflict}} is-conflict{{end}}{{if .Compact}} is-compact{{end}}{{if .Tiny}} is-tiny{{end}}" href="{{.Href}}" style="{{.Style}}" aria-label="{{.AriaLabel}}" title="{{.Title}}">
-                      {{if .Compact}}
-                        <span class="cal-event-compact">
-                          <span class="cal-event-code">{{.Code}}</span>
-                          <span class="cal-event-name">{{.Customer}}</span>
-                          <span class="cal-event-time tabular">{{.TimeRange}}</span>
-                        </span>
-                      {{else}}
-                        <span class="cal-event-top">
-                          <span class="cal-event-code">{{.Code}}</span>
-                          <span class="cal-event-time tabular">{{.TimeRange}}</span>
-                        </span>
-                        <span class="cal-event-name">{{.Customer}}</span>
-                        {{if .ShowMeta}}<span class="cal-event-meta">{{.Package}}{{if .Headcount}} · {{.Headcount}} org{{end}}</span>{{end}}
-                        {{if .Conflict}}<span class="cal-event-alert">Bentrok</span>{{end}}
-                      {{end}}
-                    </a>
-                  {{end}}
+              {{range $cal.Groups}}
+                <div class="cal-group" style="{{.Flex}}">
+                  <div class="cal-group-lanes">
+                    {{range .Rooms}}
+                      <div class="cal-lane cal-tone-{{.Tone}}" role="group" aria-label="{{.Name}}">
+                        {{range .Closures}}
+                          <div class="cal-closure" style="{{.Style}}" role="img" aria-label="{{.AriaLabel}}" title="{{.Title}}">
+                            <span class="cal-closure-label">{{.Label}}</span>
+                          </div>
+                        {{end}}
+                        {{range .Events}}
+                          <a class="cal-event{{if .Conflict}} is-conflict{{end}}{{if .Compact}} is-compact{{end}}{{if .Tiny}} is-tiny{{end}}" href="{{.Href}}" style="{{.Style}}" aria-label="{{.AriaLabel}}" title="{{.Title}}">
+                            {{if .Compact}}
+                              <span class="cal-event-compact">
+                                <span class="cal-event-code">{{.Code}}</span>
+                                <span class="cal-event-name">{{.Customer}}</span>
+                                <span class="cal-event-time tabular">{{.TimeRange}}</span>
+                              </span>
+                            {{else}}
+                              <span class="cal-event-top">
+                                <span class="cal-event-code">{{.Code}}</span>
+                                <span class="cal-event-time tabular">{{.TimeRange}}</span>
+                              </span>
+                              <span class="cal-event-name">{{.Customer}}</span>
+                              {{if .ShowMeta}}<span class="cal-event-meta">{{.Package}}{{if .Headcount}} · {{.Headcount}} org{{end}}</span>{{end}}
+                              {{if .Conflict}}<span class="cal-event-alert">{{if .ConflictNote}}{{.ConflictNote}}{{else}}Bentrok{{end}}</span>{{end}}
+                            {{end}}
+                          </a>
+                        {{end}}
+                      </div>
+                    {{end}}
+                  </div>
+                  <div class="cal-group-overlay" aria-hidden="true">
+                    {{range .Busy}}
+                      <div class="cal-busy cal-busy-group" style="{{.Style}}" role="img" aria-label="{{.AriaLabel}}" title="{{.Title}}">
+                        <span>{{.Label}}</span>
+                      </div>
+                    {{end}}
+                  </div>
                 </div>
               {{end}}
               <div class="cal-overlay" aria-hidden="true">
@@ -176,8 +260,9 @@
                     <a class="agenda-card agenda-booking cal-tone-{{.Tone}}{{if .Conflict}} is-conflict{{end}}" href="{{.Href}}" aria-label="{{.AriaLabel}}">
                       <span class="agenda-card-top">
                         <span class="agenda-code">{{.RoomCode}}</span>
+                        {{if .GroupLabel}}<span class="agenda-group-name">{{.GroupLabel}}</span>{{end}}
                         <span class="agenda-range tabular">{{.TimeRange}}</span>
-                        {{if .Conflict}}<span class="agenda-alert">Bentrok</span>{{end}}
+                        {{if .Conflict}}<span class="agenda-alert">{{if .ConflictNote}}{{.ConflictNote}}{{else}}Bentrok{{end}}</span>{{end}}
                       </span>
                       <span class="agenda-name">{{.Customer}}</span>
                       {{if .Meta}}<span class="agenda-meta">{{.Meta}}{{if .Backdrop}} · {{.Backdrop}}{{end}}</span>{{end}}
@@ -185,7 +270,8 @@
                   {{else if eq .Kind "busy"}}
                     <div class="agenda-card agenda-busy" role="listitem" aria-label="{{.AriaLabel}}">
                       <span class="agenda-card-top"><span class="agenda-code">{{.RoomCode}}</span><span class="agenda-range tabular">{{.TimeRange}}</span></span>
-                      <span class="agenda-name">Sibuk · Google</span>
+                      <span class="agenda-name">{{.Title}}</span>
+                      {{if .Chips}}<span class="agenda-meta agenda-chips">{{.Chips}}</span>{{end}}
                     </div>
                   {{else if eq .Kind "closure"}}
                     <div class="agenda-card agenda-closure cal-tone-{{.Tone}}" role="listitem" aria-label="{{.AriaLabel}}">

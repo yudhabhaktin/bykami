@@ -71,13 +71,17 @@ func TestBuildCalendarDayKeepsProportionalEventHeights(t *testing.T) {
 	if got := byID["c"]; got.HeightPx != 80 || got.TopPx != 840 || got.Compact || got.ShowMeta != true {
 		t.Errorf("40m event = top %d height %d compact=%v meta=%v, want top 840 height 80 with meta", got.TopPx, got.HeightPx, got.Compact, got.ShowMeta)
 	}
-	// The 14:00–14:10 booking reserves 14:00–14:30, so the mirrored Google
-	// busy range must leave only 14:30–15:00 visible as residual busy.
-	if len(cal.Rooms[0].Busy) != 1 {
-		t.Fatalf("busy blocks = %d, want 1 residual", len(cal.Rooms[0].Busy))
+	// The cached group range represents a manual owner event, not the booking's
+	// mirrored event (the worker drops those by id). It stays whole even while
+	// overlapping the 14:00 booking, and the booking is marked as a conflict.
+	if len(cal.Groups) != 1 || len(cal.Groups[0].Busy) != 1 {
+		t.Fatalf("group busy blocks = %d, want 1", len(cal.Groups[0].Busy))
 	}
-	if b := cal.Rooms[0].Busy[0]; b.TopPx != 660 || b.HeightPx != 60 || b.TimeRange != "14:30–15:00" {
-		t.Errorf("residual busy = %+v, want top 660 height 60 14:30–15:00", b)
+	if b := cal.Groups[0].Busy[0]; b.TopPx != 600 || b.HeightPx != 120 || b.TimeRange != "14:00–15:00" {
+		t.Errorf("group busy = %+v, want top 600 height 120 14:00–15:00", b)
+	}
+	if got := byID["a"]; !got.Conflict || got.ConflictNote != "Bentrok Google" {
+		t.Errorf("overlapping booking = conflict %v note %q, want Bentrok Google", got.Conflict, got.ConflictNote)
 	}
 }
 
@@ -113,5 +117,30 @@ func TestBuildCalendarDayDrawsClosuresAndBreaksWithLabels(t *testing.T) {
 	}
 	if kinds["closure"] != 2 || kinds["break"] != 1 {
 		t.Errorf("agenda kinds = %v, want 2 closures + 1 break", kinds)
+	}
+}
+
+func TestSortedCalendarRoomsOrdersTwoSharedGroups(t *testing.T) {
+	resources := []booking.Resource{
+		{ID: "self-photo", Name: "Self photo", GoogleCalendarID: "kamistudiobykami@gmail.com", GoogleAccount: "kamistudiobykami@gmail.com"},
+		{ID: "photobox-lighting", Name: "Photobox LIGHTING", GoogleCalendarID: "boothbykami@gmail.com", GoogleAccount: "boothbykami@gmail.com"},
+		{ID: "photobox-y2k", Name: "Photobox Y2K", GoogleCalendarID: "kamistudiobykami@gmail.com", GoogleAccount: "kamistudiobykami@gmail.com"},
+		{ID: "photobox-vintage", Name: "Photobox Vintage", GoogleCalendarID: "boothbykami@gmail.com", GoogleAccount: "boothbykami@gmail.com"},
+		{ID: "photobox-maroon", Name: "Photobox Maroon", GoogleCalendarID: "boothbykami@gmail.com", GoogleAccount: "boothbykami@gmail.com"},
+		{ID: "extra", Name: "Tanpa kalender"},
+	}
+	got := sortedCalendarRooms(resources)
+	var ids []string
+	for _, r := range got {
+		ids = append(ids, r.ID)
+	}
+	want := []string{"photobox-vintage", "photobox-maroon", "photobox-lighting", "photobox-y2k", "self-photo", "extra"}
+	if len(ids) != len(want) {
+		t.Fatalf("sorted = %v", ids)
+	}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Fatalf("sorted = %v, want booth lanes, studio lanes, then unlinked: %v", ids, want)
+		}
 	}
 }

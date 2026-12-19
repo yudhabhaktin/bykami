@@ -253,9 +253,10 @@ func (f fixture) postGrant(t *testing.T, path string, form url.Values, cookie, g
 	return w
 }
 
-// The whole point of the flow: one consent, spent on writing the same ACL rule
-// an owner would write by hand, and a resource pointed at the calendar.
-func TestConnectingACalendarSharesItWithTheServiceAccount(t *testing.T) {
+// The whole point of the flow: one consent, one share of the account's primary
+// calendar with the service account, and every selected room pointed at that
+// same shared calendar. No per-room calendars are created.
+func TestConnectingAnAccountSharesItsPrimaryCalendarWithTheServiceAccount(t *testing.T) {
 	g := newFakeGoogle(t)
 	f := newFixtureConnect(t, &fakeCalendar{}, g.connect(t))
 	seedBookingCatalogue(t, f.db)
@@ -264,37 +265,30 @@ func TestConnectingACalendarSharesItWithTheServiceAccount(t *testing.T) {
 	csrf := csrfFrom(t, f.get(t, "/settings", cookie).Body.String())
 	grant := grantFor(t, f, cookie, csrf)
 
-	// The mapping screen lists this account's calendars against the resources.
+	// The mapping screen for the signed-in account (studio@gmail.com) lists the
+	// bookable rooms, not a list of calendars to pick from.
 	page := f.getGrant(t, "/settings/google", cookie, grant).Body.String()
-	for _, want := range []string{"Booth Y2K", "y2k@group.calendar.google.com", "self-photo", "studio@gmail.com"} {
+	for _, want := range []string{"studio@gmail.com", "photobox", "self-photo", "Belum terhubung ke akun Google", "Simpan &amp; bagikan kalender"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("mapping screen does not mention %q", want)
 		}
 	}
-	// Primary and shared-to calendars cannot be mapped to a room, so the
-	// screen hides them instead of offering an option that fails at the end.
-	if strings.Contains(page, "bukan milik akun ini") || strings.Contains(page, "vendor@group.calendar.google.com") {
-		t.Error("the screen offered a calendar this account does not own")
-	}
-	if strings.Contains(page, `value="studio@gmail.com"`) {
-		t.Error("the screen offered the account's primary calendar")
-	}
-	// A deleted calendar is not a choice at all.
-	if strings.Contains(page, "gone@group.calendar.google.com") {
-		t.Error("a deleted calendar was offered")
+	if strings.Contains(page, "calendar_id") || strings.Contains(page, `action="/settings/google/auto"`) {
+		t.Error("the mapping screen still offers a per-room calendar picker or an auto-create action")
 	}
 
 	w := f.postGrant(t, "/settings/google/connect", url.Values{
-		"csrf": {csrfFrom(t, page)}, "resource": {"self-photo"},
-		"calendar_id": {"y2k@group.calendar.google.com"},
+		"csrf": {csrfFrom(t, page)}, "rooms": {"photobox", "self-photo"},
 	}, cookie, grant)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("connect = %d, want 303: %s", w.Code, w.Body.String())
 	}
+	if loc := w.Header().Get("Location"); !strings.Contains(loc, "2+ruang+disimpan") {
+		t.Errorf("success redirect does not say two rooms were saved: %q", loc)
+	}
 
-	// The share Google actually received. Writer, not reader: bookings are
-	// mirrored into the calendar as events, not only read out of it.
-	rules := g.sharesFor("y2k@group.calendar.google.com")
+	// One writer share on the account's primary calendar.
+	rules := g.sharesFor("studio@gmail.com")
 	if len(rules) != 1 {
 		t.Fatalf("%d ACL rules written, want 1", len(rules))
 	}
@@ -305,22 +299,30 @@ func TestConnectingACalendarSharesItWithTheServiceAccount(t *testing.T) {
 		t.Errorf("granted to (%q, %q), want (user, %s)",
 			rules[0].Scope.Type, rules[0].Scope.Value, serviceAccount)
 	}
-
-	// And the resource now points at it.
-	var stored string
-	if err := f.db.QueryRow(
-		`SELECT google_calendar_id FROM booking_resources WHERE id = 'self-photo'`).Scan(&stored); err != nil {
-		t.Fatal(err)
+	if created := g.createdCalendars(); len(created) != 0 {
+		t.Errorf("created %d calendars, want none: %+v", len(created), created)
 	}
-	if stored != "y2k@group.calendar.google.com" {
-		t.Errorf("resource points at %q, want the connected calendar", stored)
+
+	// Both rooms point at the one shared account calendar.
+	for _, id := range []string{"photobox", "self-photo"} {
+		var calendarID, account string
+		if err := f.db.QueryRow(
+			`SELECT google_calendar_id, google_account FROM booking_resources WHERE id = ?`, id).Scan(&calendarID, &account); err != nil {
+			t.Fatal(err)
+		}
+		if calendarID != "studio@gmail.com" || account != "studio@gmail.com" {
+			t.Errorf("%s mapping = (%q, %q), want shared primary (studio@gmail.com, studio@gmail.com)", id, calendarID, account)
+		}
 	}
 }
 
-// A calendar this account does not own cannot be shared, and the message has to
-// say which account to use instead — Google's own 403 does not.
-func TestConnectingACalendarTheAccountDoesNotOwnChangesNothing(t *testing.T) {
+// A calendar the account does not own cannot be shared, and the message has to
+// say the account does not own it; no room mapping may be written either.
+func TestConnectingWhenThePrimaryCalendarIsNotOwnedChangesNothing(t *testing.T) {
 	g := newFakeGoogle(t)
+	g.mu.Lock()
+	g.owned["studio@gmail.com"] = false
+	g.mu.Unlock()
 	f := newFixtureConnect(t, &fakeCalendar{}, g.connect(t))
 	seedBookingCatalogue(t, f.db)
 
@@ -330,19 +332,15 @@ func TestConnectingACalendarTheAccountDoesNotOwnChangesNothing(t *testing.T) {
 	page := f.getGrant(t, "/settings/google", cookie, grant).Body.String()
 
 	w := f.postGrant(t, "/settings/google/connect", url.Values{
-		"csrf": {csrfFrom(t, page)}, "resource": {"self-photo"},
-		"calendar_id": {"vendor@group.calendar.google.com"},
+		"csrf": {csrfFrom(t, page)}, "rooms": {"self-photo"},
 	}, cookie, grant)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("connect = %d, want a redirect carrying the error", w.Code)
 	}
 	if loc := w.Header().Get("Location"); !strings.Contains(loc, "tidak+memiliki") {
-		t.Errorf("the error does not say the account does not own it: %q", loc)
+		t.Errorf("the error does not say the account does not own the calendar: %q", loc)
 	}
 
-	// The share failed, so nothing may have been written: a resource pointed at
-	// a calendar the service account cannot read is a booth that looks connected
-	// and syncs nothing, which is the failure this flow exists to remove.
 	var stored string
 	if err := f.db.QueryRow(
 		`SELECT google_calendar_id FROM booking_resources WHERE id = 'self-photo'`).Scan(&stored); err != nil {
@@ -497,18 +495,16 @@ func TestTheGoogleFormsNeedTheCSRFToken(t *testing.T) {
 	for _, path := range []string{
 		"/settings/google/start",
 		"/settings/google/connect",
-		"/settings/google/auto",
-		"/settings/google/auto-all",
 		"/settings/google/finish",
 	} {
 		w := f.postGrant(t, path, url.Values{
-			"resource": {"self-photo"}, "calendar_id": {"y2k@group.calendar.google.com"},
+			"rooms": {"self-photo"},
 		}, cookie, grant)
 		if w.Code != http.StatusForbidden {
 			t.Errorf("POST %s without a token = %d, want 403", path, w.Code)
 		}
 	}
-	if rules := g.sharesFor("y2k@group.calendar.google.com"); len(rules) != 0 {
+	if rules := g.sharesFor("studio@gmail.com"); len(rules) != 0 {
 		t.Errorf("a tokenless request shared a calendar anyway: %+v", rules)
 	}
 }
@@ -568,12 +564,12 @@ func TestWithoutAnOAuthClientTheConsoleAsksForAManualShare(t *testing.T) {
 	}
 }
 
-func TestTheMappingScreenMarksLegacyMappingsAndOtherAccountsReadOnly(t *testing.T) {
+func TestTheMappingScreenShowsRoomsOnThisAccountAndOtherAccounts(t *testing.T) {
 	g := newFakeGoogle(t)
 	f := newFixtureConnect(t, &fakeCalendar{}, g.connect(t))
 	seedBookingCatalogue(t, f.db)
-	// photobox still points at the studio primary; self-photo belongs to the
-	// booth account and the studio account must not offer forms for it.
+	// photobox is already on the signed-in studio account; self-photo belongs to
+	// the booth account and can be checked here to move it.
 	if _, err := f.db.Exec(`UPDATE booking_resources SET google_account = 'studio@gmail.com', google_calendar_id = 'studio@gmail.com' WHERE id = 'photobox'`); err != nil {
 		t.Fatal(err)
 	}
@@ -586,51 +582,22 @@ func TestTheMappingScreenMarksLegacyMappingsAndOtherAccountsReadOnly(t *testing.
 	grant := grantFor(t, f, cookie, csrf)
 	page := f.getGrant(t, "/settings/google", cookie, grant).Body.String()
 
-	for _, want := range []string{"perlu migrasi", "Dikelola akun Google lain", "booth@gmail.com", "Buat &amp; Hubungkan"} {
+	for _, want := range []string{
+		"Sudah di akun ini · studio@gmail.com",
+		"Saat ini di Booth (booth@gmail.com) — centang untuk memindahkan",
+		`<input type="hidden" name="rooms" value="photobox">`,
+		`<input type="checkbox" name="rooms" value="self-photo">`,
+	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("mapping screen does not show %q", want)
 		}
 	}
-	if got := strings.Count(page, `action="/settings/google/auto"`); got != 1 {
-		t.Errorf("auto-connect forms = %d, want only the room managed by this account", got)
+	if strings.Contains(page, `action="/settings/google/auto"`) {
+		t.Error("mapping screen still offers the removed auto-create form")
 	}
 }
 
-func TestAutoCreatingACalendarConnectsARoom(t *testing.T) {
-	g := newFakeGoogle(t)
-	f := newFixtureConnect(t, &fakeCalendar{}, g.connect(t))
-	seedBookingCatalogue(t, f.db)
-
-	cookie := f.signIn(t)
-	csrf := csrfFrom(t, f.get(t, "/settings", cookie).Body.String())
-	grant := grantFor(t, f, cookie, csrf)
-	page := f.getGrant(t, "/settings/google", cookie, grant).Body.String()
-
-	w := f.postGrant(t, "/settings/google/auto", url.Values{
-		"csrf": {csrfFrom(t, page)}, "resource": {"self-photo"},
-	}, cookie, grant)
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("auto connect = %d, want 303: %s", w.Code, w.Body.String())
-	}
-	created := g.createdCalendars()
-	if len(created) != 1 || created[0].Summary != "by KAMI — Self photo" {
-		t.Fatalf("created = %+v, want one by KAMI — Self photo calendar", created)
-	}
-	rules := g.sharesFor(created[0].ID)
-	if len(rules) != 1 || rules[0].Role != "writer" || rules[0].Scope.Value != serviceAccount {
-		t.Errorf("shares = %+v, want writer for the service account", rules)
-	}
-	var calendarID, account string
-	if err := f.db.QueryRow(
-		`SELECT google_calendar_id, google_account FROM booking_resources WHERE id = 'self-photo'`).Scan(&calendarID, &account); err != nil {
-		t.Fatal(err)
-	}
-	if calendarID != created[0].ID || account != "studio@gmail.com" {
-		t.Errorf("self-photo = (%q, %q), want (%q, studio@gmail.com)", calendarID, account, created[0].ID)
-	}
-}
-
-func TestAutoAllOnlyTouchesRoomsManagedByTheSignedInAccount(t *testing.T) {
+func TestSavingGoogleMappingMovesOtherAccountRoomsAndKeepsCurrentOnes(t *testing.T) {
 	g := newFakeGoogle(t)
 	f := newFixtureConnect(t, &fakeCalendar{}, g.connect(t))
 	seedBookingCatalogue(t, f.db)
@@ -645,32 +612,32 @@ func TestAutoAllOnlyTouchesRoomsManagedByTheSignedInAccount(t *testing.T) {
 	csrf := csrfFrom(t, f.get(t, "/settings", cookie).Body.String())
 	grant := grantFor(t, f, cookie, csrf)
 	page := f.getGrant(t, "/settings/google", cookie, grant).Body.String()
-	w := f.postGrant(t, "/settings/google/auto-all", url.Values{
-		"csrf": {csrfFrom(t, page)},
+	w := f.postGrant(t, "/settings/google/connect", url.Values{
+		"csrf": {csrfFrom(t, page)}, "rooms": {"photobox", "self-photo"},
 	}, cookie, grant)
 	if w.Code != http.StatusSeeOther {
-		t.Fatalf("auto-all = %d, want 303: %s", w.Code, w.Body.String())
+		t.Fatalf("connect = %d, want 303: %s", w.Code, w.Body.String())
 	}
-	created := g.createdCalendars()
-	if len(created) != 1 || created[0].Summary != "by KAMI — Photobox" {
-		t.Fatalf("created = %+v, want only the studio room's calendar", created)
+
+	if created := g.createdCalendars(); len(created) != 0 {
+		t.Fatalf("created = %+v, want no dedicated calendars", created)
 	}
-	var photoCal, boothCal, boothAccount string
-	if err := f.db.QueryRow(`SELECT google_calendar_id FROM booking_resources WHERE id = 'photobox'`).Scan(&photoCal); err != nil {
-		t.Fatal(err)
+	rules := g.sharesFor("studio@gmail.com")
+	if len(rules) != 1 || rules[0].Role != "writer" || rules[0].Scope.Value != serviceAccount {
+		t.Errorf("shares = %+v, want one writer share for the service account", rules)
 	}
-	if err := f.db.QueryRow(`SELECT google_calendar_id, google_account FROM booking_resources WHERE id = 'self-photo'`).Scan(&boothCal, &boothAccount); err != nil {
-		t.Fatal(err)
-	}
-	if photoCal != created[0].ID {
-		t.Errorf("photobox calendar = %q, want %q", photoCal, created[0].ID)
-	}
-	if boothCal != "booth@gmail.com" || boothAccount != "booth@gmail.com" {
-		t.Errorf("booth room was changed to (%q, %q)", boothCal, boothAccount)
+	for _, id := range []string{"photobox", "self-photo"} {
+		var calendarID, account string
+		if err := f.db.QueryRow(`SELECT google_calendar_id, google_account FROM booking_resources WHERE id = ?`, id).Scan(&calendarID, &account); err != nil {
+			t.Fatal(err)
+		}
+		if calendarID != "studio@gmail.com" || account != "studio@gmail.com" {
+			t.Errorf("%s = (%q, %q), want both moved onto the studio primary", id, calendarID, account)
+		}
 	}
 }
 
-func TestManualConnectRefusesThePrimaryCalendar(t *testing.T) {
+func TestConnectingWithNoRoomSelectedRefusesWithoutSharing(t *testing.T) {
 	g := newFakeGoogle(t)
 	f := newFixtureConnect(t, &fakeCalendar{}, g.connect(t))
 	seedBookingCatalogue(t, f.db)
@@ -680,20 +647,15 @@ func TestManualConnectRefusesThePrimaryCalendar(t *testing.T) {
 	page := f.getGrant(t, "/settings/google", cookie, grant).Body.String()
 
 	w := f.postGrant(t, "/settings/google/connect", url.Values{
-		"csrf": {csrfFrom(t, page)}, "resource": {"self-photo"},
-		"calendar_id": {"studio@gmail.com"},
+		"csrf": {csrfFrom(t, page)},
 	}, cookie, grant)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("connect = %d, want 303", w.Code)
 	}
-	if loc := w.Header().Get("Location"); !strings.Contains(loc, "Kalender+utama+tidak+bisa") {
-		t.Errorf("primary calendar refusal missing: %q", loc)
+	if loc := w.Header().Get("Location"); !strings.Contains(loc, "Centang+minimal+satu+ruang") {
+		t.Errorf("redirect = %q, want the select-a-room error", loc)
 	}
-	var stored string
-	if err := f.db.QueryRow(`SELECT google_calendar_id FROM booking_resources WHERE id = 'self-photo'`).Scan(&stored); err != nil {
-		t.Fatal(err)
-	}
-	if stored != "" {
-		t.Errorf("self-photo was mapped to %q", stored)
+	if rules := g.sharesFor("studio@gmail.com"); len(rules) != 0 {
+		t.Errorf("an empty selection shared the calendar anyway: %+v", rules)
 	}
 }

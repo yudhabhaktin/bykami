@@ -2,7 +2,6 @@ package booking
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -93,21 +92,39 @@ func TestRepointingARoomMovesUpcomingBookingsAndDeletesTheOldEvent(t *testing.T)
 	}
 }
 
-func TestSetGoogleCalendarRejectsSharedCalendarAndForeignAccount(t *testing.T) {
+func TestSetGoogleCalendarSharesOneCalendarBetweenRoomsAndAllowsMove(t *testing.T) {
 	d, _ := newDesk(t)
 	ctx := context.Background()
 
-	if err := d.SetGoogleCalendar(ctx, "photobox", "one@group.calendar.google.com", "studio@example.com"); err != nil {
-		t.Fatalf("set first: %v", err)
+	// The studio runs two shared account calendars: several rooms point at the
+	// same primary calendar on purpose.
+	if err := d.SetGoogleCalendar(ctx, "photobox", "studio@gmail.com", "studio@gmail.com"); err != nil {
+		t.Fatalf("set photobox: %v", err)
 	}
-	if err := d.SetGoogleCalendar(ctx, "self-photo", "one@group.calendar.google.com", "studio@example.com"); !errors.Is(err, ErrCalendarInUse) {
-		t.Errorf("sharing one calendar between rooms: err = %v, want ErrCalendarInUse", err)
+	if err := d.SetGoogleCalendar(ctx, "self-photo", "studio@gmail.com", "studio@gmail.com"); err != nil {
+		t.Fatalf("sharing one calendar between rooms: %v", err)
 	}
-	if err := d.SetGoogleCalendar(ctx, "photobox", "two@group.calendar.google.com", "booth@example.com"); !errors.Is(err, ErrCalendarAccount) {
-		t.Errorf("reassigning another account's room: err = %v, want ErrCalendarAccount", err)
+	for _, id := range []string{"photobox", "self-photo"} {
+		res, err := d.Resource(ctx, id)
+		if err != nil {
+			t.Fatalf("resource %s: %v", id, err)
+		}
+		if res.GoogleCalendarID != "studio@gmail.com" || res.GoogleAccount != "studio@gmail.com" {
+			t.Errorf("%s mapping = (%q, %q), want shared studio calendar", id, res.GoogleCalendarID, res.GoogleAccount)
+		}
 	}
-	if err := d.SetGoogleCalendar(ctx, "self-photo", "two@group.calendar.google.com", "studio@example.com"); err != nil {
-		t.Fatalf("set second: %v", err)
+
+	// Moving a room to the booth account is allowed; the worker moves its future
+	// mirrored events on the next pass.
+	if err := d.SetGoogleCalendar(ctx, "photobox", "booth@gmail.com", "booth@gmail.com"); err != nil {
+		t.Fatalf("reassigning room to another account: %v", err)
+	}
+	res, err := d.Resource(ctx, "photobox")
+	if err != nil {
+		t.Fatalf("resource: %v", err)
+	}
+	if res.GoogleCalendarID != "booth@gmail.com" || res.GoogleAccount != "booth@gmail.com" {
+		t.Errorf("moved mapping = (%q, %q), want booth calendar", res.GoogleCalendarID, res.GoogleAccount)
 	}
 }
 
