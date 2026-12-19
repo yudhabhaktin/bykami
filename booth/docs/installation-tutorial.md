@@ -31,6 +31,10 @@ Buka [admin.bykami.id](https://admin.bykami.id/) di peramban.
 
 ![Dua pilihan masuk dengan penunjuk tombol Google dan formulir operator](images/installation/01-login.png)
 
+Tampilan asli halaman masuk (tangkapan layar dari admin.bykami.id):
+
+![Tangkapan layar asli halaman masuk](images/installation/01-login-asli.png)
+
 **Manajer** dapat membuat kode dan perintah instalasi. **Staf** dapat melihat unduhan jika memiliki akses ke menu Instalasi, tetapi harus meminta manajer untuk membuat kode dan memulai pemasangan.
 
 Saat mengubah katalog atau harga, membuat kode pendaftaran atau instalasi, mencabut akses, atau menautkan WhatsApp, ikuti konfirmasi sesuai akun. Pilih **Konfirmasi dengan Google** dan selesaikan proses Google, atau isi **Kata sandi Anda** lalu klik tombol tindakan. Di halaman berikutnya, periksa kembali pilihan dan klik **Konfirmasi** dalam **60 detik**. Jika waktu habis, ulangi dari halaman awal tindakan.
