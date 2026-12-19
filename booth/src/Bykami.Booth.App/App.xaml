@@ -1,0 +1,8 @@
+<Application x:Class="Bykami.Booth.App.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    ShutdownMode="OnExplicitShutdown">
+    <Application.Resources>
+        <ResourceDictionary Source="Themes/Tokens.xaml"/>
+    </Application.Resources>
+</Application>

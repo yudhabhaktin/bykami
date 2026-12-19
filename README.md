@@ -288,6 +288,7 @@ it.
 | `apps/attendance` | The attendance PWA (staff check-in + admin pages). Built into a bundle the API embeds |
 | `api/` | The cloud monolith — identity, loyalty, frames and booking at `app.bykami.id`, the operator console at `admin.bykami.id` |
 | `agent/` | The booth binary — capture, compose, print, delivery, retention |
+| `booth/` | The native Windows .NET booth client (in progress; replaces the agent + kiosk on the booth PC) |
 | `ansible/` | What is inside the VPS: base hardening, `cloudflared`, the app, the test booth |
 | `infra/cloudflare` | Pages projects, the Zero Trust tunnel, ingress, DNS. State in R2 |
 | `infra/alicloud` | The ECS trial box, and the read-only RAM role CI assumes over OIDC |
@@ -310,6 +311,8 @@ what is waiting on somebody.
 |---|---|
 | `design/platform-architecture.md` | Vertical map, subdomain strategy, shared identity + loyalty, SEO approach |
 | `design/kiosk.md` | The booth: capture, print, delivery, the franchise argument, the competitive read |
+| [Native booth installer](booth/installer/README.md) | Windows pilot setup, enrollment, kiosk and return to Go |
+| `design/native-booth.md` | Native Windows .NET booth rewrite: decision record, pointing at `booth/docs/` |
 | `design/infrastructure.md` | VPS memory budget, Cloudflare Tunnel, Terraform/Ansible split, CI/CD |
 | `design/booking-phase2.md` | Self-hosted booking to replace YouCanBook.me, QRIS via Xendit |
 | `design/direction.md` | Brand and content read for the studio vertical; verified catalogue and NAP |

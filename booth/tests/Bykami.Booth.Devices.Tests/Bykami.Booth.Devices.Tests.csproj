@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Bykami.Booth.Devices.Windows/*.cs" Link="Windows/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Bykami.Booth.App/SimFlow.cs" Link="SimFlow.cs" />
+    <Compile Include="../../src/Bykami.Booth.App/AppLog.cs" Link="AppLog.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <ProjectReference Include="../../src/Bykami.Booth.Devices.Fallback/Bykami.Booth.Devices.Fallback.csproj" />
+    <ProjectReference Include="../../src/Bykami.Booth.Devices.Sim/Bykami.Booth.Devices.Sim.csproj" />
+  </ItemGroup>
+</Project>
