@@ -169,6 +169,36 @@ func countRows(t *testing.T, f fixture, query string) int {
 	return n
 }
 
+// The header has to say where you are without relying on page titles: a
+// manager arriving from a bookmark or a later tab should see the active section
+// in the navigation itself, and screen readers get the same signal.
+func TestTheConsoleMarksTheCurrentSection(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t)
+	cases := []struct{ path, label string }{
+		{"/customers", "Pelanggan"},
+		{"/stamps", "Stempel"},
+		{"/bookings", "Booking"},
+		{"/frames", "Frame"},
+		{"/settings", "Pengaturan"},
+		{"/operators", "Operator"},
+	}
+	for _, tc := range cases {
+		w := f.get(t, tc.path, cookie)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s = %d, want 200", tc.path, w.Code)
+		}
+		body := w.Body.String()
+		want := `<a href="` + tc.path + `" aria-current="page">` + tc.label + `</a>`
+		if !strings.Contains(body, want) {
+			t.Errorf("%s does not mark %q as the current section", tc.path, tc.label)
+		}
+		if strings.Count(body, `aria-current="page">`) != 1 {
+			t.Errorf("%s marks more than one navigation item as current", tc.path)
+		}
+	}
+}
+
 func TestRootServesTheLoginPage(t *testing.T) {
 	f := newFixture(t)
 	w := f.get(t, "/", "")

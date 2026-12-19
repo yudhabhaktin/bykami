@@ -313,6 +313,12 @@ type page struct {
 	Notice    string
 	Error     string
 
+	// Chrome derived from the template in render, so handlers never have to
+	// remember the active navigation item or which shell a page belongs in.
+	Nav       string
+	MainClass string
+	AuthPage  bool
+
 	// Login. Enrolled is whether any credential exists at all — none means
 	// the console cannot be signed in to by anybody, and the page says which
 	// command fixes that rather than refusing every password with no
@@ -1092,7 +1098,36 @@ func (c *Console) redirect(w http.ResponseWriter, r *http.Request, to string) {
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
+// chromeFor maps a template to its navigation context and shell width. It uses
+// the template name rather than page titles: an operator reading a localized
+// title should not be able to change which tab is lit.
+func chromeFor(name string) (nav, mainClass string, auth bool) {
+	switch name {
+	case "customers.html":
+		return "customers", "shell--wide", false
+	case "stamps.html":
+		return "stamps", "shell--wide", false
+	case "bookings.html":
+		return "bookings", "shell--wide", false
+	case "frames.html":
+		return "frames", "shell--wide", false
+	case "operators.html":
+		return "operators", "shell--wide", false
+	case "settings.html":
+		return "settings", "shell--settings", false
+	case "google-map.html":
+		return "settings", "shell--form", true
+	case "login.html":
+		return "", "shell--auth", true
+	case "reauth.html", "confirm.html", "password-set.html", "google-handoff.html":
+		return "", "shell--auth", true
+	default:
+		return "", "shell--wide", false
+	}
+}
+
 func (c *Console) render(w http.ResponseWriter, _ *http.Request, status int, name string, p page) {
+	p.Nav, p.MainClass, p.AuthPage = chromeFor(name)
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	// Operator pages list customers' phone numbers and point balances.

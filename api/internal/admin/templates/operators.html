@@ -1,12 +1,15 @@
 {{define "operators.html"}}
 {{template "head" .}}
 
-<h1>Operator</h1>
+<header class="page-head">
+  <h1>Operator</h1>
+  <p class="page-lede">Tambah akses operator dan atur peran dengan konfirmasi kata sandi.</p>
+</header>
 
 {{template "messages" .}}
 
 <h2>Tambah operator</h2>
-<div class="card">
+<div class="card form-panel">
   <!--
     A GET, deliberately. Submitting this starts the re-auth interstitial with
     the typed name carried in the query, and nothing is created until the
@@ -14,25 +17,23 @@
     can begin the flow; it can never perform one.
   -->
   <form method="get" action="/operators/reauth">
-    <div class="field row">
-      <div>
-        <label for="label">Nama pengguna</label>
-        <input id="label" name="label" type="text" required placeholder="kasir-1">
-      </div>
+    <div class="field">
+      <label for="label">Nama pengguna</label>
+      <input id="label" name="label" type="text" required placeholder="kasir-1">
     </div>
     <input type="hidden" name="action" value="add">
     <input type="hidden" name="target" value="/operators/add">
     <button type="submit">Tambah</button>
   </form>
-  <p class="small muted" style="margin-top:1rem">
+  <p class="small muted mt-4">
     Kata sandi dibuat secara otomatis dan ditampilkan sekali. Berikan kepada
     operator, lalu lupakan.
   </p>
 </div>
 
 <h2>Daftar operator</h2>
-<div class="scroll-x">
-  <table>
+<div class="scroll-x record-wrap record-wrap--operators">
+  <table class="data-table data-table--operators">
     <thead>
       <tr>
         <th>Nama</th>
@@ -46,12 +47,12 @@
     <tbody>
       {{range .Operators}}
       <tr>
-        <td>{{.Label}}</td>
-        <td>{{time .CreatedAt}}</td>
-        <td>{{if .LastUsedAt}}{{time .LastUsedAt}}{{else}}—{{end}}</td>
-        <td>{{if .Disabled}}nonaktif{{else}}aktif{{end}}</td>
-        <td>{{if .CanManage}}ya{{else}}tidak{{end}}</td>
-        <td>
+        <td class="cell-primary" data-label="Nama">{{.Label}}</td>
+        <td class="tabular" data-label="Dibuat">{{time .CreatedAt}}</td>
+        <td class="tabular" data-label="Terakhir aktif">{{if .LastUsedAt}}{{time .LastUsedAt}}{{else}}—{{end}}</td>
+        <td data-label="Status">{{if .Disabled}}<span class="state off">nonaktif</span>{{else}}<span class="state on">aktif</span>{{end}}</td>
+        <td data-label="Manajer">{{if .CanManage}}ya{{else}}tidak{{end}}</td>
+        <td class="cell-actions">
           {{if not .Disabled}}
             <!--
               Every one of these is a GET: it starts the re-auth interstitial and
