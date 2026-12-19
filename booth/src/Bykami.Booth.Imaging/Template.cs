@@ -98,6 +98,9 @@ public sealed class Template
         canvas.DrawImage(image, src, cell, ImagingFiles.Cubic, paint);
     }
 
+    public SKBitmap Preview(IEnumerable<string> paths, string filter, int edge) =>
+        RenderCore(paths.Concat(Enumerable.Repeat("", Cells.Length)).Take(Cells.Length).ToArray(), filter, edge, true, true);
+
     public SKBitmap Render(IReadOnlyList<string> photos, string filter, int longEdge = 0) =>
         RenderCore(photos, filter, longEdge, false, true);
 

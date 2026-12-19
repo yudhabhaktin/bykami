@@ -11,11 +11,11 @@ public partial class App : Application
         try
         {
             bool test = e.Args.Contains("--self-test");
-            if (!test && !e.Args.Contains("--dev")) { Shutdown(1); return; }
+
             int index = Array.IndexOf(e.Args, "--root");
             string root = index >= 0 ? Path.GetFullPath(e.Args[index + 1]) :
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Bykami", "booth");
-            await using (var flow = await SimFlow.OpenAsync(root))
+            await using (var flow = await SimFlow.OpenAsync(root, test || e.Args.Contains("--dev")))
             {
                 if (test) await flow.SelfTestAsync();
                 else

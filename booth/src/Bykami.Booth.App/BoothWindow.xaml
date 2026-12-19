@@ -5,29 +5,16 @@
     Cursor="None" Stylus.IsPressAndHoldEnabled="False" FontFamily="{StaticResource UiFont}"
     Foreground="{StaticResource InkBrush}" Background="{StaticResource CreamBrush}">
   <Viewbox>
-    <Grid Width="540" Height="960">
-      <Border VerticalAlignment="Top" Background="{StaticResource YellowBrush}" Padding="{StaticResource PadS4}">
-        <TextBlock Text="MODE UJI COBA" Style="{StaticResource TextBody}" FontWeight="Bold"/>
-      </Border>
-      <StackPanel VerticalAlignment="Center" Margin="{StaticResource PadS6}">
-        <TextBlock Text="bykami" FontFamily="{StaticResource HandFont}" Foreground="{StaticResource RedBrush}"
-                   Style="{StaticResource TextHeading}" Margin="{StaticResource PadS5}"/>
-        <TextBlock x:Name="Heading" Style="{StaticResource TextDisplay}" TextWrapping="Wrap"/>
-        <Border x:Name="Card" Background="{StaticResource SurfaceBrush}" Padding="{StaticResource PadS2}"
-                BorderBrush="{StaticResource InkBrush}" BorderThickness="{StaticResource StrokeThick}"
-                CornerRadius="{StaticResource RadiusImg}" Margin="0,24">
-          <Grid Height="304">
-            <Image x:Name="Photo" Stretch="Uniform"/>
-            <TextBlock x:Name="Count" VerticalAlignment="Center" HorizontalAlignment="Center"
-                       FontWeight="Bold" FontSize="88" Foreground="{StaticResource CreamBrush}"/>
-            <Border x:Name="Flash" Background="White" Visibility="Collapsed"/>
-          </Grid>
-        </Border>
-        <TextBlock x:Name="Caption" Style="{StaticResource TextHeading}" Foreground="{StaticResource GreenBrush}"
-                   Margin="{StaticResource PadS5}" TextWrapping="Wrap"/>
-        <Button x:Name="Next" Style="{StaticResource ButtonPrimary}" FontSize="22" MinHeight="76" Click="Advance"/>
-        <Button x:Name="Again" Style="{StaticResource ButtonPrimary}" Margin="0,20,0,0" Content="Foto lagi" Click="Retry"/>
+    <Grid Width="1080" Height="1920" x:Name="Stage" Background="{StaticResource CreamBrush}">
+      <StackPanel x:Name="Body" VerticalAlignment="Center" Margin="52,100">
+        <StackPanel.RenderTransform><TranslateTransform/></StackPanel.RenderTransform>
       </StackPanel>
+      <TextBlock x:Name="Banner" VerticalAlignment="Top" Background="{StaticResource YellowBrush}"
+                 TextAlignment="Center" Padding="16" FontWeight="Bold" FontSize="22"
+                 Text="MODE UJI COBA — pembayaran disimulasikan, tidak ada uang yang ditarik."/>
+      <TextBlock x:Name="Notice" VerticalAlignment="Bottom" TextAlignment="Center" FontSize="26"
+                 Padding="18" Foreground="{StaticResource RedBrush}"/>
+      <Border x:Name="Corner" Background="Transparent" Width="96" Height="96" VerticalAlignment="Top" HorizontalAlignment="Right"/>
     </Grid>
   </Viewbox>
 </Window>

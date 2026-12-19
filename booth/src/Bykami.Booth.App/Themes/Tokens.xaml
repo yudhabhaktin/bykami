@@ -48,8 +48,8 @@
   <sys:Double x:Key="ShadowOffset">4</sys:Double>
   <sys:Double x:Key="ShadowOffsetLg">6</sys:Double>
   <KeySpline x:Key="EaseOut">0.22,1 0.36,1</KeySpline>
-  <FontFamily x:Key="UiFont">Pretendard, Plus Jakarta Sans, Manrope, Inter, Segoe UI</FontFamily>
-  <FontFamily x:Key="HandFont">Segoe Script</FontFamily>
+  <FontFamily x:Key="UiFont">pack://application:,,,/Bykami.Booth.App;component/Fonts/#Pretendard, Plus Jakarta Sans, Manrope, Inter, Segoe UI</FontFamily>
+  <FontFamily x:Key="HandFont">Segoe Script, Comic Sans MS, Segoe UI</FontFamily>
   <Style x:Key="TextDisplay" TargetType="TextBlock">
     <Setter Property="FontSize" Value="40"/>
     <Setter Property="FontWeight" Value="Bold"/>
@@ -71,6 +71,9 @@
     <Setter Property="TextAlignment" Value="Center"/>
   </Style>
   <Style x:Key="ButtonPrimary" TargetType="Button">
+    <Setter Property="Background" Value="{StaticResource RedBrush}"/>
+    <Setter Property="Margin" Value="10"/>
+    <Setter Property="FontWeight" Value="Bold"/>
     <Setter Property="MinWidth" Value="{StaticResource Tap}"/>
     <Setter Property="MinHeight" Value="{StaticResource Tap}"/>
     <Setter Property="Foreground" Value="{StaticResource CreamBrush}"/>
@@ -83,7 +86,7 @@
             <Border x:Name="HardShadow" Background="{StaticResource InkBrush}" CornerRadius="{StaticResource RadiusBtn}">
               <Border.RenderTransform><TranslateTransform X="4" Y="4"/></Border.RenderTransform>
             </Border>
-            <Border x:Name="Face" Background="{StaticResource RedBrush}" BorderBrush="{StaticResource InkBrush}"
+            <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{StaticResource InkBrush}"
                     BorderThickness="{StaticResource Stroke}" CornerRadius="{StaticResource RadiusBtn}" Padding="24,12">
 
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -106,4 +109,22 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key="ButtonSecondary" TargetType="Button" BasedOn="{StaticResource ButtonPrimary}">
+    <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
+    <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+  </Style>
+  <Style x:Key="ButtonGhost" TargetType="Button" BasedOn="{StaticResource ButtonSecondary}">
+    <Setter Property="Background" Value="{StaticResource CreamBrush}"/>
+  </Style>
+  <Style x:Key="ButtonBig" TargetType="Button" BasedOn="{StaticResource ButtonPrimary}">
+    <Setter Property="FontSize" Value="22"/>
+    <Setter Property="MinHeight" Value="76"/>
+  </Style>
+  <Storyboard x:Key="Rise">
+    <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.2"/>
+    <DoubleAnimationUsingKeyFrames Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)">
+      <LinearDoubleKeyFrame Value="8" KeyTime="0"/>
+      <SplineDoubleKeyFrame Value="0" KeyTime="0:0:0.2" KeySpline="{StaticResource EaseOut}"/>
+    </DoubleAnimationUsingKeyFrames>
+  </Storyboard>
 </ResourceDictionary>

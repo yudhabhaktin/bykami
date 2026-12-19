@@ -1,60 +1,209 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Bykami.Booth.Core;
+using Bykami.Booth.Core.Devices;
+using Bykami.Booth.Imaging;
+using QRCoder;
+using SkiaSharp;
 
 namespace Bykami.Booth.App;
 
 public partial class BoothWindow : Window
 {
-    private enum Screen { Attract, Capture, Review, Delivery }
-    private readonly SimFlow flow;
-    private readonly CancellationTokenSource stop = new();
-    private Screen screen;
-    private int takes;
-    private int generation;
+    readonly SimFlow flow;
+    readonly Kiosk ui = new();
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    readonly CancellationTokenSource stop = new();
+    readonly Template[] frames = Imaging.Template.Builtin().OrderBy(t => t.Id).ToArray();
+    readonly List<string> photos = [], chosen = [];
+    Template frame;
+    string filter = "asli";
+    bool cut = true, busy, holding, settled;
+    int version, target;
+    long last, poll;
+    TextBlock clock = new(), status = new();
+    Image live = new();
+    int Need => frame.Cells.Length;
+    DeviceSettings Settings => flow.Settings;
+    Step Home => Settings.Maintenance ? Step.Maintenance : Settings.Closed ? Step.Closed : Step.Attract;
+    bool Healthy => flow.Camera?.Health.State == HealthState.Ok;
 
     internal BoothWindow(SimFlow flow)
     {
         InitializeComponent();
         this.flow = flow;
-        Closed += (_, _) => stop.Cancel();
-        ShowScreen(Screen.Attract);
-    }
-
-    private void ShowScreen(Screen target)
-    {
-        generation++;
-        screen = target;
-        var package = flow.Offer;
-        (Heading.Text, Caption.Text, Next.Content) = target switch
+        frame = frames.First(t => t.Id == flow.Offer.TemplateId);
+        Banner.Visibility = flow.Dev ? Visibility.Visible : Visibility.Collapsed;
+        PreviewMouseDown += (_, _) => { if (ui.Screen == Step.Pay) ui.Touch(); };
+        ManipulationBoundaryFeedback += (_, e) => e.Handled = true;
+        Closed += (_, _) => { timer.Stop(); stop.Cancel(); };
+        timer.Tick += (_, _) => Tick();
+        last = Environment.TickCount64;
+        timer.Start();
+        Stage.MouseLeftButtonUp += (_, e) =>
         {
-            Screen.Attract => (package.Name, $"Rp {package.PriceIdr / 1000}rb sekali sesi", "Sentuh untuk mulai"),
-            Screen.Capture => ("Ganti gaya!", "", takes == 0 ? "Ambil foto" : "Ambil lagi"),
-            Screen.Review => ("Pilih 1 foto", "", "Lanjut"),
-            _ => ("Fotomu siap!", "Makasih sudah mampir!", "Selesai")
+            if (ui.Screen == Step.Attract && flow.Ready && !Corner.IsMouseOver && !e.Handled) Start();
         };
-        Card.Visibility = target is Screen.Capture or Screen.Review ? Visibility.Visible : Visibility.Collapsed;
-        Again.Visibility = target == Screen.Review && takes < package.TakeLimit ? Visibility.Visible : Visibility.Collapsed;
-        if (target != Screen.Review) Photo.Source = null;
-        if (target == Screen.Capture) _ = PreviewAsync(generation);
-        if (target == Screen.Delivery) _ = ResetAsync(generation);
+        SetupOperator();
+        ShowStep(Home);
     }
 
-    private async Task ResetAsync(int version)
+    partial void SetupOperator();
+    partial void OperatorPanel();
+
+    Brush Ink(string name) => (Brush)FindResource(name + "Brush");
+    TextBlock Label(string text, int size = 30, string color = "Ink") => new()
     {
-        try
+        Text = text, TextAlignment = TextAlignment.Center, FontSize = size, Foreground = Ink(color),
+        FontWeight = size >= 36 ? FontWeights.Bold : FontWeights.Normal,
+        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8,12,8,12)
+    };
+
+    T Add<T>(T item) where T : UIElement { Body.Children.Add(item); return item; }
+    void Heading(string title, string caption = "")
+    {
+        Add(Label(title, 58));
+        if (caption != "") Add(Label(caption, 30, "Muted"));
+    }
+    Button Btn(string text, Action action, bool primary = false, bool enabled = true)
+    {
+        var b = new Button { Content = text, Style = (Style)FindResource(primary ? "ButtonBig" : "ButtonSecondary"),
+            FontSize = 28, MinHeight = 90, IsEnabled = enabled };
+        AutomationProperties.SetAutomationId(b, text);
+        b.Click += (_, _) =>
         {
-            await Task.Delay(12000, stop.Token);
-            if (version == generation) ShowScreen(Screen.Attract);
-        }
-        catch (OperationCanceledException) { }
+            if (busy) return;
+            try { action(); }
+            catch (Exception) { Notice.Text = "Terjadi kesalahan. Panggil petugas."; }
+        };
+        return b;
+    }
+    static UniformGrid Row(params UIElement[] items)
+    {
+        var row = new UniformGrid { Rows = 1 };
+        foreach (var item in items) row.Children.Add(item);
+        return row;
     }
 
-    private static BitmapImage Decode(byte[] bytes)
+    async void Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        try { await action(); }
+        catch (Exception)
+        {
+            ui.Stop();
+            if (ui.Screen == Step.Review) Review();
+            Notice.Text = "Terjadi kesalahan. Panggil petugas.";
+        }
+        finally { busy = false; }
+    }
+
+    void ShowStep(Step step)
+    {
+        version++;
+        ui.Navigate(step, flow.Offer.DurationMinutes);
+        Body.Children.Clear();
+        Notice.Text = "";
+        AutomationProperties.SetAutomationId(Body, step.ToString());
+        if (SystemParameters.ClientAreaAnimation) ((Storyboard)FindResource("Rise")).Begin(Body);
+        var p = flow.Offer;
+        switch (step)
+        {
+            case Step.Attract:
+                photos.Clear();
+                chosen.Clear();
+                cut = true;
+                filter = "asli";
+                frame = frames.First(t => t.Id == p.TemplateId);
+                if (!flow.Ready)
+                {
+                    Heading("Bayar di kasir dulu, ya", "Pembayaran belum aktif di booth ini.");
+                    break;
+                }
+                Sprig();
+                Add(Label("bykami", 40, "Green"));
+                Add(Label("Sentuh untuk", 82));
+                Hand("mulai");
+                Add(Label("Foto sepuasnya, pilih framemu, cetak langsung di tempat."));
+                Add(Btn("Rp " + p.PriceIdr / 1000 + "rb sekali sesi", Start, true));
+                break;
+            case Step.Pay:
+                bool extra = flow.Charge!.Reprint;
+                settled = false;
+                poll = 0;
+                Heading(extra ? "Scan untuk cetak 1 lagi" : "Scan untuk bayar",
+                    "Rp " + (extra ? SimFlow.ExtraPrice : p.PriceIdr).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("id-ID")));
+                Add(new Image { Source = Decode(PngByteQRCodeHelper.GetQRCode(flow.Charge.Qr!, QRCodeGenerator.ECCLevel.M, 10)), Height = 480 });
+                clock = Add(Label(""));
+                Add(Btn("Simulasikan pembayaran", () => { flow.Settle(); settled = true; }, true));
+                Add(Btn("Batal", () => { if (!settled) CancelPay(); }));
+                break;
+            case Step.Session:
+                Heading("Single Session", $"{p.DurationMinutes} menit di depan kamera · maksimal {p.TakeLimit}x take · 1 cetak");
+                Add(Label("Hasil cetak", 40));
+                Add(Label("Mau dipotong jadi dua strip, atau utuh satu lembar?"));
+                Add(Btn("Cut", () => { cut = true; ShowStep(step); }, cut));
+                Add(Label("Dipotong jadi 2 strip 2x6 — satu buat kamu, satu buat dibagi."));
+                Add(Btn("No Cut", () => { cut = false; ShowStep(step); }, !cut));
+                Add(Label("Utuh satu lembar 4x6, tidak dipotong mesin."));
+                Add(Btn("Lanjut", () => ShowStep(Step.Frame), true));
+                break;
+            case Step.Frame:
+                Heading("Pilih frame", $"{frame.Name} — butuh {Need} foto.");
+                Add(Sheet(frame, 580));
+                var grid = Add(new UniformGrid { Columns = 4 });
+                foreach (var t in frames)
+                {
+                    var button = Btn(t.Name, () => ShowFrame(t), frame == t);
+                    button.Content = new StackPanel { Children = { Sheet(t,230), Label(t.Name,18), Label($"{t.Cells.Length} foto",18) } };
+                    grid.Children.Add(button);
+                }
+                Add(Btn("Lanjut", () => ShowStep(Step.Capture), true));
+                break;
+            case Step.Capture: Capture(); break;
+            case Step.Review: Review(); break;
+            case Step.Delivery: Delivery(false); break;
+            case Step.Done:
+                Sprig();
+                Hand("Makasih");
+                Heading("sudah mampir!", "Ambil hasil cetakmu di bawah layar.");
+                Add(Btn("Selesai", () => ShowStep(Home), true));
+                break;
+            case Step.Closed: Heading("Booth tutup sementara"); break;
+            case Step.Maintenance: Heading("Sebentar, booth sedang diperbarui…"); break;
+            case Step.Operator: OperatorPanel(); break;
+        }
+    }
+
+    void Start() => Run(async () => { await flow.Buy(); ShowStep(Step.Pay); });
+    void ShowFrame(Template t) { frame = t; ShowStep(Step.Frame); }
+    void CancelPay()
+    {
+        if (flow.Charge!.Reprint) ShowStep(Step.Review);
+        else { flow.Finish(); ShowStep(Home); }
+    }
+    void Hand(string text) => Add(Label(text, 102, "Red")).FontFamily = (FontFamily)FindResource("HandFont");
+    void Sprig() => Add(new System.Windows.Shapes.Path
+    {
+        Data = Geometry.Parse("M50 94 C46 70 48 44 58 12 M49 74 C34 72 26 62 27 50 C40 51 48 60 49 74 Z M52 56 C66 50 72 39 69 27 C57 31 51 42 52 56 Z M54 38 C42 33 34 24 36 13 C47 17 54 27 54 38 Z"),
+        Stroke = Ink("Green"), Fill = Ink("Accent2"), StrokeThickness = 6, Height = 205, Stretch = Stretch.Uniform
+    });
+
+    static BitmapImage Decode(byte[] bytes, int width = 0)
     {
         using var stream = new MemoryStream(bytes);
         var image = new BitmapImage();
         image.BeginInit();
+        image.DecodePixelWidth = width;
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.StreamSource = stream;
         image.EndInit();
@@ -62,66 +211,225 @@ public partial class BoothWindow : Window
         return image;
     }
 
-    private async Task PreviewAsync(int version)
+    Image Sheet(Template template, int height)
+    {
+        var view = new Image { Height = height };
+        var paths = chosen.ToArray();
+        var effect = filter;
+        async Task Render()
+        {
+            try
+            {
+                view.Source = await Task.Run(() =>
+                {
+                    using var sheet = template.Preview(paths, effect, height);
+                    using var data = sheet.Encode(SKEncodedImageFormat.Png, 100);
+                    return Decode(data.ToArray());
+                });
+            }
+            catch (Exception) { Notice.Text = "Gagal menampilkan frame."; }
+        }
+        _ = Render();
+        return view;
+    }
+
+    static string TimeLeft(long seconds) => $"{seconds / 60}:{seconds % 60:00}";
+    void Tick()
+    {
+        long now = Environment.TickCount64, elapsed = now - last;
+        last = now;
+        bool timeout = ui.Tick(elapsed, Healthy);
+        if (busy) return;
+        if (ui.Screen == Step.Done && timeout) ShowStep(Home);
+        else if (ui.Screen == Step.Pay)
+        {
+            clock.Text = "Berlaku " + TimeLeft(Math.Max(0, flow.Charge!.Expires - DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+            if (timeout && !settled) { CancelPay(); return; }
+            if ((poll += elapsed) < Kiosk.PollMs) return;
+            poll = 0;
+            Run(async () =>
+            {
+                var charge = await flow.Poll();
+                if (charge.State == ChargeState.Settled)
+                {
+                    if (charge.Reprint) await Print();
+                    else ShowStep(Step.Session);
+                }
+                else if (charge.State != ChargeState.Pending)
+                {
+                    CancelPay();
+                    Notice.Text = "Waktu pembayaran habis. Silakan mulai lagi.";
+                }
+            });
+        }
+        else if (ui.Screen == Step.Capture)
+        {
+            clock.Text = $"{photos.Count} / {Need} foto    ·    " + TimeLeft((ui.Remaining + 999) / 1000);
+            if (!Healthy) { status.Text = "Kamera terputus. Panggil petugas."; return; }
+            if (ui.Remaining == 0)
+            {
+                ui.Stop();
+                if (photos.Count > 0) ShowStep(Step.Review);
+                else status.Text = "Waktu sesi habis dan belum ada foto. Panggil petugas, ya.";
+            }
+            else if (ui.Running)
+            {
+                status.Text = ((ui.Countdown + 999) / 1000).ToString();
+                if (ui.Countdown == 0) Run(Shoot);
+            }
+        }
+    }
+
+    void Capture()
+    {
+        int n = photos.Count;
+        clock = Add(Label("",40));
+        live = Add(new Image { Height = 640, Stretch = Stretch.UniformToFill });
+        status = Add(Label(n >= flow.Offer.TakeLimit ? "Sudah mencapai batas take. Lanjut pilih foto." :
+            n == 0 ? $"Foto otomatis — {Need} kali, tidak usah pegang layar." :
+            n >= Need ? "Sudah cukup! Ulangi kalau mau gaya lain, atau lanjut pilih foto." :
+            $"Frame ini butuh {Need} foto — sudah {n}."));
+        Add(Btn(n == 0 ? "Mulai sesi foto" : n >= Need ? "Ulangi foto" : $"Lanjut ({Need-n} lagi)", () =>
+        {
+            target = Kiosk.Target(n, Need, flow.Offer.TakeLimit);
+            ui.Count(true);
+            status.FontSize = 72;
+            Body.Children.RemoveRange(3, 2);
+            Add(Btn("Berhenti", () => ShowStep(Step.Capture)));
+        }, true, n < flow.Offer.TakeLimit && ui.Remaining > 0));
+        Add(Btn($"Pilih foto ({n})", () => ShowStep(Step.Review), false, n > 0));
+        _ = Preview(version);
+    }
+
+    async Task Preview(int generation)
     {
         try
         {
-            await foreach (var frame in flow.Camera.LiveViewAsync(stop.Token))
+            while (generation == version && !stop.IsCancellationRequested)
             {
-                if (version != generation) break;
-                var image = await Task.Run(() => Decode(frame.Jpeg.ToArray()), stop.Token);
-                if (version != generation) break;
-                Photo.Source = image;
+                await foreach (var f in flow.Camera!.LiveViewAsync(stop.Token))
+                {
+                    if (generation != version) return;
+                    if (holding) continue;
+                    var image = await Task.Run(() => Decode(f.Jpeg.ToArray()));
+                    if (!holding && generation == version) live.Source = image;
+                }
+                await Task.Delay(250, stop.Token);
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception) { if (version == generation) Caption.Text = "Kamera tidak terbaca"; }
+        catch (Exception) { if (generation == version) Notice.Text = "Kamera tidak terbaca"; }
     }
 
-    private void Retry(object sender, RoutedEventArgs e) => ShowScreen(Screen.Capture);
-
-    private async void Advance(object sender, RoutedEventArgs e)
+    async Task Shoot()
     {
-        if (!Next.IsEnabled) return;
-        Next.IsEnabled = false;
+        holding = true;
         try
         {
-            switch (screen)
+            var capture = flow.CaptureAsync(stop.Token);
+            if (SystemParameters.ClientAreaAnimation) live.Opacity = 0;
+            await Task.Delay(Kiosk.FlashMs);
+            live.Opacity = 1;
+            string path = await capture;
+            photos.Add(path);
+            live.Source = await Task.Run(() => Decode(File.ReadAllBytes(path)));
+            status.Text = $"{photos.Count} / {target}   Ganti gaya!";
+            status.FontSize = 44;
+            if (photos.Count < target)
             {
-                case Screen.Attract:
-                    flow.Start();
-                    takes = 0;
-                    ShowScreen(Screen.Capture);
-                    break;
-                case Screen.Capture:
-                    Caption.Text = "";
-                    for (int seconds = takes == 0 ? 5 : 3; seconds > 0; seconds--)
-                    {
-                        Count.Text = seconds.ToString();
-                        await Task.Delay(1000, stop.Token);
-                    }
-                    Count.Text = "";
-                    var capture = flow.CaptureAsync(stop.Token);
-                    if (SystemParameters.ClientAreaAnimation) Flash.Visibility = Visibility.Visible;
-                    await Task.Delay(320, stop.Token);
-                    Flash.Visibility = Visibility.Collapsed;
-                    string path = await capture;
-                    generation++;
-                    Photo.Source = await Task.Run(() => Decode(File.ReadAllBytes(path)), stop.Token);
-                    takes++;
-                    await Task.Delay(1400, stop.Token);
-                    ShowScreen(Screen.Review);
-                    break;
-                case Screen.Review:
-                    flow.Finish();
-                    ShowScreen(Screen.Delivery);
-                    break;
-                case Screen.Delivery:
-                    ShowScreen(Screen.Attract);
-                    break;
+                await Task.Delay(Kiosk.HoldMs);
+                ui.Count(false);
             }
+            else ShowStep(Step.Capture);
         }
-        catch (Exception) { Caption.Text = "Gagal mengambil foto."; }
-        finally { Next.IsEnabled = true; }
+        catch (Exception) { ShowStep(Step.Capture); Notice.Text = "Gagal mengambil foto."; }
+        finally { holding = false; }
+    }
+
+    void Review()
+    {
+        Body.Children.Clear();
+        Heading($"Pilih {Need} foto", $"{chosen.Count} / {Need}");
+        Add(Sheet(frame, 612));
+        var filters = Add(new UniformGrid { Rows = 1 });
+        foreach (string id in new[] { "asli", "hitam-putih", "sepia", "hangat", "dingin", "pudar" })
+        {
+            var b = Btn(id, () => { filter = id; Review(); }, filter == id);
+            b.FontSize = 17;
+            filters.Children.Add(b);
+        }
+        var strip = new UniformGrid { Columns = 5 };
+        foreach (string path in photos)
+        {
+            int order = chosen.IndexOf(path) + 1;
+            var b = Btn("Foto " + (photos.IndexOf(path) + 1), () =>
+            {
+                if (!chosen.Remove(path) && chosen.Count < Need) chosen.Add(path);
+                Review();
+            }, order > 0);
+            b.Content = new StackPanel { Children = {
+                new Image { Height = 90, Source = Decode(File.ReadAllBytes(path), 145) },
+                new TextBlock { Text = order == 0 ? "" : order.ToString(), FontSize = 18, TextAlignment = TextAlignment.Center }
+            }};
+            strip.Children.Add(b);
+        }
+        Add(Scroll(strip, 490));
+        if (flow.Job != null) { Add(Label("Cetak gagal. Panggil petugas.")); return; }
+        if (flow.Printed > 0) Add(Label($"Cetakan ke-{flow.Printed} sudah keluar. Mau satu lagi? Rp 15.000 per lembar."));
+        Add(Row(flow.Printed > 0 ? Btn("Lanjut", () => ShowStep(Step.Delivery)) :
+            Btn("Foto lagi", () => { chosen.Clear(); ShowStep(Step.Capture); }, false, ui.Remaining > 0 && photos.Count < flow.Offer.TakeLimit),
+            Btn(flow.CanPrint ? "Cetak" : "Cetak 1 lagi · Rp 15.000", () => Run(async () =>
+            {
+                if (flow.CanPrint) await Print();
+                else { await flow.Buy(true); ShowStep(Step.Pay); }
+            }), true, chosen.Count == Need)));
+    }
+
+    static ScrollViewer Scroll(UIElement child, int height) => new()
+    {
+        Content = child, MaxHeight = height, PanningMode = PanningMode.VerticalOnly, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+    };
+
+    async Task Print()
+    {
+        Body.Children.Clear();
+        Heading("Sedang mencetak…", "Ambil hasil cetak di bawah layar.");
+        await flow.Print(frame, chosen.ToArray(), filter, cut);
+        ShowStep(Step.Review);
+    }
+
+    void Keypad(bool phone, Action<string> submit)
+    {
+        string value = "";
+        var display = Add(Label(phone ? "0812…" : "PIN", 42));
+        var pad = Add(new UniformGrid { Columns = 3, Width = 620 });
+        foreach (string key in "1 2 3 4 5 6 7 8 9 ⌫ 0 OK".Split())
+            pad.Children.Add(Btn(key, () =>
+            {
+                if (key == "OK") { submit(value); return; }
+                if (key == "⌫") value = value.Length == 0 ? "" : value[..^1];
+                else if (value.Length < (phone ? 16 : 12)) value += key;
+                display.Text = phone ? value : new string('●', value.Length);
+            }, key == "OK"));
+    }
+
+    void Delivery(bool form)
+    {
+        Body.Children.Clear();
+        Heading("Fotomu siap!");
+        Add(Label("Booth ini belum bisa kirim file digital. Cetakanmu sudah keluar di bawah layar — kalau mau filenya, tinggalkan nomor WhatsApp di bawah."));
+        if (form)
+        {
+            Add(Label("Nomor WhatsApp", 36));
+            Keypad(true, _ => Notice.Text = "Pengiriman belum aktif.");
+            foreach (var text in new[] { "Saya setuju foto dan nomor saya diproses untuk mengirim file ini. (wajib)",
+                "Boleh kirimi aku info promo KAMi. Bisa berhenti kapan saja. (opsional)" })
+                Add(new CheckBox { Content = Label(text, 23), MinHeight = 76, VerticalContentAlignment = VerticalAlignment.Center });
+            Add(Label("Di bawah 18 tahun? Minta pendampingan orang tua atau wali.", 24));
+            Add(Label("Pengiriman belum aktif. Nomor tidak disimpan.", 24, "Red"));
+            Add(Row(Btn("Batal", () => Delivery(false)), Btn("Simpan nomor", () => { }, false, false)));
+        }
+        else Add(Btn("Kirim ke WhatsApp juga", () => Delivery(true)));
+        Add(Btn("Selesai", () => { flow.Finish(); ShowStep(Step.Done); }, true));
     }
 }

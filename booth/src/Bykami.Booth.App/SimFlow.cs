@@ -16,25 +16,62 @@ internal sealed class SimFlow : IAsyncDisposable
     private readonly Task worker;
     private readonly Ingest ingest;
     private string? session;
-    public ICamera Camera { get; }
+    public ICamera? Camera { get; }
     public Package Offer { get; } = Catalog.Embedded().Only;
 
-    private SimFlow(string root, ICamera camera)
+    public Store Db => store;
+    public string ConfigRoot { get; }
+    public DeviceSettings Settings { get; }
+    public SimPayment? Provider { get; }
+    public Payment? Charge { get; private set; }
+    public bool Dev { get; }
+    public IPrinter? Printer { get; private set; }
+    public string? Job { get; private set; }
+    private PrintRequest? request;
+    private SpoolTicket? ticket;
+    public int Printed { get; private set; }
+    public bool CanPrint => session != null && store.Allowance(session) > Printed;
+    public bool Ready => Provider != null && Camera != null && Printer != null;
+
+    private SimFlow(string config, bool dev, DeviceSettings settings, ICamera? camera)
     {
-        this.root = root;
+        ConfigRoot = config;
+        Settings = settings;
+        Dev = dev;
+        root = Path.GetFullPath(settings.DataRoot, config);
+        Directory.CreateDirectory(root);
         Camera = camera;
-        store = Store.Open(Path.Combine(root, "booth.db"));
-        ingest = new Ingest(store, root);
-        worker = Task.Run(() => ProcessAsync(stop.Token));
+        if (dev) Provider = new(TimeProvider.System);
+        string file = Path.Combine(root, "booth.db");
+        bool fresh = !File.Exists(file);
+        store = Store.Open(file);
+        if (dev && fresh) store.LoadRoll();
+        ingest = new Ingest(store, root, Path.GetFullPath(settings.HotFolder, root));
+        worker = camera == null ? Task.CompletedTask : Task.Run(() => ProcessAsync(stop.Token));
     }
 
-    public static async Task<SimFlow> OpenAsync(string root)
+    public static async Task<SimFlow> OpenAsync(string root, bool dev)
     {
-        var driver = new CameraDriver(Path.Combine(root, "hot"));
+        var settings = DeviceSettings.Load(root);
+        ICamera? camera = null;
+        if (dev && settings.Camera == "sim-camera")
+        {
+            var driver = new CameraDriver(Path.GetFullPath(settings.HotFolder, Path.GetFullPath(settings.DataRoot, root)));
+            var found = await driver.DiscoverAsync(default).SingleAsync();
+            camera = (ICamera)await driver.OpenAsync(new(driver.Role, driver.Id, found.Match, new()), default);
+        }
+        var flow = new SimFlow(root, dev, settings, camera);
+        if (dev && settings.Printer == "sim-printer") await flow.BindPrinter();
+        return flow;
+    }
+
+    private async Task BindPrinter()
+    {
+        if (Printer != null) await Printer.DisposeAsync();
+        var driver = new PrinterDriver(root);
         var found = await driver.DiscoverAsync(default).SingleAsync();
-        var camera = (ICamera)await driver.OpenAsync(new(driver.Role, driver.Id, found.Match, new()), default);
-        try { return new(root, camera); }
-        catch { await camera.DisposeAsync(); throw; }
+        Printer = (IPrinter)await driver.OpenAsync(new(driver.Role, driver.Id, found.Match,
+            new() { ["speedFactor"] = 10d, ["stall"] = Settings.Stall }), default);
     }
 
     private async Task ProcessAsync(CancellationToken ct)
@@ -61,11 +98,90 @@ internal sealed class SimFlow : IAsyncDisposable
         } while (await timer.WaitForNextTickAsync(ct));
     }
 
-    public void Start()
+    public async Task Buy(bool extra = false)
     {
-        // The frozen sessions schema requires paid_at for every open session.
-        session = store.Start("sim", Offer, new SimPayment(TimeProvider.System));
-        store.MarkPaid(session);
+        if (!Ready) throw new InvalidOperationException();
+        if (!extra)
+        {
+            session = store.Start("sim", Offer, Provider);
+            Printed = 0;
+        }
+        Charge = await store.CreateAsync(session!, extra ? ExtraPrice : Offer.PriceIdr, Provider!, extra);
+    }
+
+    public const int ExtraPrice = 15000;
+    public void Settle() => Provider!.Resolve(Charge!.ExternalId, ChargeState.Settled);
+    public Task<Payment> Poll() => store.RefreshAsync(Charge!.Id, Provider!);
+
+    public void Audit(string action) => File.AppendAllText(Path.Combine(ConfigRoot, "operator.log"),
+        $"{DateTimeOffset.UtcNow:u} {action}\n");
+
+    public async Task Print(Template template, string[] paths, string filter, bool cut, bool test = false)
+    {
+        var path = Path.Combine(root, "sheets", $"{Guid.NewGuid():N}.jpg");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await Task.Run(() =>
+        {
+            if (test)
+            {
+                using var image = template.Preview([], "asli", 1800);
+                ImagingFiles.Jpeg(image, path, 95);
+            }
+            else template.Sheet(paths, filter, path);
+        });
+        request = new(path, Layout.FourR, 1, cut);
+        if (test) Audit("test print");
+        await Send(test);
+    }
+
+    private async Task Send(bool test)
+    {
+        if (!test)
+        {
+            Job = store.Submit(session!, request!);
+            if (store.Claim() != Job) throw new InvalidOperationException();
+        }
+        try
+        {
+            ticket = await Printer!.SubmitAsync(request!, stop.Token);
+            if (!test) store.Attach(Job!, ticket);
+            while (true)
+            {
+                await Task.Delay(200, stop.Token);
+                var progress = await Printer.PollAsync(ticket, stop.Token);
+                if (progress.State == PrintState.Stalled && !test) return;
+                if (progress.State == PrintState.Printing || progress.State == PrintState.Queued) continue;
+                if (progress.State != PrintState.Done) throw new IOException();
+                if (test) store.Adjust(-1, "test print");
+                else
+                {
+                    store.Complete(Job!);
+                    Printed++;
+                    Job = null;
+                }
+                return;
+            }
+        }
+        catch
+        {
+            if (Job != null) store.Fail(Job, "sim");
+            Job = null;
+            throw;
+        }
+    }
+
+    public async Task ResolveJob(bool retry)
+    {
+        await Printer!.CancelAsync(ticket!, default);
+        store.Fail(Job!, "cancelled");
+        Job = null;
+        if (retry)
+        {
+            Settings.Stall = false;
+            Settings.Save(ConfigRoot);
+            await BindPrinter();
+            await Send(false);
+        }
     }
 
     public async Task<string> CaptureAsync(CancellationToken ct)
@@ -81,7 +197,7 @@ internal sealed class SimFlow : IAsyncDisposable
         string hash;
         try
         {
-            var outcome = await Task.Run(() => Camera.CaptureAsync(new(id), token), token);
+            var outcome = await Task.Run(() => Camera!.CaptureAsync(new(id), token), token);
             if (outcome is not CaptureOutcome.Accepted ok) throw new IOException("Capture refused");
             while (true)
             {
@@ -102,13 +218,17 @@ internal sealed class SimFlow : IAsyncDisposable
 
     public void Finish()
     {
-        if (session != null) store.Close(session);
+        if (Job != null) store.Fail(Job, "closed");
+        if (session != null && store.State(session) == "awaiting_payment") store.Abandon(session);
+        else if (session != null) store.Close(session);
         session = null;
     }
 
     public async Task SelfTestAsync()
     {
-        Start();
+        await Buy();
+        Settle();
+        await Poll();
         string path = await CaptureAsync(stop.Token);
         var photo = store.Photos(session).Single();
         using var image = SKBitmap.Decode(path);
@@ -127,7 +247,8 @@ internal sealed class SimFlow : IAsyncDisposable
         finally
         {
             Finish();
-            await Camera.DisposeAsync();
+            if (Camera != null) await Camera.DisposeAsync();
+            if (Printer != null) await Printer.DisposeAsync();
             store.Dispose();
             stop.Dispose();
         }
