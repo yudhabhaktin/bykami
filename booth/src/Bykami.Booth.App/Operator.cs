@@ -1,10 +1,13 @@
 using Bykami.Booth.Core.Devices;
 using System.IO;
+using System.Windows.Automation;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Bykami.Booth.Core;
+using Bykami.Booth.Core.Cloud;
 using Bykami.Booth.Devices.Sim;
 
 namespace Bykami.Booth.App;
@@ -14,6 +17,7 @@ public partial class BoothWindow
     Kiosk? customer;
     Access role;
     long activity;
+    bool enrolling;
     public bool Restart { get; private set; }
 
     partial void SetupOperator()
@@ -86,7 +90,7 @@ public partial class BoothWindow
                 return;
             }
             var hash = PinHash.Create(pin);
-            Settings.Local = staff ? Settings.Local! with { Staff = hash } : new(hash, Settings.Local?.Staff);
+            Settings.Local = staff ? new(Settings.Local?.Technician, hash) : new(hash, Settings.Local?.Staff);
             Settings.Save(flow.ConfigRoot);
             OperatorPanel();
         });
@@ -97,13 +101,16 @@ public partial class BoothWindow
     {
         Body.Children.Clear();
         Notice.Text = "";
-        if (Settings.Local == null) { SetPin(false); return; }
+        enrollmentOpen = false;
+        if (Settings.Local == null && flow.CloudPins is null) { SetPin(false); return; }
         if (role == Access.None)
         {
             Heading("PIN operator");
             Keypad(false, pin =>
             {
-                role = Settings.Login(flow.ConfigRoot, pin, DateTimeOffset.UtcNow);
+                role = Settings.Login(flow.ConfigRoot, pin, DateTimeOffset.UtcNow, flow.CloudPins);
+                if (role != Access.None)
+                    flow.Audit("login " + (role == Access.Technician ? "technician" : "staff"));
                 OperatorPanel();
                 if (role == Access.None)
                     Notice.Text = Settings.LockedUntil > DateTimeOffset.UtcNow ? "Terkunci. Coba lagi dalam 5 menit." : "PIN salah.";
@@ -117,14 +124,25 @@ public partial class BoothWindow
         var panel = new StackPanel();
         Add(Scroll(panel, 1210));
         void Item(UIElement item) => panel.Children.Add(item);
-        void Save() { Settings.Save(flow.ConfigRoot); flow.Audit("settings"); OperatorPanel(); }
-        void Media(int change, string reason) { flow.Db.Adjust(change, reason); OperatorPanel(); }
+        void Save() { Settings.Save(flow.ConfigRoot); flow.Audit("settings"); SendStatusNow(); OperatorPanel(); }
+        void Media(int change, string reason) { flow.Db.Adjust(change, reason); SendStatusNow(); OperatorPanel(); }
+        if (bridge != null)
+        {
+            Item(Label("Supervisor · " + (bridge.SupervisorConnected ? "terhubung" : "terputus"), 24,
+                bridge.SupervisorConnected ? "Green" : "Red"));
+            Item(Label(EnrollmentSummary(), 24));
+            Item(Label($"Config · v{bridge.AppliedVersion}" +
+                (bridge.PendingVersion is int pending ? $" (v{pending} menunggu idle)" : "") +
+                $" · API {bridge.ApiBaseUrl}", 22, "Muted"));
+            if (bridge.UpdateStatusText is { } updateText) Item(Label(updateText, 24));
+            if (bridge.LastDoctorText is { } doctorText) Item(Label(doctorText, 22));
+        }
         if (flow.Printer?.Health is { State: not HealthState.Ok } health)
             Item(Label(health.Detail ?? health.Code ?? "Printer tidak tersedia", 24, "Red"));
         if (flow.Attention != null) Item(Label(flow.Attention, 24, "Red"));
         if (flow.Recovering) Item(Label("Memeriksa cetakan sebelumnya…", 24));
         Item(Btn(Settings.Closed ? "Buka kembali" : "Tutup sementara", () => { Settings.Closed = !Settings.Closed; Save(); }));
-        Item(Btn("Muat rol · +700", () => { flow.Db.LoadRoll(); OperatorPanel(); }));
+        Item(Btn("Muat rol · +700", () => { flow.Db.LoadRoll(); SendStatusNow(); OperatorPanel(); }));
         Item(Row(Btn("Rusak · −1", () => Media(-1,"rusak")), Btn("Koreksi · +1", () => Media(1,"koreksi"))));
         Button Test(string title, Layout layout) => Btn(title, () => Run(async () =>
         {
@@ -145,6 +163,8 @@ public partial class BoothWindow
         if (tech)
         {
             Item(Row(Btn("PIN staf", () => SetPin(true)), Btn("PIN teknisi", () => SetPin(false))));
+            if (bridge != null)
+                Item(Btn("Daftarkan booth", OpenEnrollment));
             if (flow.Camera is ISimCamera camera)
                 Item(Btn(Healthy ? "Simulasikan kamera terputus" : "Sambungkan kamera", () => { camera.Disconnect(Healthy); OperatorPanel(); }));
             Item(Btn(Settings.Maintenance ? "Akhiri pemeliharaan" : "Pemeliharaan", () => { Settings.Maintenance = !Settings.Maintenance; Save(); }));
@@ -197,6 +217,13 @@ public partial class BoothWindow
             Item(Btn("Log · " + Settings.LogLevel, () => { Settings.LogLevel = Settings.LogLevel == "Info" ? "Debug" : "Info"; Save(); }));
             Item(Btn("Doctor", () => Run(async () =>
             {
+                if (bridge != null)
+                {
+                    string text = await bridge.RunDoctorAsync();
+                    OperatorPanel();
+                    Notice.Text = text;
+                    return;
+                }
                 await flow.Discover();
                 var cameraHealth = flow.Camera == null ? "—" : (await flow.Camera.ProbeAsync(default)).State.ToString();
                 var printerHealth = flow.Printer == null ? "—" : (await flow.Printer.ProbeAsync(default)).State.ToString();
@@ -212,9 +239,133 @@ public partial class BoothWindow
                 Notice.Text = "Tersimpan · export.log";
             }));
             Item(Label("Jaringan · Luring"));
-            foreach (var name in new[] { "Lokasi / outlet · Butuh koneksi", "Pendaftaran · Butuh koneksi", "Keluar ke Windows" })
+            string[] offline = bridge == null
+                ? ["Lokasi / outlet · Butuh koneksi", "Pendaftaran · Butuh koneksi", "Keluar ke Windows"]
+                : ["Lokasi / outlet · Butuh koneksi", "Keluar ke Windows"];
+            foreach (var name in offline)
                 Item(Btn(name, () => { }, false, false));
         }
         Add(Btn("Kembali ke booth", Leave, true));
+    }
+
+    string EnrollmentSummary()
+    {
+        if (bridge?.Credential is not { } credential) return "Belum terdaftar";
+        string? name = bridge.EnrolledOutletName ?? bridge.AppliedConfig?.Outlet?.Name;
+        string outlet = string.IsNullOrWhiteSpace(name)
+            ? credential.Outlet.Code
+            : $"{name} ({credential.Outlet.Code})";
+        return $"Terdaftar · {credential.BoothId} · {outlet}";
+    }
+
+    void OpenEnrollment()
+    {
+        if (bridge == null || enrolling) return;
+        if (!bridge.SupervisorConnected)
+        {
+            Notice.Text = "Supervisor terputus — pendaftaran butuh Supervisor terhubung.";
+            return;
+        }
+        EnrollPanel();
+    }
+
+    void EnrollPanel()
+    {
+        if (bridge == null) return;
+        enrollmentOpen = true;
+        Body.Children.Clear();
+        Notice.Text = "";
+        Heading("Daftarkan booth", "8 karakter A–Z dan 2–7");
+        Add(Label("Supervisor · " + (bridge.SupervisorConnected ? "terhubung" : "terputus"), 24,
+            bridge.SupervisorConnected ? "Green" : "Red"));
+        Add(Label(bridge.Enrolled && bridge.Credential is { } credential
+            ? $"Terdaftar · {credential.BoothId} · {credential.Outlet.Code}"
+            : "Belum terdaftar", 24));
+        string value = "";
+        var display = Add(Label("", 44));
+        void Show()
+        {
+            string shown = value.PadRight(EnrollmentCode.Length, '_');
+            display.Text = string.Join(' ', shown.ToCharArray());
+        }
+        Show();
+        var grid = Add(new UniformGrid { Columns = 6 });
+        foreach (char letter in EnrollmentCode.Alphabet)
+        {
+            char chosen = letter;
+            var key = Btn(chosen.ToString(), () =>
+            {
+                if (enrolling) return;
+                if (value.Length < EnrollmentCode.Length) value += chosen;
+                Show();
+            });
+            key.FontSize = 30;
+            key.MinHeight = 76;
+            AutomationProperties.SetAutomationId(key, "Kode " + chosen);
+            grid.Children.Add(key);
+        }
+        var backspace = Btn("⌫", () =>
+        {
+            if (enrolling) return;
+            if (value.Length > 0) value = value[..^1];
+            Show();
+        });
+        backspace.MinHeight = 76;
+        AutomationProperties.SetAutomationId(backspace, "⌫");
+        grid.Children.Add(backspace);
+        var ok = Btn("OK", () =>
+        {
+            if (enrolling) return;
+            if (!EnrollmentCode.TryNormalize(value, out string code))
+            {
+                Notice.Text = "Kode harus 8 karakter A–Z dan 2–7.";
+                return;
+            }
+            if (!bridge.SupervisorConnected)
+            {
+                Notice.Text = "Supervisor terputus — pendaftaran butuh Supervisor terhubung.";
+                return;
+            }
+            _ = SubmitEnrollAsync(code);
+        }, true);
+        ok.MinHeight = 76;
+        AutomationProperties.SetAutomationId(ok, "Kode OK");
+        grid.Children.Add(ok);
+        Add(Row(Btn("Kembali", () =>
+        {
+            if (enrolling) return;
+            OperatorPanel();
+        }), Btn("Kembali ke booth", () => { if (!enrolling) Leave(); }, true)));
+    }
+
+    async Task SubmitEnrollAsync(string code)
+    {
+        if (bridge == null || enrolling) return;
+        enrolling = true;
+        Notice.Text = "Mendaftarkan…";
+        try
+        {
+            var result = await bridge.EnrollAsync(code);
+            if (result.Ok)
+            {
+                string outlet = result.Outlet is { } found ? $"{found.Name} ({found.Code})" : "";
+                OperatorPanel();
+                Notice.Text = $"Terdaftar · {result.BoothId}" + (outlet == "" ? "" : " · " + outlet);
+                SendStatusNow();
+            }
+            else
+            {
+                Notice.Text = result.Error ?? "Pendaftaran gagal.";
+            }
+        }
+        catch (Exception error)
+        {
+            AppLog.Write(flow.ConfigRoot, "enroll ui error: " + error.GetType().Name);
+            Notice.Text = "Pendaftaran gagal.";
+        }
+        finally
+        {
+            enrolling = false;
+        }
     }
 }

@@ -19,6 +19,7 @@ namespace Bykami.Booth.App;
 public partial class BoothWindow : Window
 {
     readonly SimFlow flow;
+    readonly BoothBridge? bridge;
     Kiosk ui = new();
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     readonly CancellationTokenSource stop = new();
@@ -34,19 +35,24 @@ public partial class BoothWindow : Window
     readonly Dictionary<string, BitmapImage> thumbnails = [];
     readonly Dictionary<string, BitmapImage> swatches = [];
     bool halt;
+    long statusElapsed;
+    bool exiting, pendingExit, pendingRestart, applyingConfig, enrollmentOpen;
     WriteableBitmap? surface;
     byte[] pixels = [];
     int Need => frame.Cells.Length;
     DeviceSettings Settings => flow.Settings;
-    Step Home => Settings.Closed ? Step.Closed :
-        Settings.Maintenance || flow.Printer?.Health.State != HealthState.Ok || flow.Recovering || flow.Dev && !flow.Available ? Step.Maintenance : Step.Attract;
+    Step Home => exiting ? Step.Maintenance :
+        flow.IsClosedNow(DateTimeOffset.UtcNow) ? Step.Closed :
+        Settings.Maintenance || !flow.Configured || flow.Printer?.Health.State != HealthState.Ok ||
+        flow.Recovering || flow.Dev && !flow.Available ? Step.Maintenance : Step.Attract;
     bool Healthy => flow.Camera?.Health.State == HealthState.Ok;
 
-    internal BoothWindow(SimFlow flow)
+    internal BoothWindow(SimFlow flow, BoothBridge? bridge = null)
     {
         InitializeComponent();
         this.flow = flow;
-        frame = frames.First(t => t.Id == flow.Offer.TemplateId);
+        this.bridge = bridge;
+        frame = frames.FirstOrDefault(t => t.Id == flow.Offer.TemplateId) ?? frames[0];
         Stage.LayoutTransform = new RotateTransform(Settings.Rotation);
         Stage.RenderTransformOrigin = new Point(.5,.5);
         Stage.RenderTransform = new ScaleTransform(Settings.Scale / 100d, Settings.Scale / 100d);
@@ -57,6 +63,27 @@ public partial class BoothWindow : Window
         timer.Tick += (_, _) => Tick();
         last = Environment.TickCount64;
         timer.Start();
+        flow.Changed += () =>
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            try
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (bridge != null && !exiting) SendStatusNow();
+                }));
+            }
+            catch (Exception error) when (error is InvalidOperationException or TaskCanceledException)
+            {
+            }
+        };
+        if (bridge != null)
+        {
+            bridge.StateChanged += () => { SendStatusNow(); RefreshOperatorIfOpen(); };
+            bridge.ConfigApplied += OnConfigApplied;
+            bridge.ExitRequested += OnExitRequested;
+            bridge.RestartRequested += OnRestartRequested;
+        }
         Stage.MouseLeftButtonUp += (_, e) =>
         {
             if (ui.Screen == Step.Attract && flow.Ready && !Corner.IsMouseOver && !e.Handled) Start();
@@ -89,6 +116,90 @@ public partial class BoothWindow : Window
 
     partial void SetupOperator();
     partial void OperatorPanel();
+
+    static string FormatPrice(int price) => "Rp " + price.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("id-ID"));
+
+    void SendStatusNow()
+    {
+        if (bridge == null || !bridge.SupervisorConnected || exiting) return;
+        statusElapsed = 0;
+        var status = bridge.ComposeStatus(flow.CreateStatusSnapshot(DateTimeOffset.UtcNow));
+        _ = bridge.SendStatusAsync(status);
+    }
+
+    void RefreshOperatorIfOpen()
+    {
+        if (bridge == null || busy || enrollmentOpen) return;
+        if (ui.Screen == Step.Operator && customer != null && role != Access.None) OperatorPanel();
+    }
+
+    void OnConfigApplied()
+    {
+        if (bridge == null || exiting) return;
+        if (ui.Screen == Step.Operator && customer != null)
+        {
+            RefreshOperatorIfOpen();
+            SendStatusNow();
+            return;
+        }
+        if (!busy && ui.Screen is (Step.Attract or Step.Closed or Step.Maintenance))
+            ShowStep(Home);
+        SendStatusNow();
+    }
+
+    void OnExitRequested()
+    {
+        if (exiting) return;
+        if (!busy && flow.IsIdleForExit) _ = PerformExitAsync();
+        else pendingExit = true;
+    }
+
+    void OnRestartRequested(bool force)
+    {
+        if (force || !busy && flow.IsIdleForExit)
+        {
+            Restart = true;
+            Close();
+            return;
+        }
+        pendingRestart = true;
+    }
+
+    async Task PerformExitAsync()
+    {
+        if (exiting) return;
+        pendingExit = false;
+        exiting = true;
+        try
+        {
+            ShowStep(Step.Maintenance);
+            if (bridge != null)
+            {
+                var snapshot = flow.CreateStatusSnapshot(DateTimeOffset.UtcNow) with
+                {
+                    Closed = false,
+                    Maintenance = true
+                };
+                var status = bridge.ComposeStatus(snapshot);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                try { await bridge.SendStatusAsync(status, timeout.Token); }
+                catch (Exception) { }
+            }
+        }
+        finally
+        {
+            Close();
+        }
+    }
+
+    async Task ApplyPendingFromTickAsync()
+    {
+        if (bridge == null || applyingConfig) return;
+        applyingConfig = true;
+        try { await bridge.TryApplyPendingAsync(); }
+        catch (Exception error) { AppLog.Write(flow.ConfigRoot, "config apply error: " + error.GetType().Name); }
+        finally { applyingConfig = false; }
+    }
 
     Brush Ink(string name) => (Brush)FindResource(name + "Brush");
     TextBlock Label(string text, int size = 30, string color = "Ink") => new()
@@ -158,10 +269,12 @@ public partial class BoothWindow : Window
                 chosen.Clear();
                 cut = true;
                 filter = "asli";
-                frame = frames.First(t => t.Id == p.TemplateId);
+                frame = frames.FirstOrDefault(t => t.Id == p.TemplateId) ?? frames[0];
                 if (!flow.Ready)
                 {
-                    Heading("Bayar di kasir dulu, ya", "Pembayaran belum aktif di booth ini.");
+                    if (!flow.Dev && flow.Configured)
+                        Heading("Bayar di kasir dulu, ya", $"{p.Name} · {FormatPrice(p.PriceIdr)} — Pembayaran belum aktif di booth ini.");
+                    else Heading("Bayar di kasir dulu, ya", "Pembayaran belum aktif di booth ini.");
                     break;
                 }
                 Add(new Image { Source = new BitmapImage(new Uri("pack://application:,,,/logo.png")), Height = 118 });
@@ -169,7 +282,8 @@ public partial class BoothWindow : Window
                 Add(Label("Sentuh untuk", 82));
                 Hand("mulai");
                 Add(Label("Foto sepuasnya, pilih framemu, cetak langsung di tempat."));
-                Add(Btn("Rp " + p.PriceIdr / 1000 + "rb sekali sesi", Start, true));
+                if (!flow.Dev) Add(Label(p.Name, 40));
+                Add(Btn(flow.Dev ? "Rp " + p.PriceIdr / 1000 + "rb sekali sesi" : FormatPrice(p.PriceIdr) + " sekali sesi", Start, true));
                 break;
             case Step.Pay:
                 bool extra = flow.Charge!.Reprint;
@@ -216,17 +330,30 @@ public partial class BoothWindow : Window
                 break;
             case Step.Closed: Heading("Booth tutup sementara"); break;
             case Step.Maintenance:
-                Heading(Settings.Maintenance ? "Sebentar, booth sedang diperbarui…" :
+                Heading(exiting || Settings.Maintenance ? "Sebentar, booth sedang diperbarui…" :
+                    !flow.Configured ? "Booth belum dikonfigurasi" :
                     flow.Recovering ? "Memeriksa cetakan sebelumnya…" :
                     flow.Printer?.Health.State != HealthState.Ok ? "Printer tidak tersedia. Panggil petugas." :
                     !Healthy ? "Kamera terputus. Panggil petugas." :
                     flow.Db.Remaining < p.PrintCopies ? "Kertas habis. Panggil petugas." : "Printer tidak tersedia. Panggil petugas.");
+                if (!flow.Configured && !flow.Dev)
+                    Add(Label("Daftarkan booth lewat menu operator teknisi.", 26, "Muted"));
                 break;
             case Step.Operator: OperatorPanel(); break;
         }
+        if (bridge != null && !exiting) SendStatusNow();
     }
 
-    void Start() => Run(async () => { await flow.Buy(); ShowStep(Step.Pay); });
+    void Start()
+    {
+        if (exiting || pendingExit || pendingRestart) return;
+        if (!flow.Configured || flow.IsClosedNow(DateTimeOffset.UtcNow))
+        {
+            ShowStep(Home);
+            return;
+        }
+        Run(async () => { await flow.Buy(); ShowStep(Step.Pay); });
+    }
     void ShowFrame(Template t) { frame = t; ShowStep(Step.Frame); }
     async Task CancelPay()
     {
@@ -280,7 +407,32 @@ public partial class BoothWindow : Window
     {
         long now = Environment.TickCount64, elapsed = now - last;
         last = now;
-        if (!flow.Dev && !busy && ui.Screen is Step.Attract or Step.Maintenance && ui.Screen != Home) ShowStep(Home);
+        if (bridge != null)
+        {
+            statusElapsed += elapsed;
+            if (statusElapsed >= 5000)
+            {
+                statusElapsed = 0;
+                SendStatusNow();
+            }
+            if (exiting) return;
+            if (pendingExit && !busy && flow.IsIdleForExit)
+            {
+                _ = PerformExitAsync();
+                return;
+            }
+            if (pendingRestart && !busy && flow.IsIdleForExit)
+            {
+                pendingRestart = false;
+                Restart = true;
+                Close();
+                return;
+            }
+            if (!busy && bridge.HasPendingApply && flow.IsIdleForConfig && !applyingConfig)
+                _ = ApplyPendingFromTickAsync();
+        }
+        if (!flow.Dev && !busy && ui.Screen is (Step.Attract or Step.Maintenance or Step.Closed) && ui.Screen != Home)
+            ShowStep(Home);
         if (ui.Screen == Step.Operator && flow.Attention != null) Notice.Text = "Printer · " + flow.Attention;
         if (ui.Screen == Step.Operator && !busy && now - activity > 120000) { Leave(); return; }
         bool timeout = ui.Tick(elapsed, Healthy);

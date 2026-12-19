@@ -97,3 +97,59 @@ responses map to `BoothApiProtocolException`.
 - On service stop the Supervisor sends `exit` with reason `restart` (the
   updater sends `update` in Stage 6c), then waits briefly for the client to
   disconnect.
+
+## App integration notes (Stage 6a-3b)
+
+- **Credential:** the App unprotects `<root>/secrets/credential.bin` with DPAPI
+  LocalMachine and parses the same envelope with
+  `Bykami.Booth.Core.Cloud.BoothCredential`. A missing or invalid file means
+  "not enrolled" without crashing; the token is never logged.
+- **Status mapping:** `printing` (active print job) > `session` (a live
+  `awaiting_payment` or `open` session) > `closed` (local temporary close or
+  cloud hours/override in the outlet timezone) > `maintenance` (unconfigured
+  production booth, maintenance flag, recovery, or unhealthy printer) >
+  `idle`. `media.low` is `sheets_remaining <= 50`. `outbox` counts unsent
+  non-upload outbox rows, `uploads` counts unsent `kind='upload'` rows, and
+  `print` counts `queued`/`printing` print jobs. `inventory_hash` travels on
+  every status when an inventory exists; the full `inventory` list is included
+  only when the hash changes (and after a pipe reconnect).
+- **Config:** fetched at startup when enrolled, on `config_available`, on
+  `reload_config`, and every 5 minutes with `If-None-Match`. `ApplyPending`
+  runs only while idle (`!printing`, no job, no live session, no recovery); a
+  live session keeps its stored package. The applied snapshot is restored
+  from `config_snapshots` at startup even without a credential (cache, not
+  dependency). In production a booth without an applied snapshot shows the
+  "Booth belum dikonfigurasi" maintenance state and refuses session start;
+  `--dev` keeps the built-in catalog and local PINs. Cloud `staff_pin_hash` /
+  `technician_pin_hash` replace local PINs once a snapshot is applied, and an
+  empty or malformed hash disables that cloud role. Successfully audited
+  logins record only the role. `desired_drivers` uses
+  `DriverPrecedence.Select` (local technician override > cloud desired >
+  automatic) and reconciles the spooler when selected; camera drivers remain
+  for the hardware stage.
+- **Commands:** executed command ids are inserted into `commands_seen` once.
+  `reload_config` fetches and applies at idle (`done` with a pending-idle
+  detail is still done); `doctor` reports device health, queues/sim mode,
+  disk, DB integrity, applied/pending config, last API result, credential and
+  Supervisor state; `collect_diagnostics` uploads a sanitized ZIP (logs tail,
+  doctor text, sanitized device settings/config summary, versions, OS build,
+  DB counts, timestamps/inventory) of at most 10 MiB with no photos, phone
+  numbers, tokens, PIN material or API keys; `clear_cache` deletes only
+  `<dataRoot>/frames` contents; `restart_app` acks `done` then uses the
+  existing App relaunch flag, deferring until idle unless `args.force` is
+  true. `resync_frames` and `reboot` are acknowledged `rejected` with clear
+  details (Stage 6b/6c); unknown kinds are rejected.
+- **Update status:** `update_status` is stored and displayed on the operator
+  screen (`Pembaruan tersedia: vX` for `available`); no updater runs in 6a-3b.
+- **Exit:** `exit` stops new sessions and shows maintenance. If a session is
+  live the exit is deferred until the booth is idle, never cutting the
+  session. Then the App sends a final maintenance `status` if the pipe is
+  reachable, closes the window so the Store is disposed (WAL flushed), and
+  exits 0.
+- **Enrollment UI:** enrollment state (booth id, outlet name/code, API base
+  URL, applied config version, Supervisor state `terhubung`/`terputus`) is
+  shown to operators. Technicians get "Daftarkan booth" with an on-screen
+  8-character keypad (A-Z, 2-7; uppercase with backspace/OK). Codes are
+  normalized with `EnrollmentCode`; a disconnected Supervisor is reported and
+  never faked. On success the App re-reads the credential and triggers a
+  config fetch.

@@ -10,6 +10,7 @@
     <Resource Include="Fonts/*.ttf"/>
     <Content Include="Fonts/LICENSE.txt" CopyToOutputDirectory="PreserveNewest"/>
     <PackageReference Include="QRCoder"/>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <ProjectReference Include="../Bykami.Booth.Devices.Sim/Bykami.Booth.Devices.Sim.csproj" />
     <ProjectReference Include="../Bykami.Booth.Imaging/Bykami.Booth.Imaging.csproj" />
     <ProjectReference Include="../Bykami.Booth.Core/Bykami.Booth.Core.csproj" />

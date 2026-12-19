@@ -2,7 +2,9 @@ using Bykami.Booth.Devices.Windows;
 using System.IO;
 using System.Threading.Channels;
 using Bykami.Booth.Core;
+using Bykami.Booth.Core.Cloud;
 using Bykami.Booth.Core.Devices;
+using Bykami.Booth.Core.Protocol;
 using Bykami.Booth.Devices.Sim;
 using Bykami.Booth.Imaging;
 using SkiaSharp;
@@ -16,9 +18,27 @@ internal sealed class SimFlow : IAsyncDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly Task worker;
     private readonly Ingest ingest;
+    private readonly Package builtin = Catalog.Embedded().Only;
+    private static readonly IReadOnlyDictionary<string, string> EmptyTexts = new Dictionary<string, string>();
+    private IReadOnlyList<Discovered> discoveredQueues = [];
     private string? session;
+    private DateTimeOffset? liveSince;
     public ICamera? Camera { get; }
-    public Package Offer { get; } = Catalog.Embedded().Only;
+    public Package Offer => Dev || AppliedConfig is null ? builtin : AppliedConfig.ResolveOffer(builtin).Package;
+    public BoothConfig? AppliedConfig { get; private set; }
+    public bool Configured => Dev || AppliedConfig is not null;
+    public int AppliedConfigVersion => Dev ? 0 : AppliedConfig?.Version ?? 0;
+    public RolePins? CloudPins { get; private set; }
+    public BoothFeatures Features => AppliedConfig?.Features ?? BoothFeatures.Default;
+    public IReadOnlyDictionary<string, string> Texts => AppliedConfig?.Texts ?? EmptyTexts;
+    public string ConsentVersion => AppliedConfig?.ConsentVersion ?? "kiosk-consent-2026-07";
+    public int RetentionDays => AppliedConfig?.RetentionDays ?? 7;
+    public string DataRoot => root;
+    public bool Printing { get; private set; }
+    public bool IsIdleForConfig => !Printing && Job == null && Db.Live == null && !Recovering;
+    public bool IsIdleForExit => IsIdleForConfig;
+    public string? InventoryJson { get; private set; }
+    public event Action? Changed;
 
     public Store Db => store;
     public string ConfigRoot { get; }
@@ -72,27 +92,202 @@ internal sealed class SimFlow : IAsyncDisposable
         if (dev && settings.Printer == "sim-printer") await flow.BindPrinter();
         if (!dev && settings.Printer == "spooler")
         {
-            var driver = new SpoolerDriver();
             await flow.Discover();
-            flow.Printer = (IPrinter)await driver.OpenAsync(new(driver.Role, driver.Id,
-                new(null,null,null,settings.Queue), new()
-                {
-                    ["queue"] = settings.Queue, ["cut_queue"] = settings.CutQueue, ["strip_mode"] = settings.StripMode
-                }), default);
+            flow.Printer = await flow.OpenSpoolerAsync(default);
             flow.recovery = flow.Reattach();
         }
+        flow.RefreshInventory();
         return flow;
     }
 
-    public async Task Discover()
+    public async Task Discover(CancellationToken ct = default)
     {
-        if (Dev) return;
+        if (Dev)
+        {
+            RefreshInventory();
+            return;
+        }
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, stop.Token);
+        var token = linked.Token;
         try
         {
-            var queues = await new SpoolerDriver().DiscoverAsync(stop.Token).ToArrayAsync(stop.Token);
+            var queues = await new SpoolerDriver().DiscoverAsync(token).ToArrayAsync(token);
+            discoveredQueues = queues;
             Inventory = string.Join("\n", queues.Select(q => $"{q.Match.Queue} · {q.Match.Model} · {q.Match.Port}"));
+            RefreshInventory();
         }
         catch (System.ComponentModel.Win32Exception e) { Inventory = e.Message; }
+    }
+
+    private async Task<IPrinter> OpenSpoolerAsync(CancellationToken ct)
+    {
+        var driver = new SpoolerDriver();
+        return (IPrinter)await driver.OpenAsync(new(driver.Role, driver.Id,
+            new(null, null, null, Settings.Queue), new()
+            {
+                ["queue"] = Settings.Queue,
+                ["cut_queue"] = Settings.CutQueue,
+                ["strip_mode"] = Settings.StripMode
+            }), ct);
+    }
+
+    private string? LocalOverride(DeviceRole role) => role switch
+    {
+        DeviceRole.Camera => Dev
+            ? (string.IsNullOrWhiteSpace(Settings.Camera) ? null : Settings.Camera)
+            : Settings.Camera switch { null or "" or "sim-camera" => null, _ => Settings.Camera },
+        DeviceRole.Printer => Dev
+            ? (string.IsNullOrWhiteSpace(Settings.Printer) ? null : Settings.Printer)
+            : Settings.Printer switch { null or "" or "sim-printer" => null, _ => Settings.Printer },
+        _ => null
+    };
+
+    private string? SelectedDriver(DeviceRole role)
+    {
+        if (Dev)
+        {
+            string? local = LocalOverride(role);
+            if (role == DeviceRole.Camera) return local == "sim-camera" ? "sim-camera" : null;
+            if (role == DeviceRole.Printer) return local == "sim-printer" ? "sim-printer" : null;
+            return null;
+        }
+        string? selected = DriverPrecedence.Select(role, AppliedConfig, LocalOverride(role));
+        return string.IsNullOrWhiteSpace(selected) || selected == "off" ? null : selected;
+    }
+
+    private void RefreshInventory()
+    {
+        var items = new List<InventoryItem>();
+        if (Camera is not null)
+            items.Add(new InventoryItem(DeviceRole.Camera, Camera.Descriptor.DriverId, Camera.Descriptor.Model, null, Camera.Descriptor.Port));
+        if (Dev)
+        {
+            if (Printer is not null)
+                items.Add(new InventoryItem(DeviceRole.Printer, Printer.Descriptor.DriverId, Printer.Descriptor.Model,
+                    Printer.Descriptor.Facts.TryGetValue("queue", out var queue) ? queue : null, Printer.Descriptor.Port));
+        }
+        else
+        {
+            foreach (var discovered in discoveredQueues)
+                items.Add(new InventoryItem(DeviceRole.Printer, "spooler", discovered.Descriptor.Model,
+                    discovered.Match.Queue, discovered.Match.Port));
+            if (items.All(item => item.Role != DeviceRole.Printer) && Printer is not null)
+                items.Add(new InventoryItem(DeviceRole.Printer, Printer.Descriptor.DriverId, Printer.Descriptor.Model,
+                    Printer.Descriptor.Facts.TryGetValue("queue", out var queue) ? queue : null, Printer.Descriptor.Port));
+        }
+        InventoryJson = items.Count == 0 ? null : BoothInventory.Serialize(items);
+        Changed?.Invoke();
+    }
+
+    public bool IsClosedNow(DateTimeOffset now)
+    {
+        if (Settings.Closed) return true;
+        if (Dev || AppliedConfig is null) return false;
+        string? timezone = AppliedConfig.Outlet?.Timezone;
+        if (string.IsNullOrWhiteSpace(timezone)) return false;
+        try
+        {
+            return BoothSchedule.IsClosed(now, timezone, AppliedConfig);
+        }
+        catch (Exception error) when (error is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    public async Task ApplyConfigAsync(BoothConfig config, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (Dev) return;
+        AppliedConfig = config;
+        CloudPins = CloudRolePins(config);
+        await ReconcileDriversAsync(ct);
+        Changed?.Invoke();
+    }
+
+    public static RolePins? CloudRolePins(BoothConfig? config)
+        => BoothPins.FromConfig(config);
+
+    private async Task ReconcileDriversAsync(CancellationToken ct)
+    {
+        if (Dev || Printing || Job is not null) return;
+        string? selected = SelectedDriver(DeviceRole.Printer);
+        bool wantSpooler = selected == "spooler";
+        bool hasSpooler = Printer?.Descriptor.DriverId == "spooler";
+        if (!wantSpooler && hasSpooler)
+        {
+            var old = Printer!;
+            Printer = null;
+            await old.DisposeAsync();
+            RefreshInventory();
+            return;
+        }
+        if (wantSpooler && !hasSpooler)
+        {
+            if (Printer is not null)
+            {
+                var old = Printer;
+                Printer = null;
+                await old.DisposeAsync();
+            }
+            await Discover(ct);
+            try
+            {
+                Printer = await OpenSpoolerAsync(ct);
+                recovery = Reattach();
+            }
+            catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception
+                or InvalidOperationException or UnauthorizedAccessException)
+            {
+                Attention = error.Message;
+                Printer = null;
+            }
+            RefreshInventory();
+        }
+    }
+
+    public StatusSnapshot CreateStatusSnapshot(DateTimeOffset now)
+    {
+        string? live = Db.Live;
+        long remaining = Db.Remaining;
+        int sheets = (int)Math.Clamp(remaining, 0, int.MaxValue);
+        bool maintenance = Settings.Maintenance || Recovering || !Configured ||
+            Printer?.Health.State != HealthState.Ok || Dev && !Available;
+        var devices = new List<StatusDeviceInfo>
+        {
+            CameraStatus(),
+            PrinterStatus()
+        };
+        return new StatusSnapshot(
+            Printing,
+            live is not null,
+            IsClosedNow(now),
+            maintenance,
+            live,
+            live is null ? null : liveSince,
+            devices,
+            sheets,
+            Db.PendingOutbox,
+            Db.PendingUploads,
+            Db.PendingPrintJobs,
+            AppliedConfigVersion,
+            InventoryJson);
+    }
+
+    private StatusDeviceInfo CameraStatus()
+    {
+        var health = Camera?.Health;
+        string driver = Camera?.Descriptor.DriverId ?? SelectedDriver(DeviceRole.Camera) ?? "none";
+        return new StatusDeviceInfo(DeviceRole.Camera, driver, Camera?.Descriptor.Model,
+            health?.State ?? HealthState.Missing, health?.Code, LocalOverride(DeviceRole.Camera) is not null);
+    }
+
+    private StatusDeviceInfo PrinterStatus()
+    {
+        var health = Printer?.Health;
+        string driver = Printer?.Descriptor.DriverId ?? SelectedDriver(DeviceRole.Printer) ?? "none";
+        return new StatusDeviceInfo(DeviceRole.Printer, driver, Printer?.Descriptor.Model,
+            health?.State ?? HealthState.Missing, health?.Code, LocalOverride(DeviceRole.Printer) is not null);
     }
 
     private async Task Reattach()
@@ -143,8 +338,9 @@ internal sealed class SimFlow : IAsyncDisposable
             return Step.Attract;
         }
         session = id;
+        liveSince = DateTimeOffset.UtcNow;
         if (store.CameraState(id) is not { } state) return Step.Session;
-        frame = Template.Builtin().Single(t => t.Id == state.Frame);
+        frame = Template.Builtin().FirstOrDefault(t => t.Id == state.Frame) ?? Template.Builtin().First();
         cut = state.Cut;
         ui.Restore(state.Remaining);
         foreach (var photo in store.Photos(id))
@@ -165,6 +361,7 @@ internal sealed class SimFlow : IAsyncDisposable
         var found = await driver.DiscoverAsync(default).SingleAsync();
         Printer = (IPrinter)await driver.OpenAsync(new(driver.Role, driver.Id, found.Match,
             new() { ["speedFactor"] = 10d, ["stall"] = Settings.Stall }), default);
+        RefreshInventory();
     }
 
     private async Task ProcessAsync(CancellationToken ct)
@@ -194,11 +391,14 @@ internal sealed class SimFlow : IAsyncDisposable
     public async Task Buy(bool extra = false)
     {
         if (Printer != null && !Recovering) await Printer.ProbeAsync(stop.Token);
-        if (!Available || !extra && (Settings.Closed || Settings.Maintenance)) throw new InvalidOperationException();
+        if (!Available || !extra && (!Configured || Settings.Maintenance || IsClosedNow(DateTimeOffset.UtcNow)))
+            throw new InvalidOperationException();
         if (!extra)
         {
-            session = store.Start("sim", Offer, Provider);
+            session = store.Start(AppliedConfig?.Outlet?.Id ?? "sim", Offer, Provider);
             Printed = 0;
+            liveSince = DateTimeOffset.UtcNow;
+            Changed?.Invoke();
         }
         try { Charge = await store.CreateAsync(session!, extra ? ExtraPrice : Offer.PriceIdr, Provider!, extra); }
         catch
@@ -225,6 +425,21 @@ internal sealed class SimFlow : IAsyncDisposable
     public async Task Print(Template template, string[] paths, string filter, bool cut, bool test = false, Layout layout = Layout.FourR)
     {
         Attention = null;
+        Printing = true;
+        Changed?.Invoke();
+        try
+        {
+            await PrintCore(template, paths, filter, cut, test, layout);
+        }
+        finally
+        {
+            Printing = false;
+            Changed?.Invoke();
+        }
+    }
+
+    private async Task PrintCore(Template template, string[] paths, string filter, bool cut, bool test, Layout layout)
+    {
         var path = Path.Combine(root, "sheets", $"{Guid.NewGuid():N}.jpg");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await Task.Run(() =>
@@ -326,14 +541,39 @@ internal sealed class SimFlow : IAsyncDisposable
 
     public async Task ResolveJob(bool retry)
     {
-        await Printer!.CancelAsync(ticket!, default);
-        store.Fail(Job!, "cancelled");
-        Job = null;
-        Audit(retry ? "retry" : "cancel");
-        Settings.Stall = false;
-        Settings.Save(ConfigRoot);
-        await BindPrinter();
-        if (retry) await Send(false);
+        Printing = true;
+        Changed?.Invoke();
+        try
+        {
+            await Printer!.CancelAsync(ticket!, default);
+            store.Fail(Job!, "cancelled");
+            Job = null;
+            Audit(retry ? "retry" : "cancel");
+            Settings.Stall = false;
+            Settings.Save(ConfigRoot);
+            if (Dev) await BindPrinter();
+            else
+            {
+                if (Printer is not null)
+                {
+                    var old = Printer;
+                    Printer = null;
+                    await old.DisposeAsync();
+                }
+                if (SelectedDriver(DeviceRole.Printer) == "spooler")
+                {
+                    await Discover(default);
+                    Printer = await OpenSpoolerAsync(default);
+                    RefreshInventory();
+                }
+            }
+            if (retry) await Send(false);
+        }
+        finally
+        {
+            Printing = false;
+            Changed?.Invoke();
+        }
     }
 
     public async Task<string> CaptureAsync(CancellationToken ct)
@@ -374,6 +614,8 @@ internal sealed class SimFlow : IAsyncDisposable
         if (session != null && store.State(session) == "awaiting_payment") store.Abandon(session);
         else if (session != null) store.Close(session);
         session = null;
+        liveSince = null;
+        Changed?.Invoke();
     }
 
     public async Task SelfTestAsync()
