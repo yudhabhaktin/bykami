@@ -60,60 +60,67 @@ export function LoginPage({ status, next }: { status: string | null; next: strin
   };
 
   return (
-    <main className="login-wrap">
-      <div className="login-card">
-        <img src="/pwa-192.png" alt="" width={64} height={64} className="login-logo" />
-        <p className="eyebrow">byKAMI · Absensi Outlet</p>
-        <h1>Absen di outlet, tepat waktu.</h1>
-        <p className="hint">
-          Masuk dengan akun Google Anda. Absensi memerlukan lokasi GPS dan foto langsung dari kamera di outlet.
-        </p>
-        {message && <p className={`notice ${message.tone}`}>{message.text}</p>}
-
-        {config === null && <p className="hint small">Memuat metode masuk…</p>}
-
-        {config?.google_oauth && (
-          <a className="btn primary block google" href={startHref}>
-            Masuk dengan Google
+    <div className="auth-page">
+      <header className="bar bar--focused">
+        <div className="bar-inner">
+          <a className="brand" href="/">
+            <img className="brand-mark" src="/icon.svg" width={28} height={28} alt="" />
+            <span className="brand-name">by KAMI</span>
+            <span className="brand-tag">absensi</span>
           </a>
-        )}
+        </div>
+      </header>
+      <main className="auth-main">
+        <section className="card auth-card">
+          <h1>Absen di outlet, tepat waktu.</h1>
+          <p className="auth-lede">
+            Masuk dengan akun Google Anda. Absensi memerlukan lokasi GPS dan foto langsung dari kamera di outlet.
+          </p>
+          {message && <p className={`notice ${message.tone}`}>{message.text}</p>}
 
-        {config && !config.google_oauth && !config.dev_login && (
-          <p className="notice bad">Masuk dengan Google belum dikonfigurasi di server ini.</p>
-        )}
+          {config === null && <p className="hint small">Memuat metode masuk…</p>}
 
-        {config?.dev_login && (
-          <form className="dev-login" onSubmit={(e) => void devSubmit(e)}>
-            <p className="notice warn">
-              Mode lokal (uji coba): masuk tanpa Google memakai email yang sudah terdaftar di database lokal ini.
-            </p>
-            <label>
-              Email
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="yudha.bhakti.n@gmail.com"
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-              />
-            </label>
-            <button type="submit" className="btn primary block" disabled={busy || !email.trim()}>
-              {busy ? "Masuk…" : "Masuk (mode lokal)"}
-            </button>
-            {devError && <p className="error">{devError}</p>}
-          </form>
-        )}
+          {config?.google_oauth && (
+            <a className="btn primary block google" href={startHref}>
+              Masuk dengan Google
+            </a>
+          )}
 
-        <p className="hint small">
-          Akun baru akan berstatus <strong>menunggu persetujuan admin</strong>. Staf dan admin sama-sama masuk lewat
-          akun Google.
-        </p>
-      </div>
-      <footer className="login-foot">
-        <span>Staff &amp; Admin · Google Sign-In</span>
-      </footer>
-    </main>
+          {config && !config.google_oauth && !config.dev_login && (
+            <p className="notice bad">Masuk dengan Google belum dikonfigurasi di server ini.</p>
+          )}
+
+          {config?.dev_login && (
+            <form className="dev-login" onSubmit={(e) => void devSubmit(e)}>
+              <p className="notice warn">
+                Mode lokal (uji coba): masuk tanpa Google memakai email yang sudah terdaftar di database lokal ini.
+              </p>
+              <label>
+                Email
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="nama@contoh.id"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+              </label>
+              <button type="submit" className="btn primary block" disabled={busy || !email.trim()}>
+                {busy ? "Masuk…" : "Masuk (mode lokal)"}
+              </button>
+              {devError && <p className="error">{devError}</p>}
+            </form>
+          )}
+
+          <p className="auth-foot">
+            Akun baru akan berstatus <strong>menunggu persetujuan admin</strong>. Staf dan admin sama-sama masuk lewat
+            akun Google.
+          </p>
+        </section>
+        <p className="auth-foot auth-credit">Staff &amp; Admin · Google Sign-In</p>
+      </main>
+    </div>
   );
 }

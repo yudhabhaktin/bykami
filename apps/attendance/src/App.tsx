@@ -109,8 +109,11 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="topbar-inner">
+      <a className="skip-link" href="#main">
+        Lewati ke konten
+      </a>
+      <header className="bar">
+        <div className="bar-inner">
           <a
             className="brand"
             href="/"
@@ -119,35 +122,86 @@ export default function App() {
               navigate("/");
             }}
           >
-            <img src="/pwa-192.png" width={28} height={28} alt="" />
-            <span>
-              Absensi <small>byKAMI</small>
-            </span>
+            <img className="brand-mark" src="/icon.svg" width={28} height={28} alt="" />
+            <span className="brand-name">by KAMI</span>
+            <span className="brand-tag">absensi</span>
           </a>
-          <div className="user-chip">
-            <span className="user-email">{me.full_name || me.email}</span>
-            <button type="button" className="btn ghost small-btn" onClick={() => void logout()}>
-              Keluar
-            </button>
-          </div>
+          <nav className="main-nav" aria-label="Navigasi utama">
+            {links.map((l) => (
+              <a
+                key={l.path}
+                href={l.path}
+                aria-current={activePath === l.path ? "page" : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(l.path);
+                }}
+              >
+                {l.label}
+              </a>
+            ))}
+          </nav>
+          <details className="account">
+            <summary aria-label="Akun saya" title="Akun saya">
+              <svg
+                className="icon"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <circle cx="12" cy="10" r="4" />
+                <path d="M18 20a6 6 0 0 0-12 0" />
+              </svg>
+            </summary>
+            <div className="account-panel">
+              <div className="account-info">
+                <span className="account-kicker">Masuk sebagai</span>
+                <strong className="account-name">{me.full_name || me.email}</strong>
+                <span className="account-role">
+                  {me.role === "ADMIN" ? "Admin" : "Staf"}
+                  {me.employee_code ? ` · ${me.employee_code}` : ""}
+                </span>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void logout();
+                }}
+              >
+                <button type="submit" className="btn ghost account-exit">
+                  <svg
+                    className="icon"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                    <path d="m16 17 5-5-5-5" />
+                    <path d="M21 12H9" />
+                  </svg>
+                  Keluar
+                </button>
+              </form>
+            </div>
+          </details>
         </div>
-        <nav className="nav" aria-label="Navigasi utama">
-          {links.map((l) => (
-            <a
-              key={l.path}
-              href={l.path}
-              className={`nav-link ${activePath === l.path ? "active" : ""}`}
-              onClick={(e) => {
-                e.preventDefault();
-                navigate(l.path);
-              }}
-            >
-              {l.label}
-            </a>
-          ))}
-        </nav>
       </header>
-      <main className="container">
+      <main id="main" className={`app-main ${path.startsWith("/admin") ? "app-main--wide" : ""}`}>
         {logoutError && (
           <div className="notice bad" role="alert">
             {logoutError}

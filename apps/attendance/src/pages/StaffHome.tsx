@@ -255,12 +255,13 @@ export function StaffHome({ user, onNavigate }: { user: User; onNavigate: (path:
       </section>
 
       {today.outlets.length > 1 && (
-        <div className="row gap wrap">
+        <div className="segmented" role="group" aria-label="Pilih outlet">
           {today.outlets.map((o) => (
             <button
               key={o.id}
               type="button"
               className={`chip ${o.id === outlet.id ? "active" : ""}`}
+              aria-pressed={o.id === outlet.id}
               onClick={() => {
                 setSelected(o.id);
                 setPickedKey("");

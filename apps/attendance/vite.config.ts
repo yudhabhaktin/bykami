@@ -36,14 +36,14 @@ export default defineConfig({
     keepEmbedMarker(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["favicon.svg"],
+      includeAssets: ["icon.svg"],
       manifest: {
         name: "Absensi Photobox byKAMI",
         short_name: "Absensi",
         description: "Absensi outlet photobox: GPS + foto langsung (PAP)",
         lang: "id",
-        theme_color: "#14110f",
-        background_color: "#ffffff",
+        theme_color: "#FFFFFF",
+        background_color: "#FAF8F4",
         display: "standalone",
         orientation: "portrait",
         start_url: "/",
