@@ -167,6 +167,69 @@ func TestAvailabilityIsServedInWIB(t *testing.T) {
 	}
 }
 
+func TestAvailabilityListsBookedStartsWithoutCustomerData(t *testing.T) {
+	h, _, db, _ := newTestAPI(t, false)
+	seedBooking(t, db)
+
+	slot := nextSlot()
+	day := slot.Format("2006-01-02")
+	to := slot.AddDate(0, 0, 1).Format("2006-01-02")
+	path := "/v1/booking/availability?service=photobox-y2k&from=" + day + "&to=" + to
+
+	// Every response carries booked, even when empty, so the page can render the
+	// grey state without guessing whether an older API omitted the field.
+	w := bookingRequest(t, h, http.MethodGet, path, studioOrigin, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("availability = %d, want 200: %s", w.Code, w.Body)
+	}
+	if !strings.Contains(w.Body.String(), `"booked":[]`) {
+		t.Errorf("empty booked list was not serialized as []: %s", w.Body)
+	}
+
+	body := `{"service":"photobox-y2k","starts_at":"` + slot.Format(time.RFC3339) +
+		`","headcount":3,"name":"Rina","phone":"081234567890","email":"rina@example.com","terms":true}`
+	created := bookingRequest(t, h, http.MethodPost, "/v1/booking", studioOrigin, body)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create booking = %d, want 201: %s", created.Code, created.Body)
+	}
+
+	w = bookingRequest(t, h, http.MethodGet, path, studioOrigin, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("availability after booking = %d, want 200: %s", w.Code, w.Body)
+	}
+	out := decodeBody[struct {
+		Slots []struct {
+			StartsAt string `json:"starts_at"`
+		} `json:"slots"`
+		Booked []struct {
+			StartsAt string `json:"starts_at"`
+			EndsAt   string `json:"ends_at"`
+		} `json:"booked"`
+	}](t, w)
+	if len(out.Booked) != 1 {
+		t.Fatalf("booked = %+v, want one start", out.Booked)
+	}
+	got, err := time.Parse(time.RFC3339, out.Booked[0].StartsAt)
+	if err != nil {
+		t.Fatalf("booked start %q: %v", out.Booked[0].StartsAt, err)
+	}
+	if !got.Equal(slot) {
+		t.Errorf("booked start = %s, want %s", got, slot)
+	}
+	for _, s := range out.Slots {
+		free, _ := time.Parse(time.RFC3339, s.StartsAt)
+		if free.Equal(slot) {
+			t.Error("the booked start is still listed as free")
+		}
+	}
+	// It is public availability, not a customer list: no name, phone or email.
+	for _, private := range []string{"Rina", "081234567890", "rina@example.com"} {
+		if strings.Contains(w.Body.String(), private) {
+			t.Errorf("availability leaked customer data %q", private)
+		}
+	}
+}
+
 func TestAvailabilityRefusesNonsenseRanges(t *testing.T) {
 	h, _, db, _ := newTestAPI(t, false)
 	seedBooking(t, db)
@@ -470,6 +533,52 @@ func TestBookingAnswersTheStudioSiteAndNobodyElse(t *testing.T) {
 				t.Error("Allow-Origin is a wildcard")
 			}
 		})
+	}
+}
+
+func TestTheDesignPreviewCanReadBookingButCannotCreateOne(t *testing.T) {
+	h, _, db, _ := newTestAPI(t, false)
+	seedBooking(t, db)
+
+	const preview = "https://studio-unify.bykami-studio.pages.dev"
+	day := nextSlot().Format("2006-01-02")
+	to := nextSlot().AddDate(0, 0, 1).Format("2006-01-02")
+	reads := []string{
+		"/v1/booking/services",
+		"/v1/booking/availability?service=photobox-y2k&from=" + day + "&to=" + to,
+	}
+	for _, path := range reads {
+		w := bookingRequest(t, h, http.MethodGet, path, preview, "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("preview GET %s = %d, want 200: %s", path, w.Code, w.Body)
+		}
+		if got := w.Header().Get("Access-Control-Allow-Origin"); got != preview {
+			t.Errorf("preview GET %s Allow-Origin = %q, want %q", path, got, preview)
+		}
+		if got := w.Header().Get("Vary"); got != "Origin" {
+			t.Errorf("preview GET %s Vary = %q, want Origin", path, got)
+		}
+	}
+
+	// Only the exact preview origin, not another branch or any other Pages site.
+	for _, origin := range []string{
+		"https://studio-unify.bykami-booth.pages.dev",
+		"https://other.bykami-studio.pages.dev",
+		"https://evil.pages.dev",
+	} {
+		w := bookingRequest(t, h, http.MethodGet, "/v1/booking/services", origin, "")
+		if got := w.Header().Get("Access-Control-Allow-Origin"); got != "" {
+			t.Errorf("GET from %s got Allow-Origin %q, want none", origin, got)
+		}
+	}
+
+	// A preview can never create a booking: the preflight is refused and a
+	// direct POST gets no CORS permission (and creates nothing with an empty body).
+	if w := bookingRequest(t, h, http.MethodOptions, "/v1/booking", preview, ""); w.Code != http.StatusForbidden {
+		t.Errorf("preview preflight = %d, want 403", w.Code)
+	}
+	if w := bookingRequest(t, h, http.MethodPost, "/v1/booking", preview, `{}`); w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Error("a POST from the preview origin received CORS permission")
 	}
 }
 

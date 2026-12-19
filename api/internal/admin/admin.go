@@ -367,10 +367,17 @@ type page struct {
 
 	// Settings
 	ServiceAccount string
+	// GoogleOAuth reports whether an OAuth client is configured in the server
+	// environment. Kept separate from GoogleConnect so the settings checklist can
+	// tell an owner which prerequisite is missing instead of hiding the button
+	// with no explanation.
+	GoogleOAuth bool
 	// GoogleConnect is whether the console can drive the calendar share itself,
-	// which decides whether the settings page offers a button or the manual
-	// instructions.
+	// which decides whether the settings page's connect button is enabled.
 	GoogleConnect bool
+	// GoogleCalendarLinked is true when every booking resource already points at
+	// a Google calendar; informational checklist item only.
+	GoogleCalendarLinked bool
 
 	// The Google connect run. GoogleAccount is the address the operator signed
 	// in as, so a page that is about to hand a calendar to a service account can

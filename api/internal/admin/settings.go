@@ -47,6 +47,7 @@ func (c *Console) settings(w http.ResponseWriter, r *http.Request, op string) {
 	if c.calendar != nil {
 		p.ServiceAccount = c.calendar.ServiceAccount()
 	}
+	p.GoogleOAuth = c.connect != nil
 	p.GoogleConnect = c.connect != nil && c.calendar != nil
 
 	resources, err := c.booking.Resources(r.Context())
@@ -66,8 +67,12 @@ func (c *Console) settings(w http.ResponseWriter, r *http.Request, op string) {
 		synced[s.ResourceID] = s
 	}
 
+	connected := 0
 	for _, res := range resources {
 		row := calendarRow{Resource: res.ID, Name: res.Name, Calendar: res.GoogleCalendarID}
+		if res.GoogleCalendarID != "" {
+			connected++
+		}
 		if s, ok := synced[res.ID]; ok {
 			row.Error = s.Error
 			if !s.FetchedAt.IsZero() {
@@ -77,6 +82,7 @@ func (c *Console) settings(w http.ResponseWriter, r *http.Request, op string) {
 		}
 		p.Calendars = append(p.Calendars, row)
 	}
+	p.GoogleCalendarLinked = len(resources) > 0 && connected == len(resources)
 
 	c.render(w, r, http.StatusOK, "settings.html", p)
 }

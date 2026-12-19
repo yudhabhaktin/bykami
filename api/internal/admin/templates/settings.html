@@ -5,46 +5,50 @@
 {{template "messages" .}}
 
 <h2>Google Calendar</h2>
-
+<p class="small muted">
+  Hubungkan kalender studio agar jadwal booking dan Google Calendar selalu sinkron.
+  Proses ini tidak menyimpan token Google.
+</p>
+<ul class="checklist">
+  <li class="{{if .ServiceAccount}}ok{{else}}off{{end}}">
+    Kunci service account {{if .ServiceAccount}}terpasang{{else}}belum dipasang{{end}}
+  </li>
+  <li class="{{if .GoogleOAuth}}ok{{else}}off{{end}}">
+    Aplikasi OAuth Google {{if .GoogleOAuth}}terkonfigurasi{{else}}belum dikonfigurasi{{end}}
+  </li>
+  <li class="{{if .GoogleCalendarLinked}}ok{{else}}off{{end}}">
+    Kalender ruang {{if .GoogleCalendarLinked}}sudah terhubung{{else}}belum terhubung{{end}}
+  </li>
+</ul>
+{{if not .GoogleOAuth}}
+  <p class="small muted">
+    Aplikasi OAuth Google belum dikonfigurasi di server
+    (<code>BYKAMI_GOOGLE_OAUTH_CLIENT_ID</code> dan
+    <code>BYKAMI_GOOGLE_OAUTH_CLIENT_SECRET</code>).
+  </p>
+{{end}}
+<form method="post" action="/settings/google/start">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit"{{if not .GoogleConnect}} disabled{{end}}>Hubungkan Google</button>
+</form>
+{{if .GoogleConnect}}
+  <p class="small muted">
+    Masuk sebagai pemilik kalender, pilih kalender untuk tiap ruang, selesai.
+    Jalankan sekali per akun Google — Y2K ada di akun studio, Vintage dan
+    Maroon di akun booth. Tidak ada token yang disimpan.
+  </p>
+{{else}}
+  <p class="small muted">
+    Tombol aktif setelah kunci service account dan aplikasi OAuth Google
+    terpasang di server. Sementara itu, bagikan kalender secara manual di bawah.
+  </p>
+{{end}}
 {{if .ServiceAccount}}
-  {{if .GoogleConnect}}
-    {{/*
-      The share used to be the one step of the setup that could not be done from
-      here: it happens inside Google. It still happens inside Google — this
-      button just drives it, by spending one consent on writing the same
-      permission the manual flow writes, and then throwing the consent away.
-    */}}
-    <form method="post" action="/settings/google/start">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit">Hubungkan Google</button>
-    </form>
-    <p class="small muted">
-      Masuk sebagai pemilik kalender, pilih kalender untuk tiap ruang, selesai.
-      Jalankan sekali per akun Google — Y2K ada di akun studio, Vintage dan
-      Maroon di akun booth. Tidak ada token yang disimpan.
-    </p>
-    <p class="small muted">
-      Cara manual masih jalan: bagikan kalender ke
-      <span class="tabular">{{.ServiceAccount | email}}</span> dengan izin
-      <strong>“Make changes to events”</strong>, lalu tempel Calendar ID di bawah.
-    </p>
-  {{else}}
-    {{/*
-      No OAuth client configured, so the share has to be made by hand. The
-      address is otherwise buried in a JSON file on the server — an operator who
-      has to perform this would have no way to find out what to type.
-    */}}
-    <p>
-      Bagikan tiap kalender studio ke alamat ini, dengan izin
-      <strong>“Make changes to events”</strong>:
-    </p>
-    <p class="tabular"><strong>{{.ServiceAccount | email}}</strong></p>
-    <p class="small muted">
-      Buka Google Calendar → setelan kalender → “Share with specific people” →
-      tambahkan alamat di atas. Setelah itu tempel Calendar ID di bawah dan tekan
-      “Tes sinkron sekarang”.
-    </p>
-  {{end}}
+  <p class="small muted">
+    Cara manual: bagikan kalender ke
+    <span class="tabular">{{.ServiceAccount | email}}</span> dengan izin
+    <strong>“Make changes to events”</strong>, lalu tempel Calendar ID di bawah.
+  </p>
 {{else}}
   {{/*
     A different failure from an unshared calendar, and it has to read differently:

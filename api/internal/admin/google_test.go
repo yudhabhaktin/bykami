@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/bhaktiyudha/bykami/api/internal/booking"
 	"github.com/bhaktiyudha/bykami/api/internal/gcal"
 )
 
@@ -369,6 +370,70 @@ func TestFinishingReleasesTheConsent(t *testing.T) {
 	}
 }
 
+func TestTheGoogleButtonIsEnabledOnlyWhenBothCredentialsExist(t *testing.T) {
+	cases := []struct {
+		name        string
+		cal         booking.Calendar
+		connect     bool
+		wantEnabled bool
+		wantMissing string
+	}{
+		{"service account and OAuth", &fakeCalendar{}, true, true, ""},
+		{"OAuth missing", &fakeCalendar{}, false, false, "Aplikasi OAuth Google belum dikonfigurasi"},
+		{"service account missing", nil, true, false, "Kunci service account belum dipasang"},
+		{"both missing", nil, false, false, "Kunci service account belum dipasang"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newFakeGoogle(t)
+			var connect *gcal.Connect
+			if tc.connect {
+				connect = g.connect(t)
+			}
+			f := newFixtureConnect(t, tc.cal, connect)
+			seedBookingCatalogue(t, f.db)
+			cookie := f.signIn(t)
+			body := f.get(t, "/settings", cookie).Body.String()
+
+			enabled := `<button type="submit">Hubungkan Google</button>`
+			disabled := `<button type="submit" disabled>Hubungkan Google</button>`
+			if tc.wantEnabled {
+				if !strings.Contains(body, enabled) || strings.Contains(body, disabled) {
+					t.Errorf("want the connect button enabled; got neither the enabled markup nor disabled state")
+				}
+			} else {
+				if !strings.Contains(body, disabled) || strings.Contains(body, enabled) {
+					t.Errorf("want the connect button disabled; enabled=%v", strings.Contains(body, enabled))
+				}
+				if !strings.Contains(body, tc.wantMissing) {
+					t.Errorf("checklist does not mention missing prerequisite %q", tc.wantMissing)
+				}
+			}
+		})
+	}
+}
+
+func TestTheCallbackClearsTheStateCookie(t *testing.T) {
+	g := newFakeGoogle(t)
+	f := newFixtureConnect(t, &fakeCalendar{}, g.connect(t))
+	seedBookingCatalogue(t, f.db)
+
+	r := httptest.NewRequest(http.MethodGet, "/settings/google/callback?code=good-code&state=abc", nil)
+	r.AddCookie(&http.Cookie{Name: "bykami_gstate", Value: "xyz"})
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, r)
+
+	cleared := false
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "bykami_gstate" && c.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Error("the callback did not clear the state cookie on a refused state")
+	}
+}
+
 // Every write in this flow is a state change behind a form, so each needs the
 // token — the console's own rule, and these routes are not exempt from it.
 func TestTheGoogleFormsNeedTheCSRFToken(t *testing.T) {
@@ -428,8 +493,14 @@ func TestWithoutAnOAuthClientTheConsoleAsksForAManualShare(t *testing.T) {
 	cookie := f.signIn(t)
 	body := f.get(t, "/settings", cookie).Body.String()
 
-	if strings.Contains(body, "/settings/google/start") {
-		t.Error("the console offered a connect button with no OAuth client configured")
+	if strings.Contains(body, `<button type="submit">Hubungkan Google</button>`) {
+		t.Error("the console offered an enabled connect button with no OAuth client configured")
+	}
+	if !strings.Contains(body, `<button type="submit" disabled>Hubungkan Google</button>`) {
+		t.Error("the console should show the connect button disabled with a readiness checklist")
+	}
+	if !strings.Contains(body, "Aplikasi OAuth Google belum dikonfigurasi") {
+		t.Error("the checklist does not say that OAuth is not configured")
 	}
 	if !strings.Contains(body, serviceAccount) {
 		t.Error("the page does not print the address to share calendars with by hand")

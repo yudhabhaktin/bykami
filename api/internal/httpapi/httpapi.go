@@ -188,8 +188,11 @@ func New(cfg Config) http.Handler {
 	// preflight — see booking.go. Not gated by authEnabled: booking has never
 	// required a login, and gating it on an OTP sender that does not exist yet
 	// would mean the studio cannot take a booking at all.
-	mux.HandleFunc("GET /v1/booking/services", a.cors(a.bookingServices))
-	mux.HandleFunc("GET /v1/booking/availability", a.cors(a.bookingAvailability))
+	// The two public reads also accept the exact draft-preview origin (read-only)
+	// so a Cloudflare Pages preview can be reviewed before the API release lands;
+	// POSTs stay on the strict allowlist and cannot be made from a preview host.
+	mux.HandleFunc("GET /v1/booking/services", a.corsRead(a.bookingServices))
+	mux.HandleFunc("GET /v1/booking/availability", a.corsRead(a.bookingAvailability))
 	mux.HandleFunc("POST /v1/booking", a.cors(a.createBooking))
 	mux.HandleFunc("GET /v1/booking/{id}", a.cors(a.readBooking))
 	mux.HandleFunc("POST /v1/booking/{id}/cancel", a.cors(a.cancelBooking))

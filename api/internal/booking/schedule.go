@@ -22,6 +22,13 @@ type schedule struct {
 	// unavailable and never why, because "the owner has a dentist appointment"
 	// is not the studio's to publish.
 	blocked map[int64]bool
+	// closed is everything blocked for a reason other than an existing booking:
+	// breaks, blackouts and calendar busy ranges. Kept separately so the page can
+	// distinguish a genuinely booked start from a time the studio is not open,
+	// without exposing which private calendar event caused a closure.
+	closed map[int64]bool
+	// booked is grid points occupied by confirmed bookings on this resource.
+	booked map[int64]bool
 }
 
 // open reports whether a session of span starting at start fits inside that
@@ -45,14 +52,27 @@ func (s schedule) open(start time.Time, span time.Duration) bool {
 // notice, nothing past the end of the booking window — so a client asking for
 // next year gets an empty list rather than a year of slots it will be refused on.
 func (d *Desk) Availability(ctx context.Context, serviceID string, from, to time.Time) ([]Slot, error) {
-	svc, err := d.Service(ctx, serviceID)
+	grid, err := d.Grid(ctx, serviceID, from, to)
 	if err != nil {
 		return nil, err
+	}
+	return grid.Free, nil
+}
+
+// Grid lists the starts a booking page can show: free, and booked by an existing
+// confirmed booking on the same resource. A time that is inside opening hours and
+// inside the requested range but taken by a booking is returned in Booked so the
+// page can render it greyed as "Terpesan"; breaks, blackouts and private calendar
+// blocks stay absent.
+func (d *Desk) Grid(ctx context.Context, serviceID string, from, to time.Time) (Grid, error) {
+	svc, err := d.Service(ctx, serviceID)
+	if err != nil {
+		return Grid{}, err
 	}
 	// A chat package has no grid. Refused rather than answered with an empty
 	// list, which a caller cannot tell apart from a fully booked day.
 	if svc.BookingMode == ModeChat {
-		return nil, fmt.Errorf("%w: %s", ErrChatOnly, svc.Name)
+		return Grid{}, fmt.Errorf("%w: %s", ErrChatOnly, svc.Name)
 	}
 
 	now := d.now().UTC()
@@ -72,7 +92,7 @@ func (d *Desk) Availability(ctx context.Context, serviceID string, from, to time
 		to = latest
 	}
 	if !to.After(from) {
-		return []Slot{}, nil
+		return Grid{Free: []Slot{}, Booked: []Slot{}}, nil
 	}
 
 	span := svc.span()
@@ -80,10 +100,10 @@ func (d *Desk) Availability(ctx context.Context, serviceID string, from, to time
 	// range finishes outside it and every half hour it occupies must be known.
 	sched, err := d.schedule(ctx, svc.ResourceID, from, to.Add(span))
 	if err != nil {
-		return nil, err
+		return Grid{}, err
 	}
 
-	out := make([]Slot, 0, 64)
+	out := Grid{Free: make([]Slot, 0, 64), Booked: make([]Slot, 0)}
 	day := startOfDay(from)
 	for !day.After(to) {
 		h, ok := sched.hours[day.In(WIB).Weekday()]
@@ -96,11 +116,15 @@ func (d *Desk) Availability(ctx context.Context, serviceID string, from, to time
 			if start.Before(from) || !start.Before(to) {
 				continue
 			}
-			if free(sched, start, span) {
-				out = append(out, Slot{
-					StartsAt: start.UTC(),
-					EndsAt:   start.Add(time.Duration(svc.DurationMinutes) * time.Minute).UTC(),
-				})
+			slot := Slot{
+				StartsAt: start.UTC(),
+				EndsAt:   start.Add(time.Duration(svc.DurationMinutes) * time.Minute).UTC(),
+			}
+			switch {
+			case free(sched, start, span):
+				out.Free = append(out.Free, slot)
+			case bookedSlot(sched, start, span):
+				out.Booked = append(out.Booked, slot)
 			}
 		}
 		day = day.AddDate(0, 0, 1)
@@ -117,11 +141,30 @@ func free(s schedule, start time.Time, span time.Duration) bool {
 	return true
 }
 
+// bookedSlot reports whether a candidate start is unavailable specifically
+// because a confirmed booking occupies part of its span. If any grid point is
+// closed for a non-booking reason (break, blackout, calendar block) the time is
+// not shown as booked; a closed timeslot stays absent as before.
+func bookedSlot(s schedule, start time.Time, span time.Duration) bool {
+	booked := false
+	for _, p := range gridPoints(start, span) {
+		if s.closed[p.Unix()] {
+			return false
+		}
+		if s.booked[p.Unix()] {
+			booked = true
+		}
+	}
+	return booked
+}
+
 // schedule resolves opening hours and everything blocking the range.
 func (d *Desk) schedule(ctx context.Context, resourceID string, from, to time.Time) (schedule, error) {
 	s := schedule{
 		hours:   make(map[time.Weekday]hours, 7),
 		blocked: make(map[int64]bool, 256),
+		closed:  make(map[int64]bool, 256),
+		booked:  make(map[int64]bool, 64),
 	}
 
 	rows, err := d.db.QueryContext(ctx, `SELECT weekday, opens_at, closes_at FROM booking_hours`)
@@ -154,7 +197,7 @@ func (d *Desk) schedule(ctx context.Context, resourceID string, from, to time.Ti
 			if b.weekday != nil && *b.weekday != wd {
 				continue
 			}
-			markRange(s.blocked,
+			markRange(s.closed,
 				day.Add(time.Duration(b.starts)*time.Minute),
 				day.Add(time.Duration(b.ends)*time.Minute))
 		}
@@ -162,7 +205,7 @@ func (d *Desk) schedule(ctx context.Context, resourceID string, from, to time.Ti
 
 	// One-off closures. A NULL resource_id closes everything, which is what
 	// "closed today" means.
-	if err := d.eachRange(ctx, s.blocked,
+	if err := d.eachRange(ctx, s.closed,
 		`SELECT starts_at, ends_at FROM booking_blackouts
 		 WHERE (resource_id IS NULL OR resource_id = ?) AND ends_at > ? AND starts_at < ?`,
 		resourceID, from.Unix(), to.Unix()); err != nil {
@@ -171,7 +214,7 @@ func (d *Desk) schedule(ctx context.Context, resourceID string, from, to time.Ti
 
 	// What the owner blocked by hand in Google Calendar, as of the last poll that
 	// worked. Stale rather than absent on purpose — see the migration.
-	if err := d.eachRange(ctx, s.blocked,
+	if err := d.eachRange(ctx, s.closed,
 		`SELECT starts_at, ends_at FROM booking_calendar_busy
 		 WHERE resource_id = ? AND ends_at > ? AND starts_at < ?`,
 		resourceID, from.Unix(), to.Unix()); err != nil {
@@ -192,6 +235,13 @@ func (d *Desk) schedule(ctx context.Context, resourceID string, from, to time.Ti
 		if err := taken.Scan(&ts); err != nil {
 			return schedule{}, fmt.Errorf("booking: taken: %w", err)
 		}
+		s.blocked[ts] = true
+		s.booked[ts] = true
+	}
+	// Everything that is not a booking is merged into the all-reasons block map
+	// after the reads, keeping the original availability behavior while closed
+	// and booked stay separately answerable for the booking page's grey chips.
+	for ts := range s.closed {
 		s.blocked[ts] = true
 	}
 	return s, taken.Err()
