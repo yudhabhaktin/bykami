@@ -1,7 +1,10 @@
 ---
 import { byId, valueOf } from "@bykami/content";
 import BaseLayout from "@bykami/ui/BaseLayout.astro";
-import SectionHeader from "@bykami/ui/SectionHeader.astro";
+import Icon from "@bykami/ui/Icon.astro";
+import SiteFooter from "@bykami/ui/SiteFooter.astro";
+import SiteHeader from "@bykami/ui/SiteHeader.astro";
+import "@bykami/ui/marketing.css";
 
 const vertical = byId("studio");
 
@@ -46,199 +49,179 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
   title="Booking Self Photo & Photobox — studio by KAMI"
   description="Pilih paket dan jam sesi di studio by KAMI Jajag, Banyuwangi. Booking tanpa DP, jadwal langsung terkonfirmasi."
 >
-  <section class="wrap hero">
-    <h1 class="enter" style="--enter-y: 32px">Booking</h1>
-    <p class="lede enter" style="--enter-delay: 0.1s">
-      Pilih paket, pilih jam yang masih kosong, dan jadwalmu langsung terkonfirmasi.
-      Tanpa DP — pembayaran di studio.
-    </p>
-  </section>
+  <Fragment slot="header"><SiteHeader vertical={vertical} /></Fragment>
+  <div class="wrap marketing-home booking-home">
+    <section class="booking-hero">
+      <h1 class="enter" style="--enter-y: 24px">Booking studio</h1>
+      <p class="lede enter" style="--enter-delay: 0.08s">
+        Pilih paket dan jadwal fotomu. Tanpa DP, tanpa login. Bayar langsung di studio.
+      </p>
+    </section>
 
-  <section id="jadwal" class="wrap section">
-    <SectionHeader heading="Pilih jadwal" label="Booking" />
-
-    {/*
-      The no-JavaScript path, and the reason it is a real path rather than an
-      apology: this replaced a WhatsApp link that worked everywhere, so a visitor
-      whose browser cannot run the flow has to be left no worse off than before.
-      Hidden the moment BaseLayout's head script marks the document scripted.
-    */}
-    {/*
-      "di bawah" until the price list below it went: this page showed the whole
-      catalogue twice, once as cards you can click and once as cards you cannot,
-      and the second copy was the one a visitor scrolled past. The list still
-      exists in full on the home page, which is where this now sends anyone who
-      cannot run the flow.
-    */}
-    <p class="fallback">
-      Untuk memilih jam sendiri, aktifkan JavaScript.
-      {waHref && (
-        <>
-          {" "}Atau <a href={waHref} rel="noopener">chat admin lewat WhatsApp</a> — daftar
-          paket dan harga ada di <a href="/#harga">halaman depan</a>.
-        </>
-      )}
-    </p>
-
-    <div class="flow" data-flow>
+    <section id="jadwal" class="booking-schedule">
       {/*
-        Four steps in one section, switched by hidden. Not four routes: a booking
-        abandoned halfway is the thing to avoid, and a page load between choosing a
-        time and typing a name is an invitation to abandon it.
-
-        Nothing in here carries data-reveal. The observer in BaseLayout queries the
-        DOM once at parse time and unobserves as it fires, so an element revealed
-        into existence later would keep its from-state and sit at opacity 0
-        permanently. The section heading above is the reveal target; its contents
-        are not.
+        No-JavaScript path, unchanged in spirit: the flow itself needs script,
+        so a visitor without it gets the WhatsApp handoff and the home price list
+        instead of an empty form.
       */}
-      <ol class="crumbs ui" data-crumbs>
-        <li aria-current="step">Paket</li>
-        <li>Jam</li>
-        <li>Data</li>
-      </ol>
+      <p class="fallback">
+        Untuk memilih jam sendiri, aktifkan JavaScript.
+        {waHref && (
+          <>
+            {" "}Atau <a href={waHref} rel="noopener">chat admin lewat WhatsApp</a>. Daftar
+            paket dan harga ada di <a href="/#harga">halaman depan</a>.
+          </>
+        )}
+      </p>
 
-      <div data-step="service">
-        <h3 class="step-heading" tabindex="-1">Mau paket yang mana?</h3>
-        <div class="loading" data-services-loading>Memuat daftar paket…</div>
-        <div data-services hidden></div>
-      </div>
+      <div class="flow" data-flow>
+        <ol class="crumbs ui" data-crumbs aria-label="Langkah booking">
+          <li aria-current="step"><span class="crumb-no" aria-hidden="true">1</span><span>Paket</span></li>
+          <li><span class="crumb-no" aria-hidden="true">2</span><span>Jam</span></li>
+          <li><span class="crumb-no" aria-hidden="true">3</span><span>Data diri</span></li>
+        </ol>
 
-      <div data-step="time" hidden>
-        <h3 class="step-heading" tabindex="-1">Kapan?</h3>
-        <p class="chosen ui" data-chosen-service></p>
-        <div class="loading" data-times-loading hidden>Memuat jadwal…</div>
-        <div data-days class="days scroll-x"></div>
-        <div data-times class="times"></div>
-        <p class="muted empty" data-times-empty hidden>
-          Tidak ada jam kosong di tanggal ini. Coba tanggal lain.
-        </p>
-        <button type="button" class="btn link ui" data-back="service">← Ganti paket</button>
-      </div>
+        <div data-step="service">
+          <h2 class="step-heading" tabindex="-1">Pilih paket</h2>
+          <div class="loading" data-services-loading>Memuat daftar paket…</div>
+          <div data-services hidden></div>
+        </div>
 
-      <div data-step="details" hidden>
-        <h3 class="step-heading" tabindex="-1">Data kamu</h3>
-        <p class="chosen ui" data-chosen-slot></p>
+        <div data-step="time" hidden>
+          <div class="time-layout">
+            <aside class="booking-summary" aria-label="Ringkasan paket">
+              <p class="summary-kicker ui">Paket dipilih</p>
+              <p class="summary-package" data-sum-package></p>
+              <p class="summary-spec muted ui" data-sum-spec></p>
+              <p class="summary-total tabular" data-sum-total></p>
+              <p class="summary-note muted">Booking tanpa DP.<br />Pembayaran langsung di studio.</p>
+            </aside>
 
-        {/*
-          A real form element, so Enter submits and a browser's own validation
-          runs before any of ours does. The submit handler is what actually sends
-          it — there is no server to post a form body to, and the API refuses
-          anything that is not application/json precisely so that a form from
-          another origin cannot reach it.
-        */}
-        <form data-form novalidate>
-          <p class="field">
-            <label for="nama">Nama</label>
-            <input id="nama" name="nama" type="text" autocomplete="name" required />
-          </p>
-          <p class="field">
-            <label for="wa">No WhatsApp</label>
-            <input
-              id="wa"
-              name="wa"
-              type="tel"
-              inputmode="tel"
-              autocomplete="tel"
-              placeholder="08xxxxxxxxxx"
-              required
-            />
-            <span class="hint muted">Untuk konfirmasi dan pengiriman link foto.</span>
-          </p>
-          <p class="field">
-            <label for="email">Email <span class="muted">(opsional)</span></label>
-            <input id="email" name="email" type="email" autocomplete="email" />
-          </p>
-          <p class="field">
-            <label for="orang">Jumlah orang</label>
-            <select id="orang" name="orang" data-headcount required></select>
-          </p>
-
-          {/*
-            Which wall the room is dressed in, filled from the package's own list
-            and hidden entirely for the packages that offer no choice — a photobox
-            backdrop is part of the booth, and a picker with nothing in it is a
-            question a customer stops to read before finding there is no answer to
-            give.
-
-            A select rather than radio swatches. The walls do not change what is
-            free, so putting it before the calendar would add a page between "which
-            package" and "when" for a choice that constrains neither. What the walls
-            actually look like — the two motif walls — are shown as full photographs
-            on the package cards in step one.
-          */}
-          <p class="field" data-backdrop hidden>
-            <label for="background">Background</label>
-            <span class="hint muted">Yang kamu pilih akan disiapkan sebelum sesi mulai.</span>
-            <select id="background" name="background" data-backdrop-options required>
-              <option value="">Pilih background</option>
-            </select>
-          </p>
-
-          <div class="terms">
-            <p class="ui">Syarat dan ketentuan</p>
-            <ul>
-              <li>Datang sesuai jam yang dipilih. Kalau butuh persiapan, datang lebih awal.</li>
-              {terms.map((t) => <li>{t}</li>)}
-              <li>Wajib menjaga kebersihan dan properti studio.</li>
-            </ul>
-            <p class="field check">
-              <input id="setuju" name="setuju" type="checkbox" required />
-              <label for="setuju">Saya setuju dengan syarat dan ketentuan di atas.</label>
-            </p>
+            <div class="schedule-main">
+              <h2 class="step-heading" tabindex="-1">Pilih tanggal dan jam</h2>
+              <p class="times-legend muted ui" data-times-legend>
+                Pilih jam yang tersedia. Jam berwarna abu-abu sudah terpesan. Semua waktu dalam WIB.
+              </p>
+              <div class="loading" data-times-loading hidden>Memuat jadwal…</div>
+              <div data-days class="days scroll-x" role="group" aria-label="Pilih tanggal"></div>
+              <p class="error" data-time-error role="status" aria-live="polite" hidden></p>
+              <div data-times class="times" role="group" aria-label="Pilih jam"></div>
+              <p class="muted empty" data-times-full hidden>
+                Semua jam yang ditampilkan sudah terpesan. Pilih tanggal lain untuk melihat jadwal tersedia.
+              </p>
+              <p class="muted empty" data-times-empty hidden>
+                Tidak ada jadwal tersedia pada tanggal ini. Coba pilih tanggal lain.
+              </p>
+              <p class="sr-only" data-times-status role="status" aria-live="polite"></p>
+              <div class="step-back">
+                <button type="button" class="btn link ui" data-back="service">
+                  <Icon name="chevron-left" size={16} />Ganti paket
+                </button>
+              </div>
+            </div>
           </div>
+        </div>
 
-          {/*
-            aria-live so a screen reader hears a rejection. Errors here are not
-            all validation — "that time was just taken" arrives from the server
-            after everything on this form was filled in correctly.
-          */}
-          <p class="error" data-error role="status" aria-live="polite" hidden></p>
+        <div data-step="details" hidden>
+          <div class="details-layout">
+            <aside class="booking-summary" aria-label="Ringkasan booking">
+              <p class="summary-kicker ui">Booking kamu</p>
+              <p class="summary-package" data-sum-package></p>
+              <p class="summary-spec muted ui" data-sum-spec></p>
+              <p class="summary-when" data-sum-when></p>
+              <p class="summary-total tabular" data-sum-total></p>
+              <p class="summary-note muted">Booking tanpa DP.<br />Pembayaran langsung di studio.</p>
+            </aside>
 
-          <div class="actions">
-            <button type="button" class="btn link ui" data-back="time">← Ganti jam</button>
-            <button type="submit" class="btn primary ui" data-submit>Konfirmasi booking</button>
+            <div class="details-main">
+              <h2 class="step-heading" tabindex="-1">Data diri</h2>
+              <form data-form novalidate>
+                <p class="field">
+                  <label for="nama">Nama</label>
+                  <input id="nama" name="nama" type="text" autocomplete="name" required />
+                </p>
+                <p class="field">
+                  <label for="wa">No WhatsApp</label>
+                  <input
+                    id="wa"
+                    name="wa"
+                    type="tel"
+                    inputmode="tel"
+                    autocomplete="tel"
+                    placeholder="08xxxxxxxxxx"
+                    aria-describedby="wa-hint"
+                    required
+                  />
+                  <span class="hint muted" id="wa-hint">Untuk konfirmasi dan pengiriman link foto.</span>
+                </p>
+                <p class="field">
+                  <label for="email">Email <span class="muted">(opsional)</span></label>
+                  <input id="email" name="email" type="email" autocomplete="email" />
+                </p>
+                <p class="field">
+                  <label for="orang">Jumlah orang</label>
+                  <select id="orang" name="orang" data-headcount required></select>
+                </p>
+                <p class="field" data-backdrop hidden>
+                  <label for="background">Background</label>
+                  <span class="hint muted" id="background-hint">Yang kamu pilih akan disiapkan sebelum sesi mulai.</span>
+                  <select id="background" name="background" data-backdrop-options aria-describedby="background-hint" required>
+                    <option value="">Pilih background</option>
+                  </select>
+                </p>
+
+                <div class="terms">
+                  <p class="terms-title ui">Syarat dan ketentuan</p>
+                  <ul>
+                    <li>Datang sesuai jam yang dipilih. Kalau butuh persiapan, datang lebih awal.</li>
+                    {terms.map((t) => <li>{t}</li>)}
+                    <li>Wajib menjaga kebersihan dan properti studio.</li>
+                  </ul>
+                  <p class="field check">
+                    <input id="setuju" name="setuju" type="checkbox" required />
+                    <label for="setuju">Saya setuju dengan syarat dan ketentuan di atas.</label>
+                  </p>
+                </div>
+
+                <p class="error" data-error role="status" aria-live="polite" hidden></p>
+                <p class="booking-trust muted">
+                  Untuk mengubah jadwal, hubungi admin paling lambat 6 jam sebelum sesi.
+                </p>
+
+                <div class="form-actions">
+                  <button type="button" class="btn link ui" data-back="time">
+                    <Icon name="chevron-left" size={16} />Ganti jam
+                  </button>
+                  <button type="submit" class="btn primary ui" data-submit>Konfirmasi booking</button>
+                </div>
+              </form>
+            </div>
           </div>
-        </form>
-      </div>
+        </div>
 
-      <div data-step="done" hidden>
-        <h3 class="step-heading" tabindex="-1">Booking terkonfirmasi</h3>
-        <div class="card receipt" data-receipt></div>
-        <p class="muted">
-          Simpan halaman ini atau catat kode booking-nya. Kalau perlu mengubah jadwal,
-          {waHref ? <a href={waHref} rel="noopener"> chat admin</a> : " chat admin"} lebih
-          dari 6 jam sebelum jam sesi.
-        </p>
-        <div class="actions">
-          <a class="btn secondary ui" data-gcal target="_blank" rel="noopener">
-            Simpan ke Google Calendar
-          </a>
-          {mapsUrl && (
-            <a class="btn secondary ui" href={mapsUrl} target="_blank" rel="noopener">
-              Lihat lokasi
+        <div data-step="done" hidden>
+          <h2 class="step-heading" tabindex="-1">Booking berhasil!</h2>
+          <p class="receipt-lede">Jadwal fotomu sudah tercatat. Pembayaran dilakukan langsung di studio.</p>
+          <div class="card receipt" data-receipt></div>
+          <p class="muted receipt-help">
+            Simpan halaman ini atau catat kode booking-nya. Kalau perlu mengubah jadwal,
+            {waHref ? <a href={waHref} rel="noopener">chat admin</a> : "chat admin"} paling lambat 6 jam sebelum jam sesi.
+          </p>
+          <div class="receipt-actions">
+            <a class="btn primary ui" data-gcal target="_blank" rel="noopener">
+              <Icon name="calendar-check" size={17} />Tambahkan ke Google Calendar
             </a>
-          )}
+            {mapsUrl && (
+              <a class="btn secondary ui" href={mapsUrl} target="_blank" rel="noopener">
+                <Icon name="map-pin" size={17} />Lihat lokasi studio
+              </a>
+            )}
+          </div>
         </div>
       </div>
-    </div>
-  </section>
-
-  {/*
-    No price list under the flow.
-
-    There was one — the same component the home page uses, rendering the whole
-    catalogue as crawlable text. It was here on the argument that a page selling
-    packages should state its prices without JavaScript. It said them twice
-    instead: every package above, with a photograph and a price and a button,
-    and then every package again below, with a photograph and a price and
-    nothing to press. A visitor who had just been asked "mau paket yang mana?"
-    scrolled into a second answer to the same question.
-
-    Nothing crawlable is lost. `/` carries the identical component under the
-    same `#harga` anchor, and it is the page a search engine ranks for the
-    catalogue anyway; the fallback above now points there.
-  */}
+    </section>
+  </div>
+  <Fragment slot="footer"><SiteFooter vertical={vertical} /></Fragment>
 </BaseLayout>
 
 {/*
@@ -473,7 +456,7 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
   var crumbs = flow.querySelectorAll("[data-crumbs] li");
   var order = ["service", "time", "details"];
 
-  var state = { service: null, slots: {}, day: null, slot: null, backdrop: null };
+  var state = { service: null, slots: {}, booked: {}, day: null, slot: null, backdrop: null };
 
   function show(name) {
     for (var k in steps) steps[k].hidden = k !== name;
@@ -488,7 +471,8 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     // left at the top of a section whose contents silently changed.
     var h = steps[name].querySelector(".step-heading");
     if (h) h.focus({ preventScroll: true });
-    steps[name].scrollIntoView({ block: "nearest", behavior: "smooth" });
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    steps[name].scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
   }
 
   function fail(message) {
@@ -501,6 +485,45 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     var box = el("[data-error]");
     box.hidden = true;
     box.textContent = "";
+  }
+
+  function failTime(message) {
+    var box = el("[data-time-error]");
+    if (!box) return;
+    box.textContent = message;
+    box.hidden = false;
+  }
+
+  function clearTimeError() {
+    var box = el("[data-time-error]");
+    if (!box) return;
+    box.hidden = true;
+    box.textContent = "";
+  }
+
+  function setSummary(name, text) {
+    flow.querySelectorAll("[data-sum-" + name + "]").forEach(function (node) {
+      node.textContent = text;
+    });
+  }
+
+  function formatSlot(slot) {
+    var parts = slot.starts_at.slice(0, 10).split("-");
+    var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    return DAYS[d.getDay()] + ", " + d.getDate() + " " + MONTHS[d.getMonth()] +
+      " · " + slot.starts_at.slice(11, 16) + "–" + slot.ends_at.slice(11, 16) + " WIB";
+  }
+
+  function updateSummary() {
+    var s = state.service;
+    if (!s) return;
+    var sel = el("[data-headcount]");
+    var heads = sel && sel.value ? Number(sel.value) : (s.headcount_min || 1);
+    var total = s.price_idr * (s.price_per_person ? heads : 1);
+    setSummary("package", s.name);
+    setSummary("spec", spec(s));
+    setSummary("total", idr.format(total) + (s.price_per_person ? " · " + heads + " orang" : ""));
+    setSummary("when", state.slot ? formatSlot(state.slot) : "Pilih tanggal dan jam.");
   }
 
   // ---- step 1: the packages, from whatever the API says is bookable ----------
@@ -536,7 +559,8 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     });
 
     groups.forEach(function (group) {
-      var h = document.createElement("h4");
+      var h = document.createElement("h3");
+      h.className = "group-title";
       h.textContent = GROUPS[group] || group;
       host.appendChild(h);
 
@@ -602,7 +626,8 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     chat.forEach(function (s) { (INDOOR_CHAT[s.id] ? indoor : outdoor).push(s); });
 
     function heading(text) {
-      var h = document.createElement("h4");
+      var h = document.createElement("h3");
+      h.className = "group-title";
       h.textContent = text;
       host.appendChild(h);
     }
@@ -696,10 +721,12 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     state.service = service;
     state.day = null;
     state.slot = null;
-    el("[data-chosen-service]").textContent =
-      service.name + " · " + idr.format(service.price_idr) + (service.price_per_person ? " / orang" : "");
+    state.slots = {};
+    state.booked = {};
     fillHeadcount(service);
     fillBackdrops(service);
+    updateSummary();
+    clearTimeError();
     show("time");
     loadAvailability(service);
   }
@@ -759,7 +786,10 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     var times = el("[data-times]");
     days.innerHTML = "";
     times.innerHTML = "";
+    state.slots = {};
+    state.booked = {};
     el("[data-times-empty]").hidden = true;
+    el("[data-times-full]").hidden = true;
     el("[data-times-loading]").hidden = false;
 
     // One request for the whole window rather than one per day. The window is 31
@@ -775,13 +805,14 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
       .then(function (data) {
         el("[data-times-loading]").hidden = true;
         state.slots = groupByDay(data.slots || []);
+        state.booked = groupByDay(data.booked || []);
         renderDays();
       })
       .catch(function () {
         el("[data-times-loading]").hidden = true;
         el("[data-times-empty]").hidden = false;
         el("[data-times-empty]").textContent =
-          "Jadwal sedang tidak bisa dimuat. Silakan coba lagi atau chat admin.";
+          "Jadwal belum bisa dimuat. Coba lagi atau chat admin.";
       });
   }
 
@@ -803,36 +834,60 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
   }
   function pad(n) { return n < 10 ? "0" + n : String(n); }
 
+  function allDays() {
+    var seen = {};
+    Object.keys(state.slots).forEach(function (day) { seen[day] = true; });
+    Object.keys(state.booked).forEach(function (day) { seen[day] = true; });
+    return Object.keys(seen).sort();
+  }
+
   function renderDays() {
     var host = el("[data-days]");
     host.innerHTML = "";
-    var days = Object.keys(state.slots).sort();
+    var days = allDays();
+    el("[data-times-full]").hidden = true;
+    el("[data-times-empty]").hidden = true;
     if (!days.length) {
       el("[data-times-empty]").hidden = false;
-      el("[data-times-empty]").textContent = "Belum ada jam kosong untuk paket ini.";
+      el("[data-times-empty]").textContent =
+        "Belum ada jadwal tersedia untuk paket ini. Coba pilih paket lain.";
+      el("[data-times-status]").textContent = "Tidak ada jadwal tersedia untuk paket ini.";
       return;
     }
     days.forEach(function (day) {
       var parts = day.split("-");
       var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      var free = (state.slots[day] || []).length;
+      var booked = (state.booked[day] || []).length;
+      var full = free === 0 && booked > 0;
       var b = document.createElement("button");
       b.type = "button";
-      b.className = "day";
+      b.className = "day" + (full ? " is-full" : "");
+      b.setAttribute("aria-label",
+        DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()] +
+        (full ? ", semua jam terpesan" : ", " + free + " jam tersedia"));
       b.innerHTML =
         '<span class="day-name ui">' + DAYS[d.getDay()] + "</span>" +
         '<span class="day-num tabular">' + d.getDate() + "</span>" +
         '<span class="day-mon muted ui">' + MONTHS[d.getMonth()] + "</span>";
-      b.addEventListener("click", function () { chooseDay(day); });
+      b.addEventListener("click", function () { clearTimeError(); chooseDay(day); });
       host.appendChild(b);
     });
-    chooseDay(days[0]);
+    // Keep the day the visitor was already looking at when it still has a free
+    // time (for example after a 409 reload); otherwise land on the first day
+    // that does have availability.
+    var keep = state.day && days.indexOf(state.day) > -1 && (state.slots[state.day] || []).length > 0
+      ? state.day
+      : null;
+    var firstFree = days.find(function (day) { return (state.slots[day] || []).length > 0; });
+    chooseDay(keep || firstFree || days[0]);
   }
 
   function chooseDay(day) {
     state.day = day;
     var host = el("[data-days]");
     var buttons = host.querySelectorAll(".day");
-    var days = Object.keys(state.slots).sort();
+    var days = allDays();
     for (var i = 0; i < buttons.length; i++) {
       buttons[i].setAttribute("aria-pressed", String(days[i] === day));
     }
@@ -842,16 +897,54 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
   function renderTimes() {
     var host = el("[data-times]");
     host.innerHTML = "";
-    var slots = state.slots[state.day] || [];
-    el("[data-times-empty]").hidden = slots.length > 0;
-    slots.forEach(function (s) {
+    var free = state.slots[state.day] || [];
+    var booked = state.booked[state.day] || [];
+    // Merge free and booked by start instant; booked wins if a stale cache ever
+    // lists the same start in both. Chronological order keeps grey chips next to
+    // the times that are still open.
+    var entries = {};
+    free.forEach(function (s) { entries[s.starts_at] = { slot: s, booked: false }; });
+    booked.forEach(function (s) { entries[s.starts_at] = { slot: s, booked: true }; });
+    var items = Object.keys(entries).sort().map(function (k) { return entries[k]; });
+    var hasFree = items.some(function (it) { return !it.booked; });
+    el("[data-times-empty]").hidden = items.length > 0;
+    el("[data-times-full]").hidden = !(items.length > 0 && !hasFree);
+    if (!items.length) {
+      el("[data-times-empty]").textContent =
+        "Tidak ada jadwal tersedia pada tanggal ini. Coba pilih tanggal lain.";
+    }
+    items.forEach(function (item) {
+      var s = item.slot;
+      var time = s.starts_at.slice(11, 16);
       var b = document.createElement("button");
       b.type = "button";
-      b.className = "time tabular";
-      b.textContent = s.starts_at.slice(11, 16);
-      b.addEventListener("click", function () { chooseSlot(s); });
+      if (item.booked) {
+        b.className = "time is-booked tabular";
+        b.disabled = true;
+        b.setAttribute("aria-label", time + " WIB, sudah terpesan");
+        var value = document.createElement("span");
+        value.className = "time-value";
+        value.textContent = time;
+        var stateLabel = document.createElement("span");
+        stateLabel.className = "time-state";
+        stateLabel.textContent = "Terpesan";
+        b.appendChild(value);
+        b.appendChild(stateLabel);
+      } else {
+        b.className = "time tabular";
+        b.setAttribute("aria-label", time + " WIB");
+        b.textContent = time;
+        b.addEventListener("click", function () { chooseSlot(s); });
+      }
       host.appendChild(b);
     });
+    var parts = (state.day || "").split("-");
+    var dayLabel = parts.length === 3
+      ? DAYS[new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])).getDay()] +
+        " " + Number(parts[2]) + " " + MONTHS[Number(parts[1]) - 1]
+      : "";
+    el("[data-times-status]").textContent = dayLabel + ": " + free.length +
+      " jam tersedia, " + booked.length + " sudah terpesan.";
   }
 
   // ---- step 3: the form ------------------------------------------------------
@@ -859,18 +952,17 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
   function chooseSlot(slot) {
     state.slot = slot;
     clearError();
-    var parts = slot.starts_at.slice(0, 10).split("-");
-    var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-    el("[data-chosen-slot]").textContent =
-      state.service.name + " · " + DAYS[d.getDay()] + " " + d.getDate() + " " +
-      MONTHS[d.getMonth()] + " · " + slot.starts_at.slice(11, 16) +
-      "–" + slot.ends_at.slice(11, 16);
+    clearTimeError();
+    updateSummary();
     show("details");
   }
 
   flow.querySelectorAll("[data-back]").forEach(function (b) {
     b.addEventListener("click", function () { show(b.getAttribute("data-back")); });
   });
+
+  var headcountSelect = el("[data-headcount]");
+  if (headcountSelect) headcountSelect.addEventListener("change", updateSummary);
 
   el("[data-form]").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -880,18 +972,30 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     var nama = form.nama.value.trim();
     var wa = form.wa.value.trim();
 
-    if (!nama) return fail("Nama wajib diisi.");
+    if (!nama) { fail("Nama wajib diisi."); form.nama.focus(); return; }
     // Loose on purpose: internal/phone owns what a valid Indonesian mobile number
     // is, and a stricter guess here would refuse numbers the server accepts.
-    if (wa.replace(/[^0-9]/g, "").length < 9) return fail("Nomor WhatsApp belum lengkap.");
+    if (wa.replace(/[^0-9]/g, "").length < 9) {
+      fail("Nomor WhatsApp belum lengkap.");
+      form.wa.focus();
+      return;
+    }
     // Caught here rather than defaulted, and the server refuses it too — the page
     // is not the only thing that can post a booking.
-    if (needsBackdrop() && !state.backdrop) return fail("Pilih background dulu.");
-    if (!form.setuju.checked) return fail("Syarat dan ketentuan harus disetujui.");
+    if (needsBackdrop() && !state.backdrop) {
+      fail("Pilih background dulu.");
+      form.background.focus();
+      return;
+    }
+    if (!form.setuju.checked) {
+      fail("Syarat dan ketentuan harus disetujui.");
+      form.setuju.focus();
+      return;
+    }
 
     var button = el("[data-submit]");
     button.disabled = true;
-    button.textContent = "Mengirim…";
+    button.textContent = "Memproses booking…";
 
     fetch(apiBase + "/v1/booking", {
       method: "POST",
@@ -917,14 +1021,16 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
         button.textContent = "Konfirmasi booking";
         if (res.ok) return done(res.body);
 
-        fail(res.body && res.body.error ? res.body.error : "Booking gagal. Silakan coba lagi.");
         // 409 is somebody else getting there first, which is the one failure where
-        // the form is not the problem. Reload the grid and send them back to it,
-        // rather than leaving a filled-in form pointing at a slot that is gone.
+        // the form is not the problem. Reload the grid, keep the entered details,
+        // and return to the schedule with a visible explanation.
         if (res.status === 409) {
+          failTime("Maaf, jam yang kamu pilih baru saja terpesan. Silakan pilih jam lain. Data dirimu tetap tersimpan.");
           loadAvailability(state.service);
           show("time");
+          return;
         }
+        fail(res.body && res.body.error ? res.body.error : "Booking gagal. Silakan coba lagi.");
       })
       .catch(function () {
         button.disabled = false;
@@ -995,499 +1101,733 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
 />
 
 <style>
-  .hero {
-    margin-block: var(--space-12) var(--space-section);
+  /* Booking rides on the shared Studio system from marketing.css; local rules
+     only arrange the transactional flow inside it. */
+
+  .booking-home { padding-bottom: 0; }
+
+  .booking-home > .booking-hero {
+    max-width: 46rem;
+    margin-bottom: clamp(20px, 3vw, 36px);
+    padding-top: clamp(24px, 3.5vw, 48px);
   }
 
-  .lede {
-    font-size: 18px;
-    color: var(--muted);
+  .booking-home > .booking-schedule { margin-bottom: 0; padding-bottom: clamp(32px, 4vw, 56px); }
+
+  .booking-hero h1 {
+    margin: 0 0 14px;
+    font-size: clamp(38px, 4.4vw, 62px);
+    line-height: 1.02;
+    letter-spacing: -.035em;
+    font-weight: 600;
+    text-wrap: balance;
   }
+
+  .booking-hero .lede {
+    margin: 0;
+    max-width: 44ch;
+    color: var(--muted);
+    font-size: clamp(17px, 1.45vw, 19px);
+    line-height: 1.55;
+  }
+
+  .fallback {
+    max-width: 62ch;
+    margin: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--muted);
+    line-height: 1.55;
+  }
+
+  .booking-home .fallback a { color: var(--accent); font-weight: 600; }
 
   /* Swapped by the `js` class BaseLayout sets in <head>, before first paint. */
-  .flow {
-    display: none;
-  }
+  .flow { display: none; }
 
-  :global(html.js) .flow {
-    display: block;
-  }
+  :global(html.js) .flow { display: block; }
+  :global(html.js) .fallback { display: none; }
+  :global([hidden]) { display: none !important; }
 
-  :global(html.js) .fallback {
-    display: none;
-  }
-
-  [hidden] {
-    display: none !important;
-  }
-
-  .step-heading {
-    font-size: 24px;
-    line-height: 1.4;
-    letter-spacing: -0.04em;
-    margin-bottom: var(--space-4);
-  }
-
-  /* Outline suppressed only because focus here is moved programmatically to
-     announce the step, not because the user tabbed to it. */
-  .step-heading:focus {
-    outline: none;
-  }
-
-  .crumbs {
-    display: flex;
-    gap: var(--space-3);
-    list-style: none;
-    margin: 0 0 var(--space-6);
+  .booking-home :global([data-flow] .sr-only) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
     padding: 0;
-    color: var(--faint);
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
   }
 
-  .crumbs li::before {
+  /* ---------- Progress and section headings ---------- */
+
+  .booking-home :global([data-flow] .crumbs) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin: 0 0 clamp(18px, 2.5vw, 28px);
+    padding: 25px 0 0;
+    border-top: 1px solid var(--line);
+    list-style: none;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: .01em;
+  }
+
+  .booking-home :global([data-flow] .crumbs li) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .booking-home :global([data-flow] .crumbs li + li::before) {
     content: "";
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-right: var(--space-2);
-    border-radius: 50%;
-    background: currentColor;
-    vertical-align: middle;
+    width: 24px;
+    height: 1px;
+    margin-right: 2px;
+    background: var(--line);
   }
 
-  .crumbs li[aria-current] {
+  .booking-home :global([data-flow] .crumb-no) {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .booking-home :global([data-flow] .crumbs li[aria-current]) { color: var(--text); }
+  .booking-home :global([data-flow] .crumbs li[aria-current] .crumb-no) {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+  .booking-home :global([data-flow] .crumbs li.done .crumb-no) {
+    border-color: var(--text);
     color: var(--text);
   }
 
-  .crumbs .done {
-    color: var(--muted);
+  .booking-home :global([data-flow] .step-heading) {
+    margin: 0 0 10px;
+    font-size: clamp(26px, 2.9vw, 36px);
+    line-height: 1.12;
+    letter-spacing: -.03em;
+    font-weight: 600;
+    text-wrap: balance;
   }
 
-  /*
-   * Everything below here is written as `:global([data-flow] …)`, and it has to
-   * be.
-   *
-   * Astro scopes a component's styles by stamping `data-astro-cid-…` on the
-   * elements in its template and adding that attribute to every selector. The
-   * package cards, the day strip and the time chips are built by the script
-   * above with `createElement`, so they never receive the attribute and every
-   * scoped rule aimed at them silently does nothing — which is exactly what
-   * happened: the day chips rendered as one run of inline text with a default
-   * button border.
-   *
-   * `[data-flow]` is the namespace that replaces the scoping. It is on the
-   * flow's own container and nowhere else in the repo, so `.day` and `.time` —
-   * names generic enough to collide — cannot reach anything outside this page.
-   */
-  :global([data-flow] h4) {
-    margin-block: var(--space-6) var(--space-3);
-  }
+  /* ---------- Layouts ---------- */
 
-  :global([data-flow] .picks) {
+  /* The catalogue arrives after the inline script runs. Reserve first-screen
+     space so the footer cannot paint above the fold and then drop when cards
+     arrive (a 0.30 CLS at 1440px), while the first package still lands in the
+     top of the flow once loaded. */
+  .booking-home :global([data-flow] [data-step="service"]) { min-height: max(480px, 72vh); }
+
+  .booking-home :global([data-flow] .time-layout),
+  .booking-home :global([data-flow] .details-layout) {
     display: grid;
-    gap: var(--space-3);
-    list-style: none;
-    margin: 0;
-    padding: 0;
+    gap: 20px;
+    align-items: start;
   }
 
-  @media (min-width: 640px) {
-    :global([data-flow] .picks) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+  .booking-home :global([data-flow] .schedule-main),
+  .booking-home :global([data-flow] .details-main) { min-width: 0; }
+
+  .booking-home :global([data-flow] .booking-summary) {
+    display: grid;
+    gap: 5px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .booking-home :global([data-flow] .summary-kicker) {
+    margin: 0 0 2px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  .booking-home :global([data-flow] .summary-package) {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -.02em;
+  }
+
+  .booking-home :global([data-flow] .summary-spec) { margin: 0; font-size: 13px; line-height: 1.4; }
+  .booking-home :global([data-flow] .summary-when) {
+    margin: 8px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .booking-home :global([data-flow] .summary-total) {
+    margin: 4px 0 0;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -.02em;
+  }
+  .booking-home :global([data-flow] .summary-total:empty) { display: none; }
+  .booking-home :global([data-flow] .summary-note) {
+    margin: 10px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  @media (min-width: 900px) {
+    .booking-home :global([data-flow] .time-layout),
+    .booking-home :global([data-flow] .details-layout) {
+      grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+      gap: 32px;
+    }
+
+    .booking-home :global([data-flow] .schedule-main),
+    .booking-home :global([data-flow] .details-main) {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .booking-home :global([data-flow] .booking-summary) {
+      grid-column: 2;
+      grid-row: 1;
     }
   }
 
-  :global([data-flow] .pick) {
-    display: flex;
-    gap: var(--space-4);
-    align-items: flex-start;
-    width: 100%;
-    padding: var(--space-4);
-    text-align: left;
-    background: var(--surface);
-    cursor: pointer;
-    font: inherit;
-    color: inherit;
+  /* ---------- Package picker ---------- */
+
+  .booking-home :global([data-flow] .loading),
+  .booking-home :global([data-flow] .empty) {
+    margin: 12px 0 0;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.5;
   }
 
-  :global([data-flow] .pick-body) {
+  .booking-home :global([data-flow] .group-title) {
+    margin: 28px 0 12px;
+    color: var(--text);
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -.025em;
+  }
+
+  .booking-home :global([data-flow] .group-title:first-child) { margin-top: 2px; }
+
+  .booking-home :global([data-flow] .picks) {
     display: grid;
-    gap: var(--space-1);
-    /* The name, price and spec are the card; without this the flex item refuses
-       to shrink past its longest word and a long package name pushes the
-       thumbnail out of the padding. */
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (min-width: 640px) {
+    .booking-home :global([data-flow] .picks) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  .booking-home :global([data-flow] .pick) {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color 160ms cubic-bezier(.2, 0, 0, 1),
+      transform 160ms cubic-bezier(.2, 0, 0, 1),
+      box-shadow 160ms cubic-bezier(.2, 0, 0, 1);
+  }
+
+  .booking-home :global([data-flow] .pick:hover:not(.pick-soon)) {
+    border-color: var(--accent);
+    box-shadow: 0 10px 24px -18px #18161480;
+    transform: translateY(-2px);
+  }
+
+  .booking-home :global([data-flow] .pick:active:not(.pick-soon)) { transform: translateY(0); }
+
+  .booking-home :global([data-flow] .pick-body) {
+    display: grid;
+    gap: 3px;
     min-width: 0;
   }
 
-  /* Square, and the same square on every card whatever shape the photograph
-     started as — a picker whose rows are different heights reads as a list of
-     unrelated things rather than a range to choose from. The files are cropped
-     square already; object-fit is the guard, not the mechanism. */
-  :global([data-flow] .pick-thumb) {
-    flex: 0 0 auto;
-    width: 88px;
-    height: 88px;
-    border-radius: calc(var(--radius) - var(--space-2));
-    object-fit: cover;
-    background: var(--line);
-  }
-
-  /* .pick-soon excluded: it is an <li>, not a button or an anchor, and a card
-     that lights up under the cursor without going anywhere reads as broken. */
-  :global([data-flow] .pick:not(.pick-soon):hover) {
-    border-color: var(--text);
-  }
-
-  :global([data-flow] .pick-name) {
-    font-weight: 600;
-  }
-
-  :global([data-flow] .pick-price) {
+  .booking-home :global([data-flow] .pick-name) {
     font-size: 18px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -.02em;
   }
 
-  /* The chat packages are anchors wearing the same card as the buttons beside
-     them, so the underline a link would otherwise carry has to come off. */
-  :global([data-flow] .pick-chat) {
-    text-decoration: none;
+  .booking-home :global([data-flow] .pick-price) {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -.02em;
   }
 
-  :global([data-flow] .pick-chat .pick-spec) {
-    margin-top: var(--space-1);
+  .booking-home :global([data-flow] .pick-spec) { font-size: 13px; line-height: 1.35; }
+  .booking-home :global([data-flow] .pick-desc) { font-size: 14px; line-height: 1.45; }
+
+  .booking-home :global([data-flow] .pick-thumb) {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 96px;
+    height: 96px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+    object-fit: cover;
   }
 
-  /* Announced, not sold: no pointer, and no hover border, because neither
-     promises anything a click would deliver. */
-  :global([data-flow] .pick-soon) {
-    cursor: default;
+  .booking-home :global([data-flow] .pick-chat) { text-decoration: none; }
+  .booking-home :global([data-flow] .pick-chat .pick-spec) { color: var(--accent); font-weight: 600; }
+  .booking-home :global([data-flow] .pick-soon) { cursor: default; background: var(--ground); }
+  .booking-home :global([data-flow] .pick-soon .pick-name) { color: var(--muted); }
+
+  .booking-home :global([data-flow] .chat-note) {
+    max-width: 62ch;
+    margin: 0 0 12px;
+    font-size: 14px;
+    line-height: 1.5;
   }
 
-  :global([data-flow] .pick-soon .pick-name) {
-    color: var(--muted);
-  }
-
-  :global([data-flow] .chat-note) {
-    margin: 0 0 var(--space-3);
-  }
-
-  /* The two motif backdrops, side by side at every width — the pair is the
-     point, and one above the other is two photographs rather than a choice.
-
-     Each one is a .card, the same border the packages under it wear. Bare, they
-     were the only unframed thing in a column of framed ones, and the eye read
-     them as decoration that had drifted in rather than as part of the picker.
-
-     The max-width is the two files at their own size with the gap between them.
-     Without it each one stretches to half the section, which on a laptop is
-     440px of a 264px JPEG: blurred, and taller than every card under it, so the
-     block reads as a gallery with a price list attached. Narrower than that and
-     they scale down, which costs nothing. */
-  :global([data-flow] .backdrops) {
+  .booking-home :global([data-flow] .backdrops) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3);
-    max-width: calc(2 * 264px + var(--space-3));
-    list-style: none;
-    margin: 0 0 var(--space-4);
+    gap: 12px;
+    max-width: 480px;
+    margin: 0 0 16px;
     padding: 0;
+    list-style: none;
   }
 
-  :global([data-flow] .backdrop) {
-    padding: var(--space-3);
+  .booking-home :global([data-flow] .backdrop) {
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
   }
 
-  /* Inside a rounded card now, so the photograph takes the thumbnail's radius
-     rather than the card's — two identical curves nested a padding apart read
-     as a mistake. */
-  :global([data-flow] .backdrops img) {
+  .booking-home :global([data-flow] .backdrops img) {
     display: block;
+    box-sizing: border-box;
     width: 100%;
     aspect-ratio: 1;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
     object-fit: cover;
-    border-radius: calc(var(--radius) - var(--space-2));
-    background: var(--line);
   }
 
-  :global([data-flow] .backdrop-name) {
+  .booking-home :global([data-flow] .backdrop-name) {
     display: block;
-    margin-top: var(--space-2);
+    margin-top: 8px;
+    font-size: 13px;
+    font-weight: 500;
   }
 
-  /* From the width the picks split into two columns, the backdrops take the same
-     two columns — the same grid, gap and card padding — so the pair lines up with
-     the packages it belongs to instead of stopping halfway across the section.
-
-     A row rather than a photograph with a caption under it, because the column is
-     530px wide there and the file is 264px: filling that width is a 2× upscale of
-     a JPEG that has no larger original, and the block that was too small became a
-     blurred one that was too big. Laid out like a .pick instead — picture on the
-     left, name beside it — the photograph stays under its own resolution and the
-     card carries the width. 176px is the size at which the moulding on the wall
-     is still a pattern; the 88px thumbnails on the cards below are the size at
-     which it is a texture, which is why those three cards carry none. */
   @media (min-width: 640px) {
-    :global([data-flow] .backdrops) {
-      max-width: none;
-    }
-
-    :global([data-flow] .backdrop) {
+    .booking-home :global([data-flow] .backdrops) { max-width: none; }
+    .booking-home :global([data-flow] .backdrop) {
       display: flex;
-      gap: var(--space-4);
       align-items: center;
-      padding: var(--space-4);
+      gap: 16px;
+      padding: 14px;
     }
-
-    /* 176px is what the picture wants; 45% is what the card can spare. Just
-       past the breakpoint the column is 294px wide, and a fixed 176 left 80px
-       for the name — "Mediteranian" is one 82px word that cannot wrap, so it
-       pushed out through the padding and sat on the border. */
-    :global([data-flow] .backdrops img) {
-      flex: 0 0 auto;
-      width: min(176px, 45%);
-      aspect-ratio: 1;
-    }
-
-    :global([data-flow] .backdrop-name) {
-      margin-top: 0;
-    }
+    .booking-home :global([data-flow] .backdrops img) { flex: 0 0 auto; width: min(160px, 42%); }
+    .booking-home :global([data-flow] .backdrop-name) { margin-top: 0; }
   }
 
-  /* The day strip scrolls rather than wrapping: a month wrapped is a block of
-     numbers, and a strip reads as a calendar the thumb can flick through. */
-  .days {
+  /* ---------- Schedule ---------- */
+
+  .booking-home :global([data-flow] .times-legend) {
+    max-width: 62ch;
+    margin: 0 0 14px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .booking-home :global([data-flow] .days) {
     display: flex;
-    gap: var(--space-2);
-    margin-bottom: var(--space-6);
-    padding-bottom: var(--space-2);
+    gap: 8px;
+    margin: 0 0 16px;
+    padding: 2px 2px 8px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x proximity;
   }
 
-  :global([data-flow] .day) {
+  .booking-home :global([data-flow] .day) {
     display: grid;
     flex: 0 0 auto;
-    gap: 2px;
+    gap: 1px;
     justify-items: center;
-    min-width: 56px;
-    min-height: var(--tap);
-    padding: var(--space-2);
+    min-width: 62px;
+    min-height: 72px;
+    padding: 8px 10px;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
-    cursor: pointer;
-    font: inherit;
-    color: inherit;
-  }
-
-  :global([data-flow] .day-num) {
-    font-size: 18px;
-    font-weight: 600;
-  }
-
-  :global([data-flow] .day[aria-pressed="true"]) {
-    border-color: var(--text);
-    background: var(--text);
-    color: var(--surface);
-  }
-
-  /* The muted month label has to stop being muted once the chip is inverted, or
-     it disappears into the fill. */
-  :global([data-flow] .day[aria-pressed="true"] .muted) {
-    color: inherit;
-  }
-
-  .times {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  :global([data-flow] .time) {
-    min-width: 72px;
-    min-height: var(--tap);
-    padding-inline: var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
-    cursor: pointer;
-    font: inherit;
-    color: inherit;
-  }
-
-  :global([data-flow] .time:hover) {
-    border-color: var(--text);
-  }
-
-  .chosen {
-    margin-bottom: var(--space-4);
-    color: var(--muted);
-  }
-
-  .loading,
-  .empty {
-    color: var(--muted);
-  }
-
-  form {
-    max-width: var(--measure);
-  }
-
-  .field {
-    display: grid;
-    gap: var(--space-2);
-    margin-bottom: var(--space-4);
-    max-width: 28rem;
-  }
-
-  label {
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  input[type="text"],
-  input[type="tel"],
-  input[type="email"],
-  select {
-    min-height: var(--tap);
-    padding-inline: var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: 14px;
     background: var(--surface);
     color: var(--text);
     font: inherit;
-    letter-spacing: inherit;
+    line-height: 1.1;
+    cursor: pointer;
+    scroll-snap-align: start;
+    transition: border-color 150ms cubic-bezier(.2, 0, 0, 1),
+      background-color 150ms cubic-bezier(.2, 0, 0, 1),
+      color 150ms cubic-bezier(.2, 0, 0, 1),
+      transform 80ms cubic-bezier(.2, 0, 0, 1);
   }
 
-  input:focus-visible,
-  select:focus-visible {
-    outline: 2px solid var(--text);
-    outline-offset: 1px;
-  }
-
-  .hint {
-    font-size: 14px;
-  }
-
-  /* A dropdown for background selection, matching the other form selects. Filled
-     from the package's own list and hidden entirely for packages that offer no
-     choice — a photobox backdrop is part of the booth. */
-  :global([data-flow] [data-backdrop] select) {
-    width: 100%;
-    max-width: 28rem;
-  }
-
-  .check {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-  }
-
-  .check label {
-    font-weight: 400;
-  }
-
-  .check input {
-    margin-top: 2px;
-    width: 20px;
-    height: 20px;
-    flex: 0 0 auto;
-  }
-
-  .terms {
-    margin-block: var(--space-6);
-    padding: var(--space-4);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-  }
-
-  .terms ul {
-    margin: var(--space-2) 0 var(--space-4);
-    padding-left: 1.25rem;
+  .booking-home :global([data-flow] .day:hover) { border-color: var(--accent); }
+  .booking-home :global([data-flow] .day:active) { transform: translateY(1px); }
+  .booking-home :global([data-flow] .day-name),
+  .booking-home :global([data-flow] .day-mon) {
     color: var(--muted);
-    font-size: 14px;
-  }
-
-  .terms li {
-    margin-bottom: var(--space-1);
-  }
-
-  /* Ink, not red. The palette is monochrome by design — see tokens.css — and a
-     single red would be the only hue on four sites. Weight and a rule carry it. */
-  .error {
-    margin-block: var(--space-4);
-    padding: var(--space-3);
-    border-left: 3px solid var(--text);
-    background: rgb(244, 244, 244);
+    font-size: 11px;
     font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+  }
+  .booking-home :global([data-flow] .day-num) { font-size: 18px; font-weight: 600; }
+  .booking-home :global([data-flow] .day[aria-pressed="true"]) {
+    border-color: var(--text);
+    background: var(--text);
+    color: #fff;
+  }
+  .booking-home :global([data-flow] .day[aria-pressed="true"] .muted),
+  .booking-home :global([data-flow] .day[aria-pressed="true"] .day-name),
+  .booking-home :global([data-flow] .day[aria-pressed="true"] .day-mon) { color: inherit; }
+
+  .booking-home :global([data-flow] .times) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0 0 18px;
+    padding: 0;
+    list-style: none;
   }
 
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    align-items: center;
-    margin-top: var(--space-6);
+  @media (min-width: 640px) {
+    .booking-home :global([data-flow] .times) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
 
-  .btn {
+  @media (min-width: 900px) {
+    .booking-home :global([data-flow] .times) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  }
+
+  .booking-home :global([data-flow] .time) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: var(--tap);
-    padding-inline: var(--space-6);
-    border: 1px solid transparent;
-    border-radius: var(--radius);
-    background: none;
-    cursor: pointer;
+    min-width: 0;
+    min-height: 60px;
+    padding: 8px 4px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--text);
     font: inherit;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: border-color 150ms cubic-bezier(.2, 0, 0, 1),
+      background-color 150ms cubic-bezier(.2, 0, 0, 1),
+      color 150ms cubic-bezier(.2, 0, 0, 1),
+      transform 80ms cubic-bezier(.2, 0, 0, 1);
+  }
+
+  .booking-home :global([data-flow] .time:hover:not(:disabled)) { border-color: var(--accent); }
+  .booking-home :global([data-flow] .time:active:not(:disabled)) { transform: translateY(1px); }
+
+  /* Booked: warm grey, explicit "Terpesan" label, no opacity trick and no
+     pointer/hover affordance. The word carries the state, not colour alone. */
+  .booking-home :global([data-flow] .time.is-booked),
+  .booking-home :global([data-flow] .time:disabled) {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 2px;
+    border-color: #D7D3CE;
+    background: #EAE8E5;
+    color: #625F5B;
+    -webkit-text-fill-color: #625F5B;
+    cursor: default;
+    opacity: 1;
+    transform: none;
+    box-shadow: none;
+  }
+
+  .booking-home :global([data-flow] .time.is-booked .time-state) {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.15;
+  }
+
+  .booking-home :global([data-flow] .step-back) { margin-top: 4px; }
+
+  /* ---------- Details form ---------- */
+
+  .booking-home :global([data-flow] form) { display: grid; max-width: 34rem; }
+
+  .booking-home :global([data-flow] .field) {
+    display: grid;
+    gap: 7px;
+    margin: 0 0 18px;
+    max-width: none;
+  }
+
+  .booking-home :global([data-flow] label) {
+    color: var(--text);
     font-size: 14px;
     font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .booking-home :global([data-flow] .hint) { font-size: 13px; line-height: 1.45; }
+
+  .booking-home :global([data-flow] input[type="text"]),
+  .booking-home :global([data-flow] input[type="tel"]),
+  .booking-home :global([data-flow] input[type="email"]),
+  .booking-home :global([data-flow] select) {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 16px;
+    letter-spacing: inherit;
+  }
+
+  .booking-home :global([data-flow] input::placeholder) { color: #6f6b66; opacity: 1; }
+  .booking-home :global([data-flow] input:focus-visible),
+  .booking-home :global([data-flow] select:focus-visible) { border-color: var(--accent); }
+
+  .booking-home :global([data-flow] .terms) {
+    margin: 22px 0;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .booking-home :global([data-flow] .terms-title) {
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  .booking-home :global([data-flow] .terms ul) {
+    margin: 0 0 14px;
+    padding-left: 1.2rem;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .booking-home :global([data-flow] .terms li) { margin-bottom: 4px; }
+
+  .booking-home :global([data-flow] .check) {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 44px;
+    margin: 0;
+  }
+
+  .booking-home :global([data-flow] .check input) {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    margin: 1px 0 0;
+    accent-color: var(--accent);
+  }
+
+  .booking-home :global([data-flow] .check label) { font-weight: 400; line-height: 1.45; }
+
+  .booking-home :global([data-flow] .error) {
+    margin: 14px 0 0;
+    padding: 12px 14px;
+    border: 1px solid #DDB4B4;
+    border-radius: 12px;
+    background: #FBEFEF;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.45;
+  }
+
+  .booking-home :global([data-flow] .booking-trust) {
+    max-width: 34rem;
+    margin: 10px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .booking-home :global([data-flow] .form-actions),
+  .booking-home :global([data-flow] .receipt-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    margin-top: 20px;
+  }
+
+  /* ---------- Buttons ---------- */
+
+  .booking-home :global([data-flow] .btn) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 48px;
+    padding: 0 22px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1;
     text-decoration: none;
+    cursor: pointer;
+    transition: background-color 160ms cubic-bezier(.2, 0, 0, 1),
+      border-color 160ms cubic-bezier(.2, 0, 0, 1),
+      color 160ms cubic-bezier(.2, 0, 0, 1),
+      transform 80ms cubic-bezier(.2, 0, 0, 1);
   }
 
-  .btn.primary {
-    background: var(--text);
-    color: var(--surface);
-  }
-
-  .btn.primary[disabled] {
-    opacity: 0.6;
+  .booking-home :global([data-flow] .btn:active) { transform: translateY(1px); }
+  .booking-home :global([data-flow] .btn.primary) { background: var(--accent); color: #fff; }
+  .booking-home :global([data-flow] .btn.primary:hover) { background: var(--accent-hover); }
+  .booking-home :global([data-flow] .btn.primary[disabled]) {
+    opacity: .65;
     cursor: default;
+    transform: none;
   }
-
-  .btn.secondary {
+  .booking-home :global([data-flow] .btn.secondary) {
     border-color: var(--line);
+    background: var(--surface);
     color: var(--text);
   }
-
-  .btn.link {
-    padding-inline: 0;
+  .booking-home :global([data-flow] .btn.secondary:hover) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .booking-home :global([data-flow] .btn.link) {
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
     color: var(--muted);
+    font-size: 14px;
     text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .booking-home :global([data-flow] .btn.link:hover) { color: var(--text); }
+
+  @media (max-width: 520px) {
+    .booking-home :global([data-flow] .form-actions) { flex-direction: column-reverse; align-items: stretch; }
+    .booking-home :global([data-flow] .form-actions .btn.primary) { width: 100%; }
+    .booking-home :global([data-flow] .form-actions .btn.link) { align-self: center; }
+    .booking-home :global([data-flow] .receipt-actions .btn) { width: 100%; }
   }
 
-  .receipt {
-    padding: var(--space-6);
-    margin-bottom: var(--space-6);
+  /* ---------- Receipt ---------- */
+
+  .booking-home :global([data-flow] .receipt-lede) {
+    max-width: 52ch;
+    margin: 0 0 18px;
+    color: var(--muted);
+    font-size: 17px;
+    line-height: 1.5;
   }
 
-  /* The receipt's contents are written by the script, so they are namespaced the
-     same way the chips above are. */
-  :global([data-flow] .receipt-when) {
-    font-size: 24px;
+  .booking-home :global([data-flow] .receipt) {
+    max-width: 720px;
+    margin: 0 0 18px;
+    padding: clamp(18px, 2.8vw, 30px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: none;
+  }
+
+  .booking-home :global([data-flow] .receipt-when) {
+    margin: 0 0 18px;
+    font-size: clamp(24px, 2.8vw, 32px);
     font-weight: 600;
-    letter-spacing: -0.04em;
-    margin-bottom: var(--space-4);
+    line-height: 1.12;
+    letter-spacing: -.03em;
   }
 
-  :global([data-flow] .receipt .spec) {
+  .booking-home :global([data-flow] .receipt .spec) {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: var(--space-2) var(--space-6);
+    gap: 6px 24px;
     margin: 0;
+    font-size: 15px;
+    line-height: 1.5;
   }
 
-  :global([data-flow] .receipt dd) {
-    margin: 0;
+  .booking-home :global([data-flow] .receipt dt) { color: var(--muted); }
+  .booking-home :global([data-flow] .receipt dd) { margin: 0; }
+
+  .booking-home :global([data-flow] .receipt-help) {
+    max-width: 56ch;
+    margin: 0 0 18px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .booking-home :global([data-flow] .receipt-help a) { color: var(--accent); font-weight: 600; }
+
+  @media (min-width: 900px) {
+    .booking-home :global([data-flow] .booking-summary) { position: sticky; top: 88px; }
   }
 </style>

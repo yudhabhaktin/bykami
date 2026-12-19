@@ -163,6 +163,16 @@ type Slot struct {
 	EndsAt   time.Time
 }
 
+// Grid is what the booking page shows for a service range: starts that are
+// free, and starts that would otherwise be on offer but are occupied by an
+// existing confirmed booking on the same resource. Closed hours, breaks,
+// blackouts and the owner's private calendar blocks are never listed as
+// booked; they are simply absent.
+type Grid struct {
+	Free   []Slot
+	Booked []Slot
+}
+
 // Booking is a confirmed session, or one that was cancelled.
 type Booking struct {
 	ID         string
