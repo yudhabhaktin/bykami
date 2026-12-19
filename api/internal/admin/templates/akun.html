@@ -1,0 +1,27 @@
+{{define "akun.html"}}
+{{template "head" .}}
+<h1>Akun saya</h1>
+<div class="card form-panel">
+  <h2>{{email .Account.Label}}</h2>
+  <p>Sumber akun · {{if eq .Account.Source "absensi"}}Admin Absensi{{else}}Konsol{{end}}</p>
+  {{if .Account.ViaAbsensi}}<p>Akses manajer dari Absensi aktif.</p>{{end}}
+  <p>Google · {{if .Account.Email}}{{email .Account.Email}}{{if not .Account.GoogleSub}} (belum terhubung){{end}}{{else}}Belum terhubung{{end}}</p>
+  {{if .Account.PasswordEnabled}}
+    {{if .LoginConfigured}}
+      {{if .Account.GoogleSub}}
+      <form method="post" action="/akun/google/unlink">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="secondary" type="submit">Putuskan Google</button>
+      </form>
+      {{else}}
+      <form method="post" action="/akun/google/link">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit">Hubungkan Google</button>
+      </form>
+      {{end}}
+    {{end}}
+    <a class="button" href="/password/set">Ubah kata sandi</a>
+  {{end}}
+</div>
+{{template "foot" .}}
+{{end}}

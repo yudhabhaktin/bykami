@@ -6,7 +6,7 @@
   <p class="auth-lede">Gunakan akun operator untuk membuka konsol by KAMI.</p>
 </div>
 
-{{if not .Enrolled}}
+{{if and (not .Enrolled) (not .LoginConfigured)}}
   <p class="error">
     <strong>Belum ada operator yang terdaftar.</strong><br>
     Konsol ini belum bisa dimasuki siapa pun. Tambahkan operator dari server:
@@ -17,6 +17,12 @@
 <div class="card auth-card">
   {{template "messages" .}}
 
+  {{if .LoginConfigured}}
+  <form method="post" action="/auth/google/start">
+    <button type="submit">Masuk dengan Google</button>
+    <p class="auth-help">Admin Absensi dan operator yang didaftarkan manajer bisa masuk dengan Google.</p>
+  </form>
+  {{end}}
   <form method="post" action="/login">
     <div class="field">
       <label for="username">Nama pengguna</label>
@@ -32,8 +38,7 @@
   </form>
 
   <p class="auth-help">
-    Kata sandi adalah satu-satunya cara masuk — tidak ada kode yang dikirim
-    lewat WhatsApp atau SMS. Jika lupa, minta admin untuk membuatkan yang baru.
+    Lupa kata sandi? Minta manajer untuk membuatkan yang baru.
   </p>
 </div>
 

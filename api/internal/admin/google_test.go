@@ -207,6 +207,7 @@ func grantFor(t *testing.T, f fixture, cookie, csrf string) string {
 	// sent on one — that is exactly the case this route has to survive.
 	back := httptest.NewRequest(http.MethodGet,
 		"/settings/google/callback?code=good-code&state="+url.QueryEscape(state), nil)
+	back.AddCookie(&http.Cookie{Name: "bykami_admin_oauth", Value: "unrelated"})
 	back.AddCookie(&http.Cookie{Name: "bykami_gstate", Value: state})
 	cb := httptest.NewRecorder()
 	f.h.ServeHTTP(cb, back)

@@ -4,7 +4,7 @@
 <h1>Konfirmasi</h1>
 
 <p class="auth-lede">
-  Kata sandi Anda sudah dikonfirmasi. Tidak ada yang berubah sampai Anda
+  Periksa kembali pilihan Anda. Tidak ada yang berubah sampai Anda
   menekan tombol di bawah.
 </p>
 
@@ -13,7 +13,7 @@
 
   <p class="confirm-meta">
     Tindakan: <strong>{{.ConfirmAction}}</strong><br>
-    Operator: <strong>{{.ReauthLabel}}</strong>
+    Operator: <strong>{{email .ReauthLabel}}</strong>
   </p>
 
   <!--
@@ -26,6 +26,13 @@
     <input type="hidden" name="label" value="{{.ReauthLabel}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="reauth" value="{{.ReauthToken}}">
+    {{if or (eq .ReauthAction "add") (eq .ReauthAction "email")}}
+    <div class="field">
+      <label for="email">Email Google</label>
+      <input id="email" type="email" name="email" autocomplete="off">
+      <p class="small">{{if eq .ReauthAction "add"}}Isi untuk memberikan akses Google saja. Kosongkan untuk membuat kata sandi.{{else}}Perubahan memutus sesi Google. Kosongkan untuk menghapus alamat.{{end}}</p>
+    </div>
+    {{end}}
     <button type="submit">Jalankan</button>
   </form>
 

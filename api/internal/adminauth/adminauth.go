@@ -1,19 +1,4 @@
-// Package adminauth is the operator console's password credential system.
-//
-// One generated password per operator. The password is the identity: the
-// server looks it up, finds whose it is, and attributes the write to that
-// person. The label is the username and the password proves it; they are the
-// same thing, not two columns.
-//
-// The password is 24 characters from an alphabet without lookalikes, drawn
-// from crypto/rand. That is ~120 bits, which is why a fast hash (SHA-256)
-// is acceptable as the lookup index and why the KDF's iteration count is
-// insurance rather than the main defence — there is no dictionary to attack.
-//
-// Both lookup and hash are checked, and that ordering is the point: a lookup
-// that merely found a row would make a database read a login, because the
-// reader could add their own row and sign in. Verifying the KDF afterwards
-// means the index is useful for finding a candidate and useless as a credential.
+// Package adminauth manages console credentials, Google bindings and sessions.
 package adminauth
 
 import (
@@ -59,18 +44,25 @@ const (
 
 // Credential is one operator, as the console sees them.
 type Credential struct {
-	ID         string
-	Label      string
-	CanManage  bool
-	CreatedAt  time.Time
-	LastUsedAt *time.Time
-	Disabled   bool
-	CreatedBy  string
-	DisabledBy string
-	MustChange bool
-	ChangedAt  *time.Time
-	ResetBy    string
-	ResetAt    *time.Time
+	Email                       string
+	GoogleSub                   string
+	Source                      string
+	AttendanceUserID            string
+	Method                      string
+	PasswordEnabled, ViaAbsensi bool
+	GoogleLinkedAt              *time.Time
+	ID                          string
+	Label                       string
+	CanManage                   bool
+	CreatedAt                   time.Time
+	LastUsedAt                  *time.Time
+	Disabled                    bool
+	CreatedBy                   string
+	DisabledBy                  string
+	MustChange                  bool
+	ChangedAt                   *time.Time
+	ResetBy                     string
+	ResetAt                     *time.Time
 }
 
 // Registry holds the operator credentials and their sessions.
@@ -109,7 +101,7 @@ func (r *Registry) Add(ctx context.Context, label string) (string, error) {
 }
 
 // AddWithCreator is Add with the acting manager recorded as created_by.
-// The first credential ever created is automatically a manager, because the
+// The first console credential created is automatically a manager, because the
 // console has no way to promote anybody and a console born with no manager is
 // a console nobody can administer. Two adds racing cannot both claim first:
 // the can_manage value comes from a subquery that counts the table at the
@@ -138,7 +130,7 @@ func (r *Registry) AddWithCreator(ctx context.Context, label, createdBy string) 
 
 	_, err = r.db.ExecContext(ctx,
 		`INSERT INTO admin_credentials (id, label, lookup, hash, salt, created_at, created_by, can_manage)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN (SELECT COUNT(*) FROM admin_credentials) = 0 THEN 1 ELSE 0 END)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN (SELECT COUNT(*) FROM admin_credentials WHERE source='console') = 0 THEN 1 ELSE 0 END)`,
 		newID(), label, lookup[:], hash, salt, r.now().Unix(), nullIfEmpty(createdBy),
 	)
 	if err != nil {
@@ -147,63 +139,10 @@ func (r *Registry) AddWithCreator(ctx context.Context, label, createdBy string) 
 	return pw, nil
 }
 
-// Verify checks a password and, on success, returns the credential it belongs
-// to. The same error is returned for every kind of failure.
+// Verify supports the legacy password-only lookup.
 func (r *Registry) Verify(ctx context.Context, password string) (Credential, error) {
 	lookup := sha256.Sum256([]byte(password))
-
-	c, created, lastUsed, disabled, hash, salt, err := r.scanByLookup(ctx, lookup[:])
-	if err != nil {
-		return Credential{}, err
-	}
-	if disabled.Valid {
-		return Credential{}, ErrNotFound
-	}
-
-	derived, err := pbkdf2.Key(sha256.New, password, salt, r.kdfIterations(), pbkdf2KeyLength)
-	if err != nil {
-		return Credential{}, fmt.Errorf("adminauth: pbkdf2: %w", err)
-	}
-	if subtle.ConstantTimeCompare(hash, derived) != 1 {
-		return Credential{}, ErrNotFound
-	}
-
-	return r.finishVerify(ctx, password, c, created, lastUsed)
-}
-
-func scanCredential(row *sql.Row) (Credential, sql.NullInt64, sql.NullInt64, sql.NullInt64, []byte, []byte, error) {
-	var c Credential
-	var created, lastUsed, disabled, changedAt, resetAt sql.NullInt64
-	var hash, salt []byte
-	var createdBy, disabledBy, resetBy sql.NullString
-	err := row.Scan(&c.ID, &c.Label, &c.CanManage, &created, &lastUsed, &disabled, &createdBy, &disabledBy, &c.MustChange, &changedAt, &resetBy, &resetAt, &hash, &salt)
-	c.CreatedBy = createdBy.String
-	c.DisabledBy = disabledBy.String
-	c.ResetBy = resetBy.String
-	if changedAt.Valid {
-		t := time.Unix(changedAt.Int64, 0).UTC()
-		c.ChangedAt = &t
-	}
-	if resetAt.Valid {
-		t := time.Unix(resetAt.Int64, 0).UTC()
-		c.ResetAt = &t
-	}
-	return c, created, lastUsed, disabled, hash, salt, err
-}
-
-func (r *Registry) scanByLookup(ctx context.Context, lookup []byte) (Credential, sql.NullInt64, sql.NullInt64, sql.NullInt64, []byte, []byte, error) {
-	c, created, lastUsed, disabled, hash, salt, err := scanCredential(r.db.QueryRowContext(ctx,
-		`SELECT id, label, can_manage, created_at, last_used_at, disabled_at, created_by, disabled_by, must_change, changed_at, reset_by, reset_at, hash, salt
-		   FROM admin_credentials WHERE lookup = ?`,
-		lookup,
-	))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Credential{}, created, lastUsed, disabled, nil, nil, ErrNotFound
-	}
-	if err != nil {
-		return Credential{}, created, lastUsed, disabled, nil, nil, fmt.Errorf("adminauth: lookup: %w", err)
-	}
-	return c, created, lastUsed, disabled, hash, salt, nil
+	return r.verify(ctx, "c.lookup", lookup[:], password)
 }
 
 // MustChange reports whether a credential still has its generated password.
@@ -228,145 +167,86 @@ func (r *Registry) MustChange(ctx context.Context, label string) (bool, error) {
 func (r *Registry) VerifyByLabel(ctx context.Context, label, password string) (Credential, error) {
 	label = cleanLabel(label)
 
-	var c Credential
-	var created, lastUsed, disabled sql.NullInt64
+	return r.verify(ctx, "c.label", label, password)
+}
+
+func (r *Registry) verify(ctx context.Context, column string, value any, password string) (Credential, error) {
 	var hash, salt []byte
-	var createdBy, disabledBy sql.NullString
-	var changedAt, resetAt sql.NullInt64
-	var resetBy sql.NullString
-	err := r.db.QueryRowContext(ctx,
-		`SELECT id, label, can_manage, created_at, last_used_at, disabled_at, created_by, disabled_by, must_change, changed_at, reset_by, reset_at, hash, salt
-		   FROM admin_credentials WHERE label = ?`,
-		label,
-	).Scan(&c.ID, &c.Label, &c.CanManage, &created, &lastUsed, &disabled, &createdBy, &disabledBy, &c.MustChange, &changedAt, &resetBy, &resetAt, &hash, &salt)
-	c.CreatedBy = createdBy.String
-	c.DisabledBy = disabledBy.String
-	c.ResetBy = resetBy.String
-	if changedAt.Valid {
-		t := time.Unix(changedAt.Int64, 0).UTC()
-		c.ChangedAt = &t
+	c, err := readCredential(r.db.QueryRowContext(ctx, "SELECT "+columns+",c.hash,c.salt"+fromCredentials+" WHERE "+column+"=?", value), &hash, &salt)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return Credential{}, err
 	}
-	if resetAt.Valid {
-		t := time.Unix(resetAt.Int64, 0).UTC()
-		c.ResetAt = &t
-	}
-
-	// Unknown username: run a dummy KDF so the timing matches a real verification.
-	if errors.Is(err, sql.ErrNoRows) {
-		// A zeroed salt and a zeroed hash. The KDF still runs for the full
-		// iteration count, so an observer cannot distinguish this from a real
-		// credential by timing alone.
-		dummySalt := make([]byte, saltLength)
-		_, _ = pbkdf2.Key(sha256.New, password, dummySalt, r.kdfIterations(), pbkdf2KeyLength)
+	if err != nil || c.Disabled || !c.PasswordEnabled {
+		_, _ = pbkdf2.Key(sha256.New, password, make([]byte, saltLength), r.kdfIterations(), pbkdf2KeyLength)
 		return Credential{}, ErrNotFound
 	}
-	if err != nil {
-		return Credential{}, fmt.Errorf("adminauth: lookup: %w", err)
-	}
-
-	if disabled.Valid {
-		// Same timing defence: run the KDF even though we already know no.
-		_, _ = pbkdf2.Key(sha256.New, password, salt, r.kdfIterations(), pbkdf2KeyLength)
-		return Credential{}, ErrNotFound
-	}
-
 	derived, err := pbkdf2.Key(sha256.New, password, salt, r.kdfIterations(), pbkdf2KeyLength)
 	if err != nil {
-		return Credential{}, fmt.Errorf("adminauth: pbkdf2: %w", err)
+		return Credential{}, err
 	}
 	if subtle.ConstantTimeCompare(hash, derived) != 1 {
 		return Credential{}, ErrNotFound
 	}
-
-	return r.finishVerify(ctx, password, c, created, lastUsed)
-}
-
-func (r *Registry) finishVerify(ctx context.Context, password string, c Credential, created, lastUsed sql.NullInt64) (Credential, error) {
 	now := r.now()
-	if _, err := r.db.ExecContext(ctx,
-		`UPDATE admin_credentials SET last_used_at = ? WHERE id = ?`,
-		now.Unix(), c.ID,
-	); err != nil {
-		return Credential{}, fmt.Errorf("adminauth: update last_used_at: %w", err)
-	}
-
-	c.CreatedAt = time.Unix(created.Int64, 0).UTC()
+	_, err = r.db.ExecContext(ctx, "UPDATE admin_credentials SET last_used_at=? WHERE id=?", now.Unix(), c.ID)
 	c.LastUsedAt = &now
-	return c, nil
+	return c, err
 }
 
-// CredentialByLabel returns one credential by its label, or ErrNotFound.
-func (r *Registry) CredentialByLabel(ctx context.Context, label string) (Credential, error) {
-	label = cleanLabel(label)
+// Join attendance in the same SQLite snapshot as the credential. Never cache
+// an Absensi grant or copy it into the console's permanent can_manage bit.
+const activeAdmin = "(au.role='ADMIN' AND au.status='ACTIVE')"
+const fromCredentials = ` FROM admin_credentials c LEFT JOIN attendance_users au ON au.id=c.attendance_user_id `
+const columns = `c.id,c.label,c.can_manage,c.created_at,c.last_used_at,c.disabled_at,
+ c.created_by,c.disabled_by,c.must_change,c.changed_at,c.reset_by,c.reset_at,
+ COALESCE(c.email,''),COALESCE(c.google_sub,''),c.google_linked_at,c.password_enabled,
+ c.source,COALESCE(c.attendance_user_id,''),COALESCE(` + activeAdmin + `,0)`
+
+func readCredential(row interface{ Scan(...any) error }, extra ...any) (Credential, error) {
 	var c Credential
-	var created, lastUsed, disabled, changedAt, resetAt sql.NullInt64
-	var createdBy, disabledBy, resetBy sql.NullString
-	err := r.db.QueryRowContext(ctx,
-		`SELECT id, label, can_manage, created_at, last_used_at, disabled_at, created_by, disabled_by, must_change, changed_at, reset_by, reset_at
-		   FROM admin_credentials WHERE label = ?`,
-		label,
-	).Scan(&c.ID, &c.Label, &c.CanManage, &created, &lastUsed, &disabled, &createdBy, &disabledBy, &c.MustChange, &changedAt, &resetBy, &resetAt)
+	var created int64
+	var used, disabled, changed, reset, linked sql.NullInt64
+	var creator, disabler, resetter sql.NullString
+	fields := []any{&c.ID, &c.Label, &c.CanManage, &created, &used, &disabled, &creator, &disabler, &c.MustChange, &changed, &resetter, &reset, &c.Email, &c.GoogleSub, &linked, &c.PasswordEnabled, &c.Source, &c.AttendanceUserID, &c.ViaAbsensi}
+	err := row.Scan(append(fields, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Credential{}, ErrNotFound
 	}
 	if err != nil {
-		return Credential{}, fmt.Errorf("adminauth: load credential: %w", err)
+		return Credential{}, err
 	}
-	c.CreatedAt = time.Unix(created.Int64, 0).UTC()
-	if lastUsed.Valid {
-		t := time.Unix(lastUsed.Int64, 0).UTC()
-		c.LastUsedAt = &t
-	}
+	c.CreatedAt = time.Unix(created, 0).UTC()
 	c.Disabled = disabled.Valid
-	c.CreatedBy = createdBy.String
-	c.DisabledBy = disabledBy.String
-	c.ResetBy = resetBy.String
-	if changedAt.Valid {
-		t := time.Unix(changedAt.Int64, 0).UTC()
-		c.ChangedAt = &t
-	}
-	if resetAt.Valid {
-		t := time.Unix(resetAt.Int64, 0).UTC()
-		c.ResetAt = &t
-	}
+	c.CreatedBy, c.DisabledBy, c.ResetBy = creator.String, disabler.String, resetter.String
+	c.LastUsedAt, c.ChangedAt, c.ResetAt, c.GoogleLinkedAt = timestamp(used), timestamp(changed), timestamp(reset), timestamp(linked)
 	return c, nil
 }
 
-// List returns every credential, ordered by label. Secrets are never included.
+func timestamp(n sql.NullInt64) *time.Time {
+	if !n.Valid {
+		return nil
+	}
+	t := time.Unix(n.Int64, 0).UTC()
+	return &t
+}
+
+// CredentialByLabel returns one credential by its label, or ErrNotFound.
+func (r *Registry) CredentialByLabel(ctx context.Context, label string) (Credential, error) {
+	return readCredential(r.db.QueryRowContext(ctx, "SELECT "+columns+fromCredentials+" WHERE c.label=?", cleanLabel(label)))
+}
+
+// List returns permanent and derived manager grants separately.
 func (r *Registry) List(ctx context.Context) ([]Credential, error) {
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, label, can_manage, created_at, last_used_at, disabled_at, created_by, disabled_by, must_change, changed_at, reset_by, reset_at
-		   FROM admin_credentials ORDER BY label`)
+	rows, err := r.db.QueryContext(ctx, "SELECT "+columns+fromCredentials+" ORDER BY c.label")
 	if err != nil {
-		return nil, fmt.Errorf("adminauth: list: %w", err)
+		return nil, err
 	}
 	defer rows.Close()
-
 	var out []Credential
 	for rows.Next() {
-		var c Credential
-		var created int64
-		var lastUsed, disabled, changedAt, resetAt sql.NullInt64
-		var createdBy, disabledBy, resetBy sql.NullString
-		if err := rows.Scan(&c.ID, &c.Label, &c.CanManage, &created, &lastUsed, &disabled, &createdBy, &disabledBy, &c.MustChange, &changedAt, &resetBy, &resetAt); err != nil {
-			return nil, fmt.Errorf("adminauth: scan credential: %w", err)
-		}
-		c.CreatedAt = time.Unix(created, 0).UTC()
-		if lastUsed.Valid {
-			t := time.Unix(lastUsed.Int64, 0).UTC()
-			c.LastUsedAt = &t
-		}
-		c.Disabled = disabled.Valid
-		c.CreatedBy = createdBy.String
-		c.DisabledBy = disabledBy.String
-		c.ResetBy = resetBy.String
-		if changedAt.Valid {
-			t := time.Unix(changedAt.Int64, 0).UTC()
-			c.ChangedAt = &t
-		}
-		if resetAt.Valid {
-			t := time.Unix(resetAt.Int64, 0).UTC()
-			c.ResetAt = &t
+		c, err := readCredential(rows)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, c)
 	}
@@ -384,49 +264,52 @@ func (r *Registry) Remove(ctx context.Context, label string) error {
 // Refuses to disable the last non-disabled manager, because somebody has to
 // be able to get back in.
 func (r *Registry) RemoveWithActor(ctx context.Context, label, actor string) error {
-	label = cleanLabel(label)
+	return r.reduceAccess(ctx, label, actor, true)
+}
 
-	// Load the credential first to know whether it is a manager.
-	cred, err := r.CredentialByLabel(ctx, label)
+// Serialize the guard with the write so concurrent managers cannot remove
+// each other's last native grant. Re-enabling must never revive old cookies.
+func (r *Registry) reduceAccess(ctx context.Context, label, actor string, disable bool) error {
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if cred.Disabled {
+	defer tx.Rollback()
+	c, err := readCredential(tx.QueryRowContext(ctx, "SELECT "+columns+fromCredentials+" WHERE c.label=? AND c.disabled_at IS NULL", cleanLabel(label)))
+	if err != nil {
+		return err
+	}
+	if !disable && c.Source != "console" {
 		return ErrNotFound
 	}
-
-	// If it is a manager, count how many non-disabled managers remain.
-	if cred.CanManage {
-		var managerCount int
-		if err := r.db.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM admin_credentials WHERE can_manage = 1 AND disabled_at IS NULL`,
-		).Scan(&managerCount); err != nil {
-			return fmt.Errorf("adminauth: count managers: %w", err)
+	if c.CanManage {
+		var spare bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM admin_credentials WHERE source='console' AND disabled_at IS NULL AND can_manage=1 AND id<>?)`, c.ID).Scan(&spare); err != nil {
+			return err
 		}
-		if managerCount <= 1 {
+		if !spare {
 			return ErrLastManager
 		}
 	}
-
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE admin_credentials SET disabled_at = ?, disabled_by = ? WHERE label = ? AND disabled_at IS NULL`,
-		r.now().Unix(), nullIfEmpty(actor), label,
-	)
+	if disable {
+		if _, err = tx.ExecContext(ctx, `UPDATE admin_credentials SET disabled_at=?,disabled_by=? WHERE id=?`, r.now().Unix(), nullIfEmpty(actor), c.ID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM admin_sessions WHERE credential_id=?", c.ID)
+	} else {
+		_, err = tx.ExecContext(ctx, "UPDATE admin_credentials SET can_manage=0 WHERE id=?", c.ID)
+	}
 	if err != nil {
-		return fmt.Errorf("adminauth: remove: %w", err)
+		return err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return tx.Commit()
 }
 
 // SetManage grants can_manage to a credential.
 func (r *Registry) SetManage(ctx context.Context, label string) error {
 	label = cleanLabel(label)
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE admin_credentials SET can_manage = 1 WHERE label = ? AND disabled_at IS NULL`,
+		`UPDATE admin_credentials SET can_manage = 1 WHERE source='console' AND label = ? AND disabled_at IS NULL`,
 		label)
 	if err != nil {
 		return fmt.Errorf("adminauth: set manage: %w", err)
@@ -440,37 +323,14 @@ func (r *Registry) SetManage(ctx context.Context, label string) error {
 
 // UnsetManage revokes can_manage from a credential.
 func (r *Registry) UnsetManage(ctx context.Context, label string) error {
-	label = cleanLabel(label)
-
-	// Refuse to remove the last manager. Somebody has to be able to get in.
-	var managerCount int
-	if err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM admin_credentials WHERE can_manage = 1 AND disabled_at IS NULL`,
-	).Scan(&managerCount); err != nil {
-		return fmt.Errorf("adminauth: count managers: %w", err)
-	}
-	if managerCount <= 1 {
-		return ErrLastManager
-	}
-
-	res, err := r.db.ExecContext(ctx,
-		`UPDATE admin_credentials SET can_manage = 0 WHERE label = ? AND disabled_at IS NULL`,
-		label)
-	if err != nil {
-		return fmt.Errorf("adminauth: unset manage: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return r.reduceAccess(ctx, label, "", false)
 }
 
 // ManagerCount returns how many non-disabled credentials have can_manage.
 func (r *Registry) ManagerCount(ctx context.Context) (int, error) {
 	var n int
 	if err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM admin_credentials WHERE can_manage = 1 AND disabled_at IS NULL`,
+		`SELECT COUNT(*) FROM admin_credentials WHERE source='console' AND can_manage = 1 AND disabled_at IS NULL`,
 	).Scan(&n); err != nil {
 		return 0, fmt.Errorf("adminauth: manager count: %w", err)
 	}
@@ -498,7 +358,7 @@ func (r *Registry) SetPassword(ctx context.Context, label, password string) erro
 
 	res, err := r.db.ExecContext(ctx,
 		`UPDATE admin_credentials SET lookup = ?, hash = ?, salt = ?, must_change = 0, changed_at = ?
-		 WHERE label = ? AND disabled_at IS NULL`,
+		 WHERE source='console' AND password_enabled=1 AND label = ? AND disabled_at IS NULL`,
 		lookup[:], hash, salt, r.now().Unix(), label,
 	)
 	if err != nil {
@@ -532,8 +392,8 @@ func (r *Registry) ResetPassword(ctx context.Context, label, actor string) (stri
 	}
 
 	res, err := r.db.ExecContext(ctx,
-		`UPDATE admin_credentials SET lookup = ?, hash = ?, salt = ?, must_change = 1, reset_by = ?, reset_at = ?
-		 WHERE label = ? AND disabled_at IS NULL`,
+		`UPDATE admin_credentials SET lookup = ?, hash = ?, salt = ?, must_change = 1, reset_by = ?, reset_at = ?, password_enabled=1
+		 WHERE source='console' AND label = ? AND disabled_at IS NULL`,
 		lookup[:], hash, salt, nullIfEmpty(actor), r.now().Unix(), label,
 	)
 	if err != nil {
@@ -558,17 +418,38 @@ func (r *Registry) Count(ctx context.Context) (int, error) {
 
 // StartSession mints a session for a credential and returns the plaintext
 // token. The database keeps only its hash.
-func (r *Registry) StartSession(ctx context.Context, credentialID string) (string, error) {
+func (r *Registry) StartSession(ctx context.Context, credentialID, method string) (string, error) {
+	return r.startSession(ctx, credentialID, method, "")
+}
+
+// StartGoogleSession also checks the subject in the INSERT. If a manager
+// changed the binding after resolution, the old identity cannot mint a session.
+func (r *Registry) StartGoogleSession(ctx context.Context, c Credential) (string, error) {
+	if c.GoogleSub == "" {
+		return "", ErrMismatch
+	}
+	return r.startSession(ctx, c.ID, "google", c.GoogleSub)
+}
+
+func (r *Registry) startSession(ctx context.Context, credentialID, method, sub string) (string, error) {
 	token := newToken()
 	tokenHash := sha256.Sum256([]byte(token))
 	now := r.now()
-	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO admin_sessions (token_hash, credential_id, expires_at, created_at)
-		 VALUES (?, ?, ?, ?)`,
-		tokenHash[:], credentialID, now.Add(30*24*time.Hour).Unix(), now.Unix(),
+	if _, err := r.db.ExecContext(ctx, "DELETE FROM admin_sessions WHERE expires_at<=?", now.Unix()); err != nil {
+		return "", err
+	}
+	res, err := r.db.ExecContext(ctx,
+		`INSERT INTO admin_sessions (token_hash, credential_id, expires_at, created_at, method)
+		 SELECT ?,id,?,?,? FROM admin_credentials WHERE id=? AND disabled_at IS NULL
+         AND ((?='password' AND password_enabled=1) OR
+              (?='google' AND google_sub IS NOT NULL AND (?='' OR google_sub=?)))`,
+		tokenHash[:], now.Add(30*24*time.Hour).Unix(), now.Unix(), method, credentialID, method, method, sub, sub,
 	)
 	if err != nil {
 		return "", fmt.Errorf("adminauth: start session: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return "", ErrNotFound
 	}
 	return token, nil
 }
@@ -577,28 +458,20 @@ func (r *Registry) StartSession(ctx context.Context, credentialID string) (strin
 // credentials are refused, which is what makes Remove take effect immediately.
 func (r *Registry) SessionForToken(ctx context.Context, token string) (Credential, error) {
 	tokenHash := sha256.Sum256([]byte(token))
-	var c Credential
-	var created int64
-	var lastUsed sql.NullInt64
-	err := r.db.QueryRowContext(ctx,
-		`SELECT c.id, c.label, c.can_manage, c.created_at, c.last_used_at, c.must_change
-		   FROM admin_sessions s
-		   JOIN admin_credentials c ON c.id = s.credential_id
-		  WHERE s.token_hash = ? AND s.expires_at > ? AND c.disabled_at IS NULL`,
-		tokenHash[:], r.now().Unix(),
-	).Scan(&c.ID, &c.Label, &c.CanManage, &created, &lastUsed, &c.MustChange)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Credential{}, ErrNotFound
-	}
-	if err != nil {
-		return Credential{}, fmt.Errorf("adminauth: resolve session: %w", err)
-	}
-	c.CreatedAt = time.Unix(created, 0).UTC()
-	if lastUsed.Valid {
-		t := time.Unix(lastUsed.Int64, 0).UTC()
-		c.LastUsedAt = &t
-	}
-	return c, nil
+	return r.SessionByHash(ctx, tokenHash)
+}
+
+// SessionByHash lets an OAuth callback recheck the initiating session without
+// needing the Strict cookie or keeping plaintext session tokens in memory.
+func (r *Registry) SessionByHash(ctx context.Context, digest [32]byte) (Credential, error) {
+	var method string
+	c, err := readCredential(r.db.QueryRowContext(ctx, "SELECT "+columns+",s.method"+fromCredentials+
+		` JOIN admin_sessions s ON s.credential_id=c.id
+ WHERE s.token_hash=? AND s.expires_at>? AND c.disabled_at IS NULL
+ AND (c.source='console' OR `+activeAdmin+`)`, digest[:], r.now().Unix()), &method)
+	c.Method = method
+	c.CanManage = c.CanManage || c.ViaAbsensi
+	return c, err
 }
 
 // EndSession deletes one session. Idempotent.

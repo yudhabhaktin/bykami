@@ -947,11 +947,11 @@ func TestManagerResetSetsMustChangeAndShowsPasswordOnce(t *testing.T) {
 		t.Fatalf("expected redirect to reset, got %q", loc)
 	}
 
-	// Follow the redirect (GET is not allowed, but we can parse the query)
+	// Read the CSRF value from the confirmation form, never the URL.
 	u, _ := url.Parse(loc)
 	w = f.post(t, "/operators/reset", url.Values{
 		"label":  {u.Query().Get("label")},
-		"csrf":   {u.Query().Get("csrf")},
+		"csrf":   {csrfFrom(t, f.get(t, loc, token).Body.String())},
 		"reauth": {u.Query().Get("reauth")},
 	}, token)
 	if w.Code != http.StatusOK {

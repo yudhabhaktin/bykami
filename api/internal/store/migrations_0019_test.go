@@ -10,6 +10,11 @@ import (
 
 func openPrePricingDB(t *testing.T) *sql.DB {
 	t.Helper()
+	return openBeforeMigration(t, "0019_")
+}
+
+func openBeforeMigration(t *testing.T, prefix string) *sql.DB {
+	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -28,8 +33,8 @@ func openPrePricingDB(t *testing.T) *sql.DB {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if strings.Contains(name, "0019_") {
-			continue
+		if name >= "migrations/"+prefix {
+			break
 		}
 		body, err := migrations.ReadFile(name)
 		if err != nil {
@@ -228,14 +233,15 @@ func TestPricingMigrationBackfillsExistingSeededDatabase(t *testing.T) {
 	}
 
 	// Re-running migrate is a no-op (schema_migrations guard).
+	before := scalar(`SELECT COUNT(*) FROM schema_migrations`)
 	if err := migrate(db); err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
 	if got := scalar(`SELECT COUNT(*) FROM catalog_changes`); got != 20 {
 		t.Errorf("catalog_changes after repeat migrate = %d, want 20", got)
 	}
-	if got := scalar(`SELECT COUNT(*) FROM schema_migrations`); got != 20 {
-		t.Errorf("schema_migrations after repeat = %d, want 20", got)
+	if got := scalar(`SELECT COUNT(*) FROM schema_migrations`); got != before {
+		t.Errorf("schema_migrations after repeat = %d, want %d", got, before)
 	}
 }
 

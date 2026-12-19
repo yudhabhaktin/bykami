@@ -7,14 +7,8 @@
 //
 // # Who is an operator
 //
-// Staff sign in with a username (the credential's label) and a password. One
-// generated password per person. The label is the username and the password
-// proves it; they are the same thing, not two columns.
-//
-// An operator with can_manage may create and disable other operators. The
-// bootstrap is a shell subcommand — `bykami admin password add` — because
-// doing it in the console would need somebody already signed in, which is the
-// thing that does not exist until the first credential does.
+// Operators use a password or a verified Google identity. Active Absensi
+// admins get manager access while their live attendance grant holds.
 //
 // It also means a stolen customer session cannot become an operator session.
 // A console session is a console session, resolved from admin_sessions on
@@ -33,12 +27,11 @@
 package admin
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
-	"encoding/hex"
+
 	"errors"
 	"html/template"
 	"log/slog"
@@ -96,6 +89,9 @@ const sessionCookie = "__Host-bykami-admin"
 var verticals = []string{"studio", "booth", "dimsamcong"}
 
 type Console struct {
+	GoogleLogin
+	oauthMu    sync.Mutex
+	states     map[string]authState
 	Publishing Publishing
 	identity   *identity.Service
 	loyalty    *loyalty.Ledger
@@ -114,8 +110,7 @@ type Console struct {
 	log      *slog.Logger
 	tmpl     *template.Template
 
-	// auth holds the operator credentials and their sessions. One generated
-	// password per operator; the password is the identity. See internal/adminauth.
+	// auth holds the operator credentials and their sessions.
 	auth *adminauth.Registry
 
 	// connect runs the one-time Google consent that shares a calendar with the
@@ -128,11 +123,11 @@ type Console struct {
 	grants *grants
 
 	// reauthTokens are short-lived single-use tokens issued after a manager
-	// re-enters their password on the interstitial. Privileged actions check
+	// confirms their identity. Privileged actions check
 	// for one and consume it, so a direct POST to /operators/disable without
 	// passing through reauth is refused.
 	reauthMu     sync.Mutex
-	reauthTokens map[string]time.Time
+	reauthTokens map[string]reauthGrant
 
 	// secure omits the Secure attribute in tests, which speak plain HTTP. It is
 	// never false in production — main.go does not expose it.
@@ -187,7 +182,7 @@ func New(ident *identity.Service, ledger *loyalty.Ledger, members *membership.Se
 		auth:         auth,
 		connect:      connect,
 		grants:       newGrants(),
-		reauthTokens: make(map[string]time.Time),
+		reauthTokens: make(map[string]reauthGrant),
 		log:          log,
 		tmpl:         tmpl,
 		secure:       true,
@@ -200,6 +195,13 @@ func (c *Console) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", c.index)
 	mux.HandleFunc("POST /login", c.login)
+	mux.HandleFunc("GET /akun", c.staffOnly(c.account))
+	if c.configured() {
+		mux.HandleFunc("POST /auth/google/start", c.googleLoginStart)
+		mux.HandleFunc("GET /auth/google/callback", c.authCallback)
+		mux.HandleFunc("POST /akun/google/link", c.staffOnly(c.linkStart))
+		mux.HandleFunc("POST /akun/google/unlink", c.staffOnly(c.unlink))
+	}
 	mux.HandleFunc("POST /logout", c.logout)
 	mux.HandleFunc("GET /customers", c.staffOnly(c.customers))
 	mux.HandleFunc("POST /customers/{id}/adjust", c.staffOnly(c.adjust))
@@ -218,7 +220,7 @@ func (c *Console) Handler() http.Handler {
 	mux.HandleFunc("POST /settings/sync", c.staffOnly(c.settingsSync))
 
 	mux.HandleFunc("POST /settings/google/start", c.staffOnly(c.googleStart))
-	// Not behind staffOnly, and the one route here that is not: Google's
+	// Not behind staffOnly, and the callback uses its own state cookie: Google's
 	// redirect is a cross-site navigation, which a SameSite=Strict session
 	// cookie is not sent on. It authenticates on the state cookie instead —
 	// see internal/admin/google.go.
@@ -256,6 +258,10 @@ func (c *Console) Handler() http.Handler {
 
 	// Operator management. Protected by managerOnly: only an operator with
 	// can_manage may list, add, or disable operators.
+	for _, action := range []string{"email", "enable"} {
+		mux.HandleFunc("GET /operators/"+action, c.managerOnly(c.operatorsConfirm(action)))
+		mux.HandleFunc("POST /operators/"+action, c.managerOnly(c.operatorGoogleAction))
+	}
 	mux.HandleFunc("GET /operators", c.managerOnly(c.operators))
 	mux.HandleFunc("POST /operators/add", c.managerOnly(c.operatorsAdd))
 	mux.HandleFunc("POST /operators/manage", c.managerOnly(c.operatorsManage))
@@ -320,12 +326,15 @@ func brandAsset(name, mime string) http.Handler {
 // view: the shared chrome needs the same three fields on every page, and
 // keeping them in separate types means remembering to populate them separately.
 type page struct {
-	Title     string
-	Operator  string
-	CanManage bool
-	CSRF      string
-	Notice    string
-	Error     string
+	LoginConfigured bool
+	Account         adminauth.Credential
+	ContinueURL     string
+	Title           string
+	Operator        string
+	CanManage       bool
+	CSRF            string
+	Notice          string
+	Error           string
 
 	// Chrome derived from the template in render, so handlers never have to
 	// remember the active navigation item or which shell a page belongs in.
@@ -457,8 +466,7 @@ type page struct {
 	ReauthAction string
 	ReauthTarget string
 	ReauthLabel  string
-	// ReauthToken is the single-use proof that the manager re-entered their
-	// own password. It travels from the interstitial into the confirmation
+	// ReauthToken is the single-use proof that the manager reauthenticated. It travels from the interstitial into the confirmation
 	// page and from there into the action's own POST, and every privileged
 	// action refuses without it — which is what stops a stolen session cookie
 	// from minting a credential of its own.
@@ -517,7 +525,7 @@ func (c *Console) index(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// login is the whole sign-in: username and password. Every way of failing
+// login handles username and password. Every way of failing
 // renders the same page with the same message. That is the property the
 // previous flow had and the one most worth keeping: a form that distinguished
 // them would answer, for anyone who cared to ask it, which passwords exist.
@@ -556,7 +564,7 @@ func (c *Console) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := c.auth.StartSession(r.Context(), cred.ID)
+	token, err := c.auth.StartSession(r.Context(), cred.ID, "password")
 	if err != nil {
 		c.log.Error("admin: start session", "err", err)
 		c.render(w, r, http.StatusInternalServerError, "login.html", page{
@@ -574,7 +582,11 @@ func (c *Console) login(w http.ResponseWriter, r *http.Request) {
 	if err := c.auth.SweepAttempts(r.Context()); err != nil {
 		c.log.Error("admin: sweep attempts", "err", err)
 	}
-	c.log.Info("admin: signed in", "operator", cred.Label)
+	c.log.Info("admin: signed in", "operator", cred.Label, "method", "password", "source", cred.Source)
+	c.sessionCookie(w, token)
+	c.redirect(w, r, "/customers")
+}
+func (c *Console) sessionCookie(w http.ResponseWriter, token string) {
 
 	http.SetCookie(w, &http.Cookie{
 		Name:  sessionCookie,
@@ -588,7 +600,6 @@ func (c *Console) login(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   int((30 * 24 * time.Hour).Seconds()),
 	})
-	c.redirect(w, r, "/customers")
 }
 
 func (c *Console) logout(w http.ResponseWriter, r *http.Request) {
@@ -743,9 +754,8 @@ func (c *Console) operatorsAdd(w http.ResponseWriter, r *http.Request, op string
 	// The re-auth token, not the CSRF token, is what makes this safe. CSRF is
 	// derived from the session cookie, so anybody holding that cookie can
 	// compute it — and creating an operator is the act of minting a credential,
-	// which must cost a password typed a moment ago, not a cookie borrowed a
-	// week ago.
-	if !validCSRF(r) || !c.consumeReauthToken(r.FormValue("reauth")) {
+	// which requires fresh confirmation.
+	if !validCSRF(r) || !c.consumeReauthToken(r) {
 		http.Error(w, "bad or missing CSRF token", http.StatusForbidden)
 		return
 	}
@@ -755,6 +765,14 @@ func (c *Console) operatorsAdd(w http.ResponseWriter, r *http.Request, op string
 		return
 	}
 
+	if email := strings.TrimSpace(r.FormValue("email")); email != "" {
+		err := c.auth.InviteGoogle(r.Context(), label, email, op)
+		if err == nil {
+			c.log.Info("admin: google operator invited", "by", op, "operator", label)
+		}
+		c.operatorResult(w, r, err)
+		return
+	}
 	pw, err := c.auth.AddWithCreator(r.Context(), label, op)
 	if err != nil {
 		c.log.Error("admin: add operator", "err", err, "label", label)
@@ -787,7 +805,7 @@ func (c *Console) operatorsAdd(w http.ResponseWriter, r *http.Request, op string
 }
 
 func (c *Console) operatorsManage(w http.ResponseWriter, r *http.Request, op string) {
-	if !validCSRF(r) || !c.consumeReauthToken(r.FormValue("reauth")) {
+	if !validCSRF(r) || !c.consumeReauthToken(r) {
 		http.Error(w, "bad or missing CSRF token", http.StatusForbidden)
 		return
 	}
@@ -802,7 +820,7 @@ func (c *Console) operatorsManage(w http.ResponseWriter, r *http.Request, op str
 }
 
 func (c *Console) operatorsUnmanage(w http.ResponseWriter, r *http.Request, op string) {
-	if !validCSRF(r) || !c.consumeReauthToken(r.FormValue("reauth")) {
+	if !validCSRF(r) || !c.consumeReauthToken(r) {
 		http.Error(w, "bad or missing CSRF token", http.StatusForbidden)
 		return
 	}
@@ -821,7 +839,7 @@ func (c *Console) operatorsUnmanage(w http.ResponseWriter, r *http.Request, op s
 }
 
 func (c *Console) operatorsDisable(w http.ResponseWriter, r *http.Request, op string) {
-	if !validCSRF(r) || !c.consumeReauthToken(r.FormValue("reauth")) {
+	if !validCSRF(r) || !c.consumeReauthToken(r) {
 		http.Error(w, "bad or missing CSRF token", http.StatusForbidden)
 		return
 	}
@@ -840,7 +858,7 @@ func (c *Console) operatorsDisable(w http.ResponseWriter, r *http.Request, op st
 }
 
 func (c *Console) operatorsReset(w http.ResponseWriter, r *http.Request, op string) {
-	if !validCSRF(r) || !c.consumeReauthToken(r.FormValue("reauth")) {
+	if !validCSRF(r) || !c.consumeReauthToken(r) {
 		http.Error(w, "bad or missing CSRF token", http.StatusForbidden)
 		return
 	}
@@ -875,6 +893,11 @@ func (c *Console) operatorsReset(w http.ResponseWriter, r *http.Request, op stri
 }
 
 func (c *Console) passwordSet(w http.ResponseWriter, r *http.Request, op string) {
+	cred, ok := c.current(r)
+	if !ok || !cred.PasswordEnabled {
+		http.Error(w, "forbidden", 403)
+		return
+	}
 	p := page{
 		Title:    "Ubah kata sandi",
 		Operator: op,
@@ -886,6 +909,10 @@ func (c *Console) passwordSet(w http.ResponseWriter, r *http.Request, op string)
 		return
 	}
 
+	if !validCSRF(r) {
+		http.Error(w, "forbidden", 403)
+		return
+	}
 	pw1 := strings.TrimSpace(r.FormValue("password"))
 	pw2 := strings.TrimSpace(r.FormValue("password2"))
 	if pw1 != pw2 {
@@ -908,67 +935,45 @@ func (c *Console) passwordSet(w http.ResponseWriter, r *http.Request, op string)
 	c.redirect(w, r, "/customers")
 }
 
-// operatorsReauth is the interstitial that asks a manager to re-enter their
-// password before a privileged action. GET renders the form; POST checks it.
-// On success it redirects to the target action with the same form values,
-// carrying a short-lived re-auth token in a hidden field so the target action
-// can verify the manager proved themselves recently.
 func (c *Console) operatorsReauth(w http.ResponseWriter, r *http.Request, op string) {
 	action := r.FormValue("action")
-	target := r.FormValue("target")
 	label := strings.TrimSpace(r.FormValue("label"))
-
-	// Validate the action and target are one of the known privileged actions.
 	if !isPrivilegedAction(action) {
-		http.Error(w, "bad action", http.StatusBadRequest)
+		http.Error(w, "bad action", 400)
 		return
 	}
-
+	cred, ok := c.current(r)
+	if !ok {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	p := page{Title: "Konfirmasi identitas", Operator: op, CanManage: cred.CanManage, Account: cred, CSRF: csrfToken(r), ReauthAction: action, ReauthTarget: "/operators/" + action, ReauthLabel: label}
 	if r.Method == "GET" {
-		_, canManage, _, _, _ := c.operator(r)
-		p := page{
-			Title:        "Konfirmasi kata sandi",
-			Operator:     op,
-			CanManage:    canManage,
-			CSRF:         csrfToken(r),
-			ReauthAction: action,
-			ReauthTarget: target,
-			ReauthLabel:  label,
+		c.render(w, r, 200, "reauth.html", p)
+		return
+	}
+	if !validCSRF(r) || !cred.CanManage {
+		http.Error(w, "forbidden", 403)
+		return
+	}
+	if r.FormValue("method") == "google" {
+		if !c.configured() {
+			http.NotFound(w, r)
+			return
 		}
-		c.render(w, r, http.StatusOK, "reauth.html", p)
-		return
-	}
-
-	// POST: verify the manager's password.
-	pw := strings.TrimSpace(r.FormValue("password"))
-	cred, err := c.auth.VerifyByLabel(r.Context(), op, pw)
-	if err != nil {
-		_, canManage, _, _, _ := c.operator(r)
-		p := page{
-			Title:        "Konfirmasi kata sandi",
-			Operator:     op,
-			CanManage:    canManage,
-			CSRF:         csrfToken(r),
-			Error:        "Kata sandi salah.",
-			ReauthAction: action,
-			ReauthTarget: target,
-			ReauthLabel:  label,
+		if cred.GoogleSub == "" {
+			http.Error(w, "forbidden", 403)
+			return
 		}
-		c.render(w, r, http.StatusUnauthorized, "reauth.html", p)
+		c.startAuth(w, r, authState{purpose: "reauth", session: sessionDigest(r), action: action, label: label})
 		return
 	}
-	if !cred.CanManage {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	if _, err := c.auth.VerifyByLabel(r.Context(), op, strings.TrimSpace(r.FormValue("password"))); err != nil {
+		p.Error = "Kata sandi salah."
+		c.render(w, r, 401, "reauth.html", p)
 		return
 	}
-
-	// Re-auth successful. Mint a single-use token and redirect to the target
-	// with the form values preserved so the target handler can replay them.
-	q := url.Values{}
-	q.Set("label", label)
-	q.Set("csrf", csrfToken(r))
-	q.Set("reauth", c.mintReauthToken())
-	c.redirect(w, r, target+"?"+q.Encode())
+	c.redirect(w, r, c.confirmURL(sessionDigest(r), action, label))
 }
 
 // confirmActionWords names each privileged action for a person, so the
@@ -976,6 +981,8 @@ func (c *Console) operatorsReauth(w http.ResponseWriter, r *http.Request, op str
 // knowing the action keys.
 var confirmActionWords = map[string]string{
 	"add":      "Tambah operator",
+	"email":    "Ubah email Google",
+	"enable":   "Aktifkan kembali",
 	"manage":   "Jadikan manajer",
 	"unmanage": "Cabut manajer",
 	"disable":  "Nonaktifkan operator",
@@ -1007,52 +1014,39 @@ func (c *Console) operatorsConfirm(action string) staffHandler {
 	}
 }
 
-func (c *Console) mintReauthToken() string {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic("admin: entropy unavailable: " + err.Error())
-	}
-	tok := hex.EncodeToString(b[:])
+type reauthGrant struct {
+	session       [32]byte
+	action, label string
+	expires       time.Time
+}
+
+func (c *Console) confirmURL(session [32]byte, action, label string) string {
+	tok := randomKey()
 	c.reauthMu.Lock()
-	// Sweep the expired ones on the way past. Without this a token that is
-	// minted and never used stays in the map for the life of the process, and
-	// the only thing keeping the map honest is that most tokens get consumed.
+	defer c.reauthMu.Unlock()
 	now := time.Now()
-	for k, exp := range c.reauthTokens {
-		if now.After(exp) {
+	for k, g := range c.reauthTokens {
+		if !now.Before(g.expires) {
 			delete(c.reauthTokens, k)
 		}
 	}
-	c.reauthTokens[tok] = now.Add(60 * time.Second)
-	c.reauthMu.Unlock()
-	return tok
+	c.reauthTokens[tok] = reauthGrant{session, action, label, now.Add(120 * time.Second)}
+	return "/operators/" + action + "?" + url.Values{"label": {label}, "reauth": {tok}}.Encode()
 }
 
-func (c *Console) consumeReauthToken(tok string) bool {
+func (c *Console) consumeReauthToken(r *http.Request) bool {
+	tok := r.PostFormValue("reauth")
 	c.reauthMu.Lock()
 	defer c.reauthMu.Unlock()
-	exp, ok := c.reauthTokens[tok]
-	if !ok || time.Now().After(exp) {
+	g, ok := c.reauthTokens[tok]
+	if !ok || !time.Now().Before(g.expires) || g.session != sessionDigest(r) || r.URL.Path != "/operators/"+g.action || g.label != strings.TrimSpace(r.FormValue("label")) {
 		return false
 	}
 	delete(c.reauthTokens, tok)
 	return true
 }
 
-// isPrivilegedAction lists the actions that require the manager to re-enter
-// their own password first.
-//
-// "add" is here for the same reason as the rest and more urgently than any of
-// them: it is the action that mints a credential, so leaving it out would let a
-// stolen session cookie create a permanent way in rather than borrow one for a
-// month. Every caller of this is a check that the token exists.
-func isPrivilegedAction(action string) bool {
-	switch action {
-	case "add", "disable", "manage", "unmanage", "reset":
-		return true
-	}
-	return false
-}
+func isPrivilegedAction(action string) bool { _, ok := confirmActionWords[action]; return ok }
 
 // anyoneEnrolled reports whether any credential exists.
 //
@@ -1069,18 +1063,30 @@ func (c *Console) anyoneEnrolled(r *http.Request) bool {
 	return n > 0
 }
 
-// operator resolves the session cookie to a credential label, can_manage, and
-// whether the password must be changed.
-func (c *Console) operator(r *http.Request) (string, bool, bool, string, bool) {
+func (c *Console) current(r *http.Request) (adminauth.Credential, bool) {
 	ck, err := r.Cookie(sessionCookie)
 	if err != nil || ck.Value == "" {
-		return "", false, false, "", false
+		return adminauth.Credential{}, false
 	}
 	cred, err := c.auth.SessionForToken(r.Context(), ck.Value)
-	if err != nil {
+	return cred, err == nil && (cred.Method != "google" || c.configured())
+}
+
+// Preserve the existing handler interface. current exposes the full principal.
+func (c *Console) operator(r *http.Request) (string, bool, bool, string, bool) {
+	cred, ok := c.current(r)
+	if !ok {
 		return "", false, false, "", false
 	}
-	return cred.Label, cred.CanManage, cred.MustChange, ck.Value, true
+	ck, _ := r.Cookie(sessionCookie)
+	return cred.Label, cred.CanManage, cred.MustChange && cred.Method == "password", ck.Value, true
+}
+
+func actorFor(cred adminauth.Credential) string {
+	if cred.AttendanceUserID != "" {
+		return cred.AttendanceUserID
+	}
+	return "admin:" + cred.Label
 }
 
 type staffHandler func(w http.ResponseWriter, r *http.Request, op string)
@@ -1192,7 +1198,7 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 		return "settings", "shell--form", true
 	case "login.html":
 		return "", "shell--auth", true
-	case "reauth.html", "confirm.html", "password-set.html", "google-handoff.html":
+	case "auth-handoff.html", "reauth.html", "confirm.html", "password-set.html", "google-handoff.html":
 		return "", "shell--auth", true
 	default:
 		return "", "shell--wide", false
@@ -1200,6 +1206,7 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 }
 
 func (c *Console) render(w http.ResponseWriter, _ *http.Request, status int, name string, p page) {
+	p.LoginConfigured = c.configured()
 	p.Nav, p.MainClass, p.AuthPage = chromeFor(name)
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -1225,6 +1232,9 @@ func (c *Console) render(w http.ResponseWriter, _ *http.Request, status int, nam
 		"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; font-src 'self'; "+
 			"form-action 'self' https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'")
 	h.Set("Referrer-Policy", "same-origin")
+	if name == "auth-handoff.html" || name == "confirm.html" {
+		h.Set("Referrer-Policy", "no-referrer")
+	}
 
 	w.WriteHeader(status)
 	if err := c.tmpl.ExecuteTemplate(w, name, p); err != nil {

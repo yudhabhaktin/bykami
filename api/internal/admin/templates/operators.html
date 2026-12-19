@@ -3,7 +3,7 @@
 
 <header class="page-head">
   <h1>Operator</h1>
-  <p class="page-lede">Tambah akses operator dan atur peran dengan konfirmasi kata sandi.</p>
+  <p class="page-lede">Tambah akses operator dan atur peran dengan konfirmasi identitas.</p>
 </header>
 
 {{template "messages" .}}
@@ -13,7 +13,7 @@
   <!--
     A GET, deliberately. Submitting this starts the re-auth interstitial with
     the typed name carried in the query, and nothing is created until the
-    manager has also re-entered their own password on the page after it. A GET
+    manager has also confirmed their identity on the page after it. A GET
     can begin the flow; it can never perform one.
   -->
   <form method="get" action="/operators/reauth">
@@ -26,8 +26,7 @@
     <button type="submit">Tambah</button>
   </form>
   <p class="small muted mt-4">
-    Kata sandi dibuat secara otomatis dan ditampilkan sekali. Berikan kepada
-    operator, lalu lupakan.
+    Setelah konfirmasi, isi email Google atau buat kata sandi sekali pakai.
   </p>
 </div>
 
@@ -37,6 +36,8 @@
     <thead>
       <tr>
         <th>Nama</th>
+        <th>Sumber</th>
+        <th>Masuk dengan</th>
         <th>Dibuat</th>
         <th>Terakhir aktif</th>
         <th>Status</th>
@@ -47,19 +48,27 @@
     <tbody>
       {{range .Operators}}
       <tr>
-        <td class="cell-primary" data-label="Nama">{{.Label}}</td>
+        <td class="cell-primary" data-label="Nama">{{email .Label}}</td>
+        <td data-label="Sumber">{{if eq .Source "absensi"}}Admin Absensi{{else}}Konsol{{end}}</td>
+        <td data-label="Masuk dengan">{{if .PasswordEnabled}}Kata sandi{{end}}{{if .Email}}<div>Google · {{email .Email}}{{if not .GoogleSub}} (belum terhubung){{end}}</div>{{end}}</td>
         <td class="tabular" data-label="Dibuat">{{time .CreatedAt}}</td>
         <td class="tabular" data-label="Terakhir aktif">{{if .LastUsedAt}}{{time .LastUsedAt}}{{else}}—{{end}}</td>
-        <td class="cell-status" data-label="Status">{{if .Disabled}}<span class="state off">nonaktif</span>{{else}}<span class="state on">aktif</span>{{end}}</td>
-        <td data-label="Manajer">{{if .CanManage}}ya{{else}}tidak{{end}}</td>
+        <td class="cell-status" data-label="Status">{{if or .Disabled (and (eq .Source "absensi") (not .ViaAbsensi))}}<span class="state off">nonaktif</span>{{else}}<span class="state on">aktif</span>{{end}}</td>
+        <td data-label="Manajer">{{if .Disabled}}tidak{{else if .CanManage}}ya{{else if .ViaAbsensi}}ya, dari Absensi{{else}}tidak{{end}}</td>
         <td class="cell-actions">
           {{if not .Disabled}}
             <!--
               Every one of these is a GET: it starts the re-auth interstitial and
               performs nothing. The action runs only from the confirmation page's
               POST, which carries a single-use token minted after the manager
-              typed their own password.
+              confirmed their identity.
             -->
+            {{if eq .Source "console"}}
+            <form class="inline" method="get" action="/operators/reauth">
+              <input type="hidden" name="action" value="email">
+              <input type="hidden" name="label" value="{{.Label}}">
+              <button class="secondary" type="submit">Ubah email</button>
+            </form>
             {{if .CanManage}}
               {{if gt $.ManagerCount 1}}
                 <form class="inline" method="get" action="/operators/reauth">
@@ -85,6 +94,7 @@
               <input type="hidden" name="label" value="{{.Label}}">
               <button class="secondary" type="submit">Atur ulang</button>
             </form>
+            {{end}}
             <form class="inline" method="get" action="/operators/reauth">
               <input type="hidden" name="action" value="disable">
               <input type="hidden" name="target" value="/operators/disable">
@@ -92,7 +102,12 @@
               <button class="secondary danger" type="submit">Nonaktifkan</button>
             </form>
           {{else}}
-            <span class="small faint">dinonaktifkan{{if .DisabledBy}} oleh {{.DisabledBy}}{{end}}</span>
+            {{if eq .Source "absensi"}}<form class="inline" method="get" action="/operators/reauth">
+              <input type="hidden" name="action" value="enable">
+              <input type="hidden" name="label" value="{{.Label}}">
+              <button class="secondary" type="submit">Aktifkan kembali</button>
+            </form>{{end}}
+            <span class="small faint">dinonaktifkan{{if .DisabledBy}} oleh {{email .DisabledBy}}{{end}}</span>
           {{end}}
         </td>
       </tr>
