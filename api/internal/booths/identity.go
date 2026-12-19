@@ -13,6 +13,7 @@ import (
 )
 
 type Fleet struct {
+	Sender      *WuzAPI
 	Store       ObjectStore
 	GalleryBase string
 	DB          *sql.DB

@@ -102,3 +102,16 @@ func (a *API) publicGallery(w http.ResponseWriter, r *http.Request) {
 		panic(http.ErrAbortHandler)
 	}
 }
+
+func (a *API) delivery(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Session string `json:"session_id"`
+		Phone   string
+		Consent string `json:"consent_version"`
+	}
+	if !a.decode(w, r, &in) {
+		return
+	}
+	out, err := a.fleet.QueueDelivery(r.Context(), current(r).ID, in.Session, in.Phone, in.Consent)
+	a.mediaResult(w, out, err)
+}

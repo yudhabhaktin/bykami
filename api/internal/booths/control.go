@@ -211,6 +211,7 @@ func (f *Fleet) Events(ctx context.Context, id string, list []Event) (Document, 
 func (f *Fleet) Purge(ctx context.Context) error {
 	_, err := f.DB.ExecContext(ctx, `DELETE FROM booth_events WHERE received_at<unixepoch('now','-13 months','floor');
  DELETE FROM booth_status_log WHERE at<unixepoch('now','-13 months','floor');
+ DELETE FROM booth_deliveries WHERE gallery_id IN (SELECT id FROM booth_galleries WHERE expires_at<=unixepoch());
  DELETE FROM booth_diagnostics WHERE received_at<=unixepoch()-2592000;`)
 	return err
 }

@@ -206,7 +206,9 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 		return errors.New("separate vendor signing key required")
 	}
 	poller := &releases.Poller{DB: db, Key: releaseKey, VendorKey: vendorKey, Repo: os.Getenv("BOOTH_RELEASE_REPO")}
-	fleet := &native.Fleet{Store: native.R2FromEnv(), GalleryBase: os.Getenv("GALLERY_BASE_URL"), DB: db, Releases: poller, MinVersion: os.Getenv("BOOTH_MIN_VERSION")}
+	fleet := &native.Fleet{
+		Sender: native.NewWuzAPI(os.Getenv("WUZAPI_URL"), os.Getenv("WUZAPI_TOKEN"), http.DefaultClient),
+		Store:  native.R2FromEnv(), GalleryBase: os.Getenv("GALLERY_BASE_URL"), DB: db, Releases: poller, MinVersion: os.Getenv("BOOTH_MIN_VERSION")}
 	if fleet.MinVersion != "" && !releases.Version(fleet.MinVersion) {
 		return errors.New("invalid BOOTH_MIN_VERSION")
 	}
@@ -333,6 +335,7 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	go attendanceSvc.Run(ctx)
 	go poller.Run(ctx, log)
 	go fleet.Run(ctx, log)
+	go fleet.RunDeliveries(ctx, log)
 
 	// Nil when no token is configured, which is the normal state of a
 	// deployment nobody has connected to Instagram. The mirror still serves
