@@ -56,6 +56,10 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
+        // MapLibre (~1.6 MB with its worker) is only fetched on the admin
+        // Outlet page and its tiles need network anyway; keep it out of the
+        // install-time precache so staff phones don't download it up front.
+        globIgnores: ["assets/LocationMap-*", "assets/maplibre-gl-worker-*"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/healthz/],
         runtimeCaching: [

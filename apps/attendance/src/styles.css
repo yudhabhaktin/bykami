@@ -566,11 +566,21 @@ label.check {
 }
 
 label.check input {
-  width: 18px;
+  /* The global form reset sets appearance: none on every input, which wipes
+     a checkbox down to an empty box with no tick and no visible state change.
+     Restore the native control (accent-color tints it) so it is obviously
+     clickable and shows its checked state. */
+  -webkit-appearance: auto;
+  appearance: auto;
+  flex: 0 0 auto;
+  width: 20px;
   height: 20px;
   min-height: 0;
   padding: 0;
   margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   accent-color: var(--rust);
 }
 
@@ -691,7 +701,7 @@ label.check input {
 }
 
 .table.outlets-table {
-  min-width: 900px;
+  min-width: 1000px;
 }
 
 .table.system-table {
@@ -709,7 +719,7 @@ label.check input {
 }
 
 .outlets-table .tr {
-  grid-template-columns: 0.8fr 1.3fr 1.2fr 1fr 1fr 0.8fr 0.6fr;
+  grid-template-columns: 0.8fr 1.3fr 1.1fr 1fr 1fr 0.75fr 1.55fr;
 }
 
 .system-table .tr {
@@ -962,4 +972,112 @@ label.check input {
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* ---- outlet map (MapLibre) ---- */
+
+.map-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.map-search {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+
+.map-search input {
+  flex: 1;
+  min-width: 0;
+}
+
+.map-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow: auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.map-results li + li {
+  border-top: 1px solid var(--line);
+}
+
+.map-result {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.map-result:hover,
+.map-result:focus-visible {
+  background: var(--cream);
+}
+
+.map-canvas {
+  height: 300px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  background: #e9e4db;
+}
+
+.map-picker .hint {
+  margin: 0;
+}
+
+/* ---- settings / permissions ---- */
+
+.perm-help {
+  margin-top: 10px;
+}
+
+.perm-help summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.perm-help ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.perm-help li + li {
+  margin-top: 6px;
+}
+
+/* ---- user cards: row actions & danger zone ---- */
+
+.row-actions {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.user-danger {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.btn.danger {
+  color: var(--bad);
+}
+
+.btn.danger:hover:not(:disabled) {
+  border-color: var(--bad);
 }

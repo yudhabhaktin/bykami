@@ -248,6 +248,30 @@ issues refresh tokens that expire after seven days, so a consent-screen
 integration works for a week and then stops silently. A service-account key does
 not rotate. The cost is step 2.
 
+**Optional shortcut for step 2 — use the console's “Hubungkan Google” button.**
+Instead of sharing by hand, add an OAuth client of type *Web application* in the same
+Google Cloud project, with the redirect URI exactly
+`https://admin.bykami.id/settings/google/callback`. On the OAuth consent screen
+(External, Testing is fine for the owner's own accounts) add the studio and booth
+Google accounts as test users and include the scope
+`https://www.googleapis.com/auth/calendar`. Then set both client credentials in
+the deployment vars and apply them to the app:
+
+```yaml
+# app.vars.yml — keep the existing service-account credential and all other keys
+app_google_oauth_client_id: "…apps.googleusercontent.com"
+app_google_oauth_client_secret: "…"
+```
+
+With both the service-account key and the OAuth client configured, *Pengaturan*
+enables **Hubungkan Google**. Sign in as the account that owns the calendars,
+pick each room's calendar, and finish; repeat for the other Google account. The
+consent is online-only: it writes the same “Make changes to events” share the
+manual step makes and the token is discarded. Nothing refreshable is stored, so
+ongoing sync is still the service-account key from step 1. If either credential
+is missing the button stays visible but disabled, with a checklist saying which
+one is absent.
+
 **2. Share each calendar with the service account.** In Google Calendar, per
 calendar: settings → *Share with specific people* → add the service account's
 address → permission **"Make changes to events"**. Nothing less lets it write a

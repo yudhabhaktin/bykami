@@ -536,6 +536,52 @@ func TestBookingAnswersTheStudioSiteAndNobodyElse(t *testing.T) {
 	}
 }
 
+func TestTheDesignPreviewCanReadBookingButCannotCreateOne(t *testing.T) {
+	h, _, db, _ := newTestAPI(t, false)
+	seedBooking(t, db)
+
+	const preview = "https://studio-unify.bykami-studio.pages.dev"
+	day := nextSlot().Format("2006-01-02")
+	to := nextSlot().AddDate(0, 0, 1).Format("2006-01-02")
+	reads := []string{
+		"/v1/booking/services",
+		"/v1/booking/availability?service=photobox-y2k&from=" + day + "&to=" + to,
+	}
+	for _, path := range reads {
+		w := bookingRequest(t, h, http.MethodGet, path, preview, "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("preview GET %s = %d, want 200: %s", path, w.Code, w.Body)
+		}
+		if got := w.Header().Get("Access-Control-Allow-Origin"); got != preview {
+			t.Errorf("preview GET %s Allow-Origin = %q, want %q", path, got, preview)
+		}
+		if got := w.Header().Get("Vary"); got != "Origin" {
+			t.Errorf("preview GET %s Vary = %q, want Origin", path, got)
+		}
+	}
+
+	// Only the exact preview origin, not another branch or any other Pages site.
+	for _, origin := range []string{
+		"https://studio-unify.bykami-booth.pages.dev",
+		"https://other.bykami-studio.pages.dev",
+		"https://evil.pages.dev",
+	} {
+		w := bookingRequest(t, h, http.MethodGet, "/v1/booking/services", origin, "")
+		if got := w.Header().Get("Access-Control-Allow-Origin"); got != "" {
+			t.Errorf("GET from %s got Allow-Origin %q, want none", origin, got)
+		}
+	}
+
+	// A preview can never create a booking: the preflight is refused and a
+	// direct POST gets no CORS permission (and creates nothing with an empty body).
+	if w := bookingRequest(t, h, http.MethodOptions, "/v1/booking", preview, ""); w.Code != http.StatusForbidden {
+		t.Errorf("preview preflight = %d, want 403", w.Code)
+	}
+	if w := bookingRequest(t, h, http.MethodPost, "/v1/booking", preview, `{}`); w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Error("a POST from the preview origin received CORS permission")
+	}
+}
+
 func TestThePreflightIsAnswered(t *testing.T) {
 	h, _, db, _ := newTestAPI(t, false)
 	seedBooking(t, db)

@@ -208,6 +208,11 @@ nav.days a { padding: 0; text-decoration: underline; text-underline-offset: 3px;
 .state { font-size: 13px; font-weight: 600; margin: 0 0 var(--space-2); }
 .state.on { color: var(--good); }
 .state.off { color: var(--muted); }
+/* Google Calendar connection prerequisites, readable before the button is enabled. */
+.checklist { display: grid; gap: .35rem; margin: .75rem 0 1rem; padding: 0; list-style: none; font-size: 14px; }
+.checklist li { display: flex; align-items: baseline; gap: .5rem; }
+.checklist li::before { content: ""; width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--muted); opacity: .45; }
+.checklist li.ok::before { background: var(--good); opacity: 1; }
 button.danger { background: var(--bad); border-color: var(--bad); }
 button.danger:hover { background: var(--bad); color: var(--surface); }
 /*

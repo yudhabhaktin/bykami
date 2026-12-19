@@ -403,6 +403,29 @@ func (a *API) cancelBooking(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// bookingPreviewReadOrigins are exact Cloudflare Pages preview origins allowed
+// to call the two public GET booking endpoints while a design preview is under
+// review. Exact origins, never a *.pages.dev suffix. The allowance is read-only:
+// POST /v1/booking and its preflight still go through originAllowed(), so a
+// preview deployment can never create a real booking. Remove an entry once its
+// preview branch is retired.
+var bookingPreviewReadOrigins = map[string]bool{
+	"https://studio-unify.bykami-studio.pages.dev": true,
+}
+
+// corsRead is cors plus the read-only preview origins. Used only on GET
+// /v1/booking/services and GET /v1/booking/availability.
+func (a *API) corsRead(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if origin := r.Header.Get("Origin"); a.originAllowed(origin) || bookingPreviewReadOrigins[origin] {
+			h := w.Header()
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Add("Vary", "Origin")
+		}
+		next(w, r)
+	}
+}
+
 // cors answers a browser on one of the four sites.
 //
 // An allowlist and never a wildcard: these routes write, and

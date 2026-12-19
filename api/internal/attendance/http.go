@@ -31,9 +31,10 @@ const (
 	maxCheckInBody        = PhotoMaxUploadBytes + 64<<10
 	maxJSONBody           = 64 << 10
 	uiMissingText         = "attendance UI was not built into this binary.\nrun: pnpm --filter @bykami/attendance build && go build ./cmd/bykami\n"
-	contentSecurityPolicy = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; " +
-		"script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self'; " +
-		"manifest-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+	contentSecurityPolicy = "default-src 'self'; img-src 'self' blob: data: https://tiles.openfreemap.org; media-src 'self' blob:; " +
+		"script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+		"connect-src 'self' https://tiles.openfreemap.org https://nominatim.openstreetmap.org; " +
+		"worker-src 'self' blob:; manifest-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
 
 func (s *Service) sessionCookieName() string {
@@ -79,6 +80,8 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/admin/users", s.adminOnly(s.adminUsers))
 	mux.HandleFunc("POST /api/v1/admin/users", s.adminOnly(s.createUser))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", s.adminOnly(s.patchUser))
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/revoke", s.adminOnly(s.revokeUser))
+	mux.HandleFunc("DELETE /api/v1/admin/users/{id}", s.adminOnly(s.deleteUser))
 	mux.HandleFunc("POST /api/v1/admin/cleanup/run", s.adminOnly(s.adminCleanupRun))
 	mux.HandleFunc("GET /api/v1/admin/cleanup/runs", s.adminOnly(s.adminCleanupRuns))
 	mux.HandleFunc("GET /api/v1/admin/outbox", s.adminOnly(s.adminOutboxRuns))
@@ -695,6 +698,31 @@ func (s *Service) patchUser(w http.ResponseWriter, r *http.Request, u User) {
 		return
 	}
 	s.writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Service) revokeUser(w http.ResponseWriter, r *http.Request, u User) {
+	if e := s.requireMutation(r); e != nil {
+		s.writeErr(w, e)
+		return
+	}
+	updated, err := s.RevokeUserAccess(r.Context(), u.ID, r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Service) deleteUser(w http.ResponseWriter, r *http.Request, u User) {
+	if e := s.requireMutation(r); e != nil {
+		s.writeErr(w, e)
+		return
+	}
+	if err := s.DeleteUser(r.Context(), u.ID, r.PathValue("id")); err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
 type cleanupRequest struct {
