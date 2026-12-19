@@ -16,5 +16,6 @@
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="[3.119.4]" />
     <PackageVersion Include="SkiaSharp.NativeAssets.macOS" Version="[3.119.4]" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Win32" Version="[3.119.4]" />
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="[10.0.12]" />
   </ItemGroup>
 </Project>

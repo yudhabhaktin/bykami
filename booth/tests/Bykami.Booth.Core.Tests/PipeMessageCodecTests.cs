@@ -181,4 +181,25 @@ public class PipeMessageCodecTests
         Assert.Equal("1.4.27", hello.Version);
         Assert.Equal(7, hello.Pid);
     }
+
+    [Fact]
+    public void StatusCarriesOptionalInventoryAndOmitsItWhenAbsent()
+    {
+        const string withInventory = """{"t":"status","state":"idle","devices":[],"media":{"sheets_remaining":1,"low":false},"outbox":{"outbox":0,"uploads":0,"print":0},"config_version":2,"inventory_hash":"sha256:abc","inventory":[{"role":"printer","queue":"DS-RX1"}]}""";
+        var status = Assert.IsType<StatusMessage>(PipeMessageCodec.Parse(withInventory));
+        Assert.Equal("sha256:abc", status.InventoryHash);
+        Assert.Equal(JsonValueKind.Array, status.Inventory!.Value.ValueKind);
+        var roundTrip = PipeMessageCodec.Parse(PipeMessageCodec.Serialize(status));
+        Assert.Equal("sha256:abc", Assert.IsType<StatusMessage>(roundTrip).InventoryHash);
+
+        const string withoutInventory = """{"t":"status","state":"idle","devices":[],"media":{"sheets_remaining":1,"low":false},"outbox":{"outbox":0,"uploads":0,"print":0},"config_version":2}""";
+        var plain = Assert.IsType<StatusMessage>(PipeMessageCodec.Parse(withoutInventory));
+        Assert.Null(plain.InventoryHash);
+        Assert.Null(plain.Inventory);
+        string serialized = PipeMessageCodec.Serialize(plain);
+        Assert.DoesNotContain("inventory", serialized);
+
+        Assert.False(PipeMessageCodec.TryParse("""{"t":"status","state":"idle","devices":[],"media":{"sheets_remaining":1,"low":false},"outbox":{"outbox":0,"uploads":0,"print":0},"config_version":2,"inventory_hash":""}""", out _));
+        Assert.False(PipeMessageCodec.TryParse("""{"t":"status","state":"idle","devices":[],"media":{"sheets_remaining":1,"low":false},"outbox":{"outbox":0,"uploads":0,"print":0},"config_version":2,"inventory":"bad"}""", out _));
+    }
 }

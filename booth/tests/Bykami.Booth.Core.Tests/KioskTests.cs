@@ -53,4 +53,20 @@ public sealed class KioskTests : Fixture
         Assert.Equal(Access.None,settings.Login(Root,tech,now.AddSeconds(299)));
         Assert.Equal(Access.Technician,settings.Login(Root,tech,now.AddMinutes(5)));
     }
+
+    [Fact]
+    public void DeviceSettingsCarriesApiBaseUrlUnderSnakeCase()
+    {
+        string dir = Path.Combine(Root, "settings");
+        var defaults = new DeviceSettings();
+        Assert.Equal("https://app.bykami.id", defaults.ApiBaseUrl);
+        defaults.ApiBaseUrl = "https://booth-api.example.test";
+        defaults.Save(dir);
+        string json = File.ReadAllText(Path.Combine(dir, "device.json"));
+        Assert.Contains("\"api_base_url\":\"https://booth-api.example.test\"", json);
+        Assert.Equal("https://booth-api.example.test", DeviceSettings.Load(dir).ApiBaseUrl);
+
+        File.WriteAllText(Path.Combine(dir, "device.json"), "{}");
+        Assert.Equal("https://app.bykami.id", DeviceSettings.Load(dir).ApiBaseUrl);
+    }
 }

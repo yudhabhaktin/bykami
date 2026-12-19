@@ -23,7 +23,7 @@ This note records the concrete nested shapes and the `enroll_result` addition.
 | Direction | `t` | Shape |
 |---|---|---|
 | App→Sup | `hello` | `{"t":"hello","version":"1.4.27","pid":4242}` |
-| App→Sup | `status` | `{"t":"status","state":"idle\|session\|printing\|maintenance\|closed","session_id"?: "...","live_since"?: "2027-01-10T08:00:00Z","devices":[{"role":"camera","driver":"canon-edsdk","model"?: "...","health":"ok","code"?: null,"local_override"?: false}],"media":{"sheets_remaining":312,"low":false},"outbox":{"outbox":0,"uploads":3,"print":0},"config_version":43}` |
+| App→Sup | `status` | `{"t":"status","state":"idle\|session\|printing\|maintenance\|closed","session_id"?: "...","live_since"?: "2027-01-10T08:00:00Z","devices":[{"role":"camera","driver":"canon-edsdk","model"?: "...","health":"ok","code"?: null,"local_override"?: false}],"media":{"sheets_remaining":312,"low":false},"outbox":{"outbox":0,"uploads":3,"print":0},"config_version":43,"inventory_hash"?: "sha256:…","inventory"?: [...]}` |
 | App→Sup | `ack` | `{"t":"ack","id":"cmd_…","status":"done\|failed\|rejected","detail":"..."}` |
 | App→Sup | `enroll` | `{"t":"enroll","code":"ABCDEFGH"}` |
 | Sup→App | `command` | `{"t":"command","id":"cmd_…","kind":"reload_config\|…","args":{}}` (`args` must be a JSON object) |
@@ -59,6 +59,10 @@ and `outbox` as placeholders. They use the same keys as the heartbeat
   optional `local_override`.
 - `media`: `sheets_remaining`, `low`.
 - `outbox`: `outbox`, `uploads`, `print` (the three heartbeat queue depths).
+- `inventory_hash` and `inventory` (Stage 6a-2 addition, optional): the
+  App's discovery inventory. The Supervisor forwards the list to the heartbeat
+  only when the hash changes and the API retains the last non-null list.
+  `inventory` is an opaque JSON array or object; absent means no report.
 
 `role` uses the HAL `DeviceRole` values (`camera`, `trigger`, `printer`,
 `payment_terminal`, `scanner`) and `health` uses `HealthState` (`ok`,
@@ -80,3 +84,16 @@ uses the command id); config sends `If-None-Match` when an ETag is supplied.
 errors and timeouts map to `BoothApiTransportException`; caller cancellation
 still propagates as `OperationCanceledException`; malformed successful
 responses map to `BoothApiProtocolException`.
+
+## Supervisor notes (Stage 6a-2)
+
+- The device settings file is `<root>/device.json` (the path the App already
+  uses). Plan §3.6's `config/device.json` is doc drift; both processes read the
+  same file. `api_base_url` defaults to `https://app.bykami.id`.
+- The pipe server verifies that the connecting client's image path is under
+  the Booth `versions` directory when running from
+  `versions\<v>\supervisor\`. Development and tests use `--client-root <dir>`
+  to allow a different root.
+- On service stop the Supervisor sends `exit` with reason `restart` (the
+  updater sends `update` in Stage 6c), then waits briefly for the client to
+  disconnect.

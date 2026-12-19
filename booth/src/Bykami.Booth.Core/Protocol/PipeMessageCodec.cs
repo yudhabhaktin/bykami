@@ -52,7 +52,9 @@ public static class PipeMessageCodec
     {
         HelloMessage m => !string.IsNullOrWhiteSpace(m.Version) && m.Pid > 0,
         StatusMessage m => m.Devices is not null && m.Media is not null && m.Outbox is not null &&
-            m.ConfigVersion >= 0 && m.Devices.All(d => d is not null && !string.IsNullOrWhiteSpace(d.Driver)),
+            m.ConfigVersion >= 0 && (m.InventoryHash is null || !string.IsNullOrWhiteSpace(m.InventoryHash)) &&
+            (m.Inventory is null || m.Inventory.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) &&
+            m.Devices.All(d => d is not null && !string.IsNullOrWhiteSpace(d.Driver)),
         AckMessage m => !string.IsNullOrWhiteSpace(m.Id) && m.Detail is not null,
         EnrollMessage m => !string.IsNullOrWhiteSpace(m.Code),
         CommandMessage m => !string.IsNullOrWhiteSpace(m.Id) && !string.IsNullOrWhiteSpace(m.Kind) &&

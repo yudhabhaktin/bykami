@@ -78,6 +78,8 @@ public sealed class DeviceSettings
     public string StripMode { get; set; } = "App4x6TwoUp";
     public string HotFolder { get; set; } = "hot";
     public string DataRoot { get; set; } = ".";
+    [System.Text.Json.Serialization.JsonPropertyName("api_base_url")]
+    public string ApiBaseUrl { get; set; } = Cloud.BoothApiOptions.DefaultBaseUrl;
     public string LogLevel { get; set; } = "Info";
     public int Rotation { get; set; }
     public int Scale { get; set; } = 100;

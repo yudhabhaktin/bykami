@@ -42,6 +42,13 @@ public sealed record StatusMessage : PipeMessage
     [JsonPropertyName("media")] public required StatusMedia Media { get; init; }
     [JsonPropertyName("outbox")] public required StatusOutbox Outbox { get; init; }
     [JsonPropertyName("config_version")] public required int ConfigVersion { get; init; }
+    // Stage 6a-2 addition: discovery inventory forwarded to the heartbeat when its hash changes.
+    [JsonPropertyName("inventory_hash")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InventoryHash { get; init; }
+    [JsonPropertyName("inventory")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Inventory { get; init; }
 }
 
 public sealed record StatusDevice
