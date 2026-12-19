@@ -27,3 +27,22 @@ Paths in the first column are relative to `agent/internal/`. Native cases live i
 The source for each group is the corresponding `.go` file, plus `payment/sim.go`, `photo/photo.go`, `catalog/packages.json`, and the six SQL migrations in `store/migrations/`. The session authorization and reprint rules also follow plan Appendix A.
 
 Additional native cases cover schema parity, migration backups, pending reprint reuse, allowance refusal, local cache precedence, signature domain separation, secure version floors and outlet hours. Later stages own driver execution, report transport, feed discovery, swap and restart, rollback and health polling.
+
+### Imaging reference files
+
+Run `sh booth/tests/goldens.sh` from the repository root with the agent Go toolchain.
+The script copies the Go sources to a fresh temporary module, replacing only
+the sheet JPEG write with a lossless PNG dump. It leaves the temporary module
+for inspection. Each template's asli PNG is complete. Other PNGs contain
+per-channel RGB residuals modulo 256 against asli, with opaque alpha. Tests
+reconstruct every pixel before comparison. Keep these files and the embedded
+templates in sync when artwork changes.
+
+The six deterministic JPEGs alternate landscape and portrait with different
+chroma and stepped luminance ramps. They exercise cover upscaling. The larger
+seventh JPEG carries APP1 and exercises downscaling through Go derive.File.
+The compose bound of 2 applies to these inputs only. Skia cubic sampling and
+Go's scale-dependent Catmull-Rom kernel differ on reduction. Earlier trials
+with larger ramps reached 3. Derivatives compare decoded q85 JPEGs (limit 5
+to allow codec rounding). Use `--logger "console;verbosity=detailed"` to
+see measurements.
