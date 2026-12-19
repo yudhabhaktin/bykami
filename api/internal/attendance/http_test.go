@@ -430,8 +430,8 @@ func TestGoogleSignInPendingApprovalAndAdminPages(t *testing.T) {
 	if len(today.Outlets) != 1 || today.Outlets[0].ID != outlet.ID {
 		t.Fatalf("staff today outlets = %+v", today.Outlets)
 	}
-	if today.Outlets[0].Shift.AttendanceDate != "2026-12-18" || !today.Outlets[0].Shift.InWindow {
-		t.Fatalf("shift = %+v", today.Outlets[0].Shift)
+	if len(today.Outlets[0].Shifts) != 1 || today.Outlets[0].Shifts[0].AttendanceDate != "2026-12-18" || !today.Outlets[0].Shifts[0].InWindow {
+		t.Fatalf("shift options = %+v", today.Outlets[0].Shifts)
 	}
 	if today.Outlets[0].CheckIn != nil {
 		t.Fatalf("unexpected check-in: %+v", today.Outlets[0].CheckIn)

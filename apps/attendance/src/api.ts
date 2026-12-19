@@ -9,6 +9,8 @@ export interface User {
   role: "STAFF" | "ADMIN";
   status: "PENDING" | "ACTIVE" | "DISABLED";
   outlet_ids: string[];
+  /** Shifts the admin assigned; an active assigned shift grants the outlet. */
+  shift_ids: string[];
   has_attendance?: boolean;
   created_at?: string;
   updated_at?: string;
@@ -35,9 +37,34 @@ export interface Outlet {
   checkin_close_after_minutes: number;
   require_checkout: boolean;
   is_active: boolean;
+  /** Populated on admin outlet responses. */
+  shifts?: Shift[];
 }
 
-export interface ShiftStatus {
+/** One recurring shift of an outlet. Days use ISO weekdays 1=Mon … 7=Sun. */
+export interface Shift {
+  id: string;
+  outlet_id: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  grace_minutes: number;
+  days: number[];
+  is_active: boolean;
+}
+
+/**
+ * One selectable check-in coverage on the staff home: a single assigned
+ * shift that runs today, or the "Semua shift" full-day combo over all of
+ * them (earliest start to latest end).
+ */
+export interface ShiftOption {
+  shift_ids: string[];
+  name: string;
+  start_time: string;
+  end_time: string;
+  grace_minutes: number;
+  is_combo: boolean;
   attendance_date: string;
   shift_start_utc: string;
   window_open_utc: string;
@@ -46,7 +73,6 @@ export interface ShiftStatus {
   in_window: boolean;
   is_late: boolean;
   late_minutes: number;
-  local_time_display: string;
 }
 
 export interface LogItem {
@@ -58,6 +84,7 @@ export interface LogItem {
   outlet_id: string;
   outlet_name: string;
   outlet_code: string;
+  shift_label: string;
   attendance_date: string;
   check_type: "CHECK_IN" | "CHECK_OUT";
   server_timestamp_utc: string;
@@ -79,6 +106,7 @@ export interface Receipt {
   id: string;
   outlet_id: string;
   outlet_name: string;
+  shift_label: string;
   attendance_date: string;
   check_type: "CHECK_IN" | "CHECK_OUT";
   server_timestamp_utc: string;
@@ -92,11 +120,11 @@ export interface Receipt {
   suspicious_flags?: string[];
 }
 
-export interface TodayOutlet extends Outlet {
-  shift: ShiftStatus;
+export type TodayOutlet = Omit<Outlet, "shifts"> & {
+  shifts: ShiftOption[];
   check_in: LogItem | null;
   check_out: LogItem | null;
-}
+};
 
 export interface StaffToday {
   server_time: string;

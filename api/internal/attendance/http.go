@@ -77,6 +77,9 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/admin/outlets", s.adminOnly(s.adminOutlets))
 	mux.HandleFunc("POST /api/v1/admin/outlets", s.adminOnly(s.createOutlet))
 	mux.HandleFunc("PATCH /api/v1/admin/outlets/{id}", s.adminOnly(s.patchOutlet))
+	mux.HandleFunc("POST /api/v1/admin/outlets/{id}/shifts", s.adminOnly(s.createShift))
+	mux.HandleFunc("PATCH /api/v1/admin/shifts/{id}", s.adminOnly(s.patchShift))
+	mux.HandleFunc("DELETE /api/v1/admin/shifts/{id}", s.adminOnly(s.deleteShift))
 	mux.HandleFunc("GET /api/v1/admin/users", s.adminOnly(s.adminUsers))
 	mux.HandleFunc("POST /api/v1/admin/users", s.adminOnly(s.createUser))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", s.adminOnly(s.patchUser))
@@ -495,6 +498,7 @@ func (s *Service) handleSubmit(w http.ResponseWriter, r *http.Request, u User, c
 		AccuracyMeters:   r.FormValue("accuracy_meters"),
 		CameraFacing:     r.FormValue("camera_facing"),
 		ClientCapturedAt: r.FormValue("client_captured_at"),
+		ShiftIDs:         splitIDList(r.FormValue("shift_ids")),
 		UserAgent:        r.UserAgent(),
 		IP:               clientIP(r),
 	}
@@ -653,6 +657,54 @@ func (s *Service) patchOutlet(w http.ResponseWriter, r *http.Request, u User) {
 		return
 	}
 	s.writeJSON(w, http.StatusOK, o)
+}
+
+func (s *Service) createShift(w http.ResponseWriter, r *http.Request, u User) {
+	if e := s.requireMutation(r); e != nil {
+		s.writeErr(w, e)
+		return
+	}
+	var in ShiftInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	sh, err := s.CreateShift(r.Context(), u.ID, r.PathValue("id"), in)
+	if err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	s.writeJSON(w, http.StatusCreated, sh)
+}
+
+func (s *Service) patchShift(w http.ResponseWriter, r *http.Request, u User) {
+	if e := s.requireMutation(r); e != nil {
+		s.writeErr(w, e)
+		return
+	}
+	var in ShiftInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	sh, err := s.UpdateShift(r.Context(), u.ID, r.PathValue("id"), in)
+	if err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, sh)
+}
+
+func (s *Service) deleteShift(w http.ResponseWriter, r *http.Request, u User) {
+	if e := s.requireMutation(r); e != nil {
+		s.writeErr(w, e)
+		return
+	}
+	if err := s.DeleteShift(r.Context(), u.ID, r.PathValue("id")); err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
 func (s *Service) adminUsers(w http.ResponseWriter, r *http.Request, _ User) {

@@ -195,6 +195,10 @@ type User struct {
 	Role         string   `json:"role"`
 	Status       string   `json:"status"`
 	OutletIDs    []string `json:"outlet_ids"`
+	// ShiftIDs are the shifts the admin assigned this user to; OutletIDs is
+	// derived from them (a user may check in at an outlet only through an
+	// assigned, active shift).
+	ShiftIDs []string `json:"shift_ids"`
 	// HasAttendance reports whether any attendance row references this user.
 	// Such users can have their access revoked but never deleted: the log is
 	// the audit trail and its FK has no cascade.
@@ -242,7 +246,9 @@ func scanUser(r scanner) (User, error) {
 
 func (s *Service) userOutlets(ctx context.Context, userID string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT outlet_id FROM attendance_outlet_assignments WHERE user_id = ? ORDER BY outlet_id`, userID)
+		`SELECT DISTINCT s.outlet_id FROM attendance_shift_staff ss
+		   JOIN attendance_shifts s ON s.id = ss.shift_id
+		  WHERE ss.user_id = ? ORDER BY s.outlet_id`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -263,8 +269,41 @@ func (s *Service) withOutlets(ctx context.Context, u User) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
+	shiftIDs, err := s.userShiftIDs(ctx, u.ID)
+	if err != nil {
+		return User{}, err
+	}
 	u.OutletIDs = ids
+	u.ShiftIDs = shiftIDs
 	return u, nil
+}
+
+// userWithOutlets loads a user and fills the derived outlet and shift ids.
+func (s *Service) userWithOutlets(ctx context.Context, id string) (User, error) {
+	u, err := s.UserByID(ctx, id)
+	if err != nil {
+		return User{}, err
+	}
+	return s.withOutlets(ctx, u)
+}
+
+// userShiftIDs lists the shifts assigned to a user.
+func (s *Service) userShiftIDs(ctx context.Context, userID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT shift_id FROM attendance_shift_staff WHERE user_id = ? ORDER BY shift_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // UserByID loads one attendance user.
@@ -425,6 +464,10 @@ type UserInput struct {
 	Role         *string   `json:"role"`
 	Status       *string   `json:"status"`
 	OutletIDs    *[]string `json:"outlet_ids"`
+	// ShiftIDs assigns particular shifts (each covers its outlet). When it
+	// is omitted but OutletIDs is sent, the legacy outlet selection expands
+	// to every shift of those outlets.
+	ShiftIDs *[]string `json:"shift_ids"`
 }
 
 // CreateUser is the admin "register staff" action: the staff member's Google
@@ -466,9 +509,23 @@ func (s *Service) CreateUser(ctx context.Context, actorID string, in UserInput) 
 			code = &c
 		}
 	}
-	outlets, err := s.validOutletIDs(ctx, in.OutletIDs)
-	if err != nil {
-		return User{}, err
+	var shiftIDs []string
+	if in.ShiftIDs != nil {
+		ids, err := s.validShiftIDs(ctx, in.ShiftIDs)
+		if err != nil {
+			return User{}, err
+		}
+		shiftIDs = ids
+	} else if in.OutletIDs != nil {
+		outlets, err := s.validOutletIDs(ctx, in.OutletIDs)
+		if err != nil {
+			return User{}, err
+		}
+		ids, err := s.expandOutletShifts(ctx, outlets)
+		if err != nil {
+			return User{}, err
+		}
+		shiftIDs = ids
 	}
 
 	now := s.now().Unix()
@@ -492,16 +549,19 @@ func (s *Service) CreateUser(ctx context.Context, actorID string, in UserInput) 
 		}
 		return User{}, fmt.Errorf("attendance: insert user: %w", err)
 	}
-	if err := replaceAssignments(ctx, tx, id, outlets); err != nil {
+	if err := replaceShiftAssignments(ctx, tx, id, shiftIDs); err != nil {
 		return User{}, err
 	}
-	if err := auditTx(ctx, tx, actorID, "user.create", "user", id, map[string]any{"email": email, "role": role, "status": status}); err != nil {
+	if err := syncLegacyOutletAssignments(ctx, tx, id); err != nil {
+		return User{}, err
+	}
+	if err := auditTx(ctx, tx, actorID, "user.create", "user", id, map[string]any{"email": email, "role": role, "status": status, "shift_ids": shiftIDs}); err != nil {
 		return User{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return User{}, err
 	}
-	return s.UserByID(ctx, id)
+	return s.userWithOutlets(ctx, id)
 }
 
 // UpdateUser is the admin's edit/approve/assign action.
@@ -540,12 +600,24 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID string, in Use
 		}
 		u.Status = *in.Status
 	}
-	outlets := u.OutletIDs
-	if in.OutletIDs != nil {
-		outlets, err = s.validOutletIDs(ctx, in.OutletIDs)
+	shiftIDs := u.ShiftIDs
+	assignmentsChanged := false
+	if in.ShiftIDs != nil {
+		shiftIDs, err = s.validShiftIDs(ctx, in.ShiftIDs)
 		if err != nil {
 			return User{}, err
 		}
+		assignmentsChanged = true
+	} else if in.OutletIDs != nil {
+		outlets, err := s.validOutletIDs(ctx, in.OutletIDs)
+		if err != nil {
+			return User{}, err
+		}
+		shiftIDs, err = s.expandOutletShifts(ctx, outlets)
+		if err != nil {
+			return User{}, err
+		}
+		assignmentsChanged = true
 	}
 
 	now := s.now().Unix()
@@ -586,19 +658,29 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID string, in Use
 			return User{}, err
 		}
 	}
-	if in.OutletIDs != nil {
-		if err := replaceAssignments(ctx, tx, u.ID, outlets); err != nil {
+	if assignmentsChanged {
+		if err := replaceShiftAssignments(ctx, tx, u.ID, shiftIDs); err != nil {
+			return User{}, err
+		}
+		if err := syncLegacyOutletAssignments(ctx, tx, u.ID); err != nil {
 			return User{}, err
 		}
 	}
-	meta := map[string]any{"role": u.Role, "status": u.Status, "employee_code": u.EmployeeCode, "outlet_ids": outlets}
-	if err := auditTx(ctx, tx, actorID, "user.update", "user", u.ID, meta); err != nil {
-		return User{}, err
+	if assignmentsChanged {
+		meta := map[string]any{"role": u.Role, "status": u.Status, "employee_code": u.EmployeeCode, "shift_ids": shiftIDs}
+		if err := auditTx(ctx, tx, actorID, "user.update", "user", u.ID, meta); err != nil {
+			return User{}, err
+		}
+	} else {
+		meta := map[string]any{"role": u.Role, "status": u.Status, "employee_code": u.EmployeeCode, "shift_ids": shiftIDs}
+		if err := auditTx(ctx, tx, actorID, "user.update", "user", u.ID, meta); err != nil {
+			return User{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return User{}, err
 	}
-	return s.UserByID(ctx, u.ID)
+	return s.userWithOutlets(ctx, u.ID)
 }
 
 func nullableActor(id string) any {
@@ -637,20 +719,25 @@ func (s *Service) RevokeUserAccess(ctx context.Context, actorID, userID string) 
 	if err != nil {
 		return User{}, err
 	}
+	shiftRes, err := tx.ExecContext(ctx, `DELETE FROM attendance_shift_staff WHERE user_id = ?`, u.ID)
+	if err != nil {
+		return User{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE attendance_users SET status = ?, updated_at = ? WHERE id = ?`, StatusDisabled, now, u.ID); err != nil {
 		return User{}, err
 	}
 	sessions, _ := sessRes.RowsAffected()
 	outlets, _ := outRes.RowsAffected()
+	shiftsCleared, _ := shiftRes.RowsAffected()
 	if err := auditTx(ctx, tx, actorID, "user.revoke_access", "user", u.ID, map[string]any{
-		"email": u.Email, "role": u.Role, "sessions_revoked": sessions, "outlets_cleared": outlets,
+		"email": u.Email, "role": u.Role, "sessions_revoked": sessions, "outlets_cleared": outlets, "shifts_cleared": shiftsCleared,
 	}); err != nil {
 		return User{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return User{}, err
 	}
-	return s.UserByID(ctx, u.ID)
+	return s.userWithOutlets(ctx, u.ID)
 }
 
 // DeleteUser permanently removes an account that has never attended. A user
@@ -741,19 +828,6 @@ func (s *Service) validOutletIDs(ctx context.Context, ids *[]string) ([]string, 
 	return out, nil
 }
 
-func replaceAssignments(ctx context.Context, tx *sql.Tx, userID string, outletIDs []string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM attendance_outlet_assignments WHERE user_id = ?`, userID); err != nil {
-		return err
-	}
-	for _, oid := range outletIDs {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO attendance_outlet_assignments (user_id, outlet_id) VALUES (?, ?)`, userID, oid); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // ListUsers returns every attendance user, pending first.
 func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+userColumns+` FROM attendance_users
@@ -792,12 +866,12 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	}
 	arows.Close()
 	for i := range users {
-		ids, err := s.userOutlets(ctx, users[i].ID)
+		full, err := s.withOutlets(ctx, users[i])
 		if err != nil {
 			return nil, err
 		}
-		users[i].OutletIDs = ids
-		users[i].HasAttendance = attended[users[i].ID]
+		full.HasAttendance = attended[full.ID]
+		users[i] = full
 	}
 	return users, nil
 }
@@ -870,23 +944,25 @@ func (s *Service) DeleteSession(ctx context.Context, token string) error {
 
 // Outlet is one geofenced photobox outlet with its shift rule.
 type Outlet struct {
-	ID                       string    `json:"id"`
-	Code                     string    `json:"code"`
-	Name                     string    `json:"name"`
-	Address                  string    `json:"address"`
-	Latitude                 float64   `json:"latitude"`
-	Longitude                float64   `json:"longitude"`
-	RadiusMeters             int       `json:"radius_meters"`
-	MaxAccuracyMeters        int       `json:"max_accuracy_meters"`
-	Timezone                 string    `json:"timezone"`
-	ShiftStartTime           string    `json:"shift_start_time"`
-	GraceMinutes             int       `json:"grace_minutes"`
-	CheckinOpenBeforeMinutes int       `json:"checkin_open_before_minutes"`
-	CheckinCloseAfterMinutes int       `json:"checkin_close_after_minutes"`
-	RequireCheckout          bool      `json:"require_checkout"`
-	IsActive                 bool      `json:"is_active"`
-	CreatedAt                time.Time `json:"created_at"`
-	UpdatedAt                time.Time `json:"updated_at"`
+	ID                       string  `json:"id"`
+	Code                     string  `json:"code"`
+	Name                     string  `json:"name"`
+	Address                  string  `json:"address"`
+	Latitude                 float64 `json:"latitude"`
+	Longitude                float64 `json:"longitude"`
+	RadiusMeters             int     `json:"radius_meters"`
+	MaxAccuracyMeters        int     `json:"max_accuracy_meters"`
+	Timezone                 string  `json:"timezone"`
+	ShiftStartTime           string  `json:"shift_start_time"`
+	GraceMinutes             int     `json:"grace_minutes"`
+	CheckinOpenBeforeMinutes int     `json:"checkin_open_before_minutes"`
+	CheckinCloseAfterMinutes int     `json:"checkin_close_after_minutes"`
+	RequireCheckout          bool    `json:"require_checkout"`
+	IsActive                 bool    `json:"is_active"`
+	// Shifts are the outlet's shift list; populated on admin responses.
+	Shifts    []Shift   `json:"shifts,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 const outletColumns = `id, code, name, address, latitude, longitude, radius_meters, max_accuracy_meters, timezone,
@@ -929,6 +1005,10 @@ type OutletInput struct {
 	CheckinCloseAfterMinutes *int     `json:"checkin_close_after_minutes"`
 	RequireCheckout          *bool    `json:"require_checkout"`
 	IsActive                 *bool    `json:"is_active"`
+	// Shifts is honored on create only: the initial shifts for the outlet. An
+	// empty or omitted list derives a default "Shift 1" from the legacy
+	// single-shift fields above (so older clients keep working).
+	Shifts *[]ShiftInput `json:"shifts"`
 }
 
 // DefaultOutlet is the spec's default outlet: 75 m radius, 100 m max GPS
@@ -1044,16 +1124,26 @@ func (s *Service) ListOutlets(ctx context.Context) ([]Outlet, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []Outlet{}
 	for rows.Next() {
 		o, err := scanOutlet(rows)
 		if err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out = append(out, o)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	for i := range out {
+		if err := s.attachShifts(ctx, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // OutletByID loads one outlet.
@@ -1065,16 +1155,66 @@ func (s *Service) OutletByID(ctx context.Context, id string) (Outlet, error) {
 	return o, err
 }
 
-// CreateOutlet validates and inserts an outlet with the spec's defaults for any
-// omitted field.
+// defaultShiftFromLegacy derives the first shift for callers that still send
+// only the old single-shift outlet fields: start = shift_start_time, end =
+// start + checkin_close_after_minutes, grace = grace_minutes.
+func defaultShiftFromLegacy(o Outlet) Shift {
+	startMin, _ := hhmmMinutes(o.ShiftStartTime)
+	endMin := startMin + o.CheckinCloseAfterMinutes
+	if endMin <= startMin {
+		endMin = startMin + 1
+	}
+	if endMin > 23*60+59 {
+		endMin = 23*60 + 59
+	}
+	return Shift{
+		Name: "Shift 1", StartTime: formatHHMM(startMin), EndTime: formatHHMM(endMin),
+		GraceMinutes: o.GraceMinutes, Days: daysFromMask(allDaysMask), IsActive: true,
+	}
+}
+
+// CreateOutlet validates and inserts an outlet with its initial shifts in one
+// transaction. Shifts supplied in `shifts` replace the legacy default.
 func (s *Service) CreateOutlet(ctx context.Context, actorID string, in OutletInput) (Outlet, error) {
 	o := applyOutlet(in, DefaultOutlet())
 	o.ID = newID()
 	if err := s.validateOutlet(o); err != nil {
 		return Outlet{}, err
 	}
+	specs := []Shift{}
+	if in.Shifts != nil && len(*in.Shifts) > 0 {
+		if len(*in.Shifts) > 12 {
+			return Outlet{}, apiErr(400, "SHIFT_LIMIT", "An outlet can have at most 12 shifts.")
+		}
+		seen := map[string]bool{}
+		for _, si := range *in.Shifts {
+			sh := applyShiftInput(Shift{OutletID: o.ID, Days: daysFromMask(allDaysMask), IsActive: true}, si)
+			if err := validateShift(sh, o.CheckinOpenBeforeMinutes); err != nil {
+				return Outlet{}, err
+			}
+			key := strings.ToLower(sh.Name)
+			if seen[key] {
+				return Outlet{}, apiErr(409, "SHIFT_NAME_TAKEN", "Each shift needs its own name.")
+			}
+			seen[key] = true
+			sh.ID = newID()
+			specs = append(specs, sh)
+		}
+	} else {
+		sh := defaultShiftFromLegacy(o)
+		if err := validateShift(sh, o.CheckinOpenBeforeMinutes); err != nil {
+			return Outlet{}, err
+		}
+		sh.ID = newID()
+		specs = append(specs, sh)
+	}
 	now := s.now().Unix()
-	if _, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Outlet{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO attendance_outlets (id, code, name, address, latitude, longitude, radius_meters, max_accuracy_meters,
 			timezone, shift_start_time, grace_minutes, checkin_open_before_minutes, checkin_close_after_minutes,
 			require_checkout, is_active, created_at, updated_at)
@@ -1087,8 +1227,32 @@ func (s *Service) CreateOutlet(ctx context.Context, actorID string, in OutletInp
 		}
 		return Outlet{}, fmt.Errorf("attendance: insert outlet: %w", err)
 	}
-	_ = s.audit(ctx, actorID, "outlet.create", "outlet", o.ID, map[string]any{"code": o.Code, "radius_meters": o.RadiusMeters})
-	return s.OutletByID(ctx, o.ID)
+	names := make([]string, 0, len(specs))
+	for _, sh := range specs {
+		mask, _ := maskFromDays(sh.Days)
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO attendance_shifts (id, outlet_id, name, start_time, end_time, grace_minutes, days_mask, is_active, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			sh.ID, o.ID, sh.Name, sh.StartTime, sh.EndTime, sh.GraceMinutes, mask, boolInt(sh.IsActive), now, now); err != nil {
+			if store.IsConstraint(err) {
+				return Outlet{}, apiErr(409, "SHIFT_NAME_TAKEN", "Each shift needs its own name.")
+			}
+			return Outlet{}, fmt.Errorf("attendance: insert outlet shift: %w", err)
+		}
+		names = append(names, sh.Name)
+	}
+	if err := syncOutletLegacyShift(ctx, tx, o.ID); err != nil {
+		return Outlet{}, err
+	}
+	if err := auditTx(ctx, tx, actorID, "outlet.create", "outlet", o.ID, map[string]any{
+		"code": o.Code, "radius_meters": o.RadiusMeters, "shifts": names,
+	}); err != nil {
+		return Outlet{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Outlet{}, err
+	}
+	return s.outletWithShifts(ctx, o.ID)
 }
 
 // UpdateOutlet applies a partial update, re-validates the whole configuration
@@ -1119,9 +1283,9 @@ func (s *Service) UpdateOutlet(ctx context.Context, actorID, id string, in Outle
 	}
 	_ = s.audit(ctx, actorID, "outlet.update", "outlet", id, map[string]any{
 		"code": next.Code, "radius_meters": next.RadiusMeters, "max_accuracy_meters": next.MaxAccuracyMeters,
-		"shift_start_time": next.ShiftStartTime, "grace_minutes": next.GraceMinutes, "is_active": next.IsActive,
+		"is_active": next.IsActive, "checkin_open_before_minutes": next.CheckinOpenBeforeMinutes,
 	})
-	return s.OutletByID(ctx, id)
+	return s.outletWithShifts(ctx, id)
 }
 
 func boolInt(b bool) int {
@@ -1131,11 +1295,12 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// isAssigned reports whether the user is assigned to the outlet.
+// isAssigned reports whether the user has an active shift at the outlet.
 func (s *Service) isAssigned(ctx context.Context, userID, outletID string) (bool, error) {
 	var one int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT 1 FROM attendance_outlet_assignments WHERE user_id = ? AND outlet_id = ?`, userID, outletID).Scan(&one)
+		`SELECT 1 FROM attendance_shift_staff ss JOIN attendance_shifts s ON s.id = ss.shift_id
+		  WHERE ss.user_id = ? AND s.outlet_id = ? AND s.is_active = 1 LIMIT 1`, userID, outletID).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

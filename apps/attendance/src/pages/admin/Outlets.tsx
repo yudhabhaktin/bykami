@@ -1,11 +1,29 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { api, errMessage, type ListResponse, type Outlet } from "../../api";
+import { api, errMessage, type ListResponse, type Outlet, type Shift } from "../../api";
 
 // MapLibre is ~1 MB and only used on this admin page, so keep it out of the
 // bundle staff phones download on start; it loads when this form mounts.
 const LocationMap = lazy(() =>
   import("../../components/LocationMap").then((m) => ({ default: m.LocationMap })),
 );
+
+const WEEKDAYS: { day: number; label: string }[] = [
+  { day: 1, label: "Sen" },
+  { day: 2, label: "Sel" },
+  { day: 3, label: "Rab" },
+  { day: 4, label: "Kam" },
+  { day: 5, label: "Jum" },
+  { day: 6, label: "Sab" },
+  { day: 7, label: "Min" },
+];
+
+function daysLabel(days: number[]): string {
+  const set = new Set(days);
+  if (set.size === 7) return "Setiap hari";
+  return WEEKDAYS.filter((w) => set.has(w.day))
+    .map((w) => w.label)
+    .join(", ");
+}
 
 interface FormState {
   code: string;
@@ -16,12 +34,16 @@ interface FormState {
   radiusMeters: string;
   maxAccuracyMeters: string;
   timezone: string;
-  shiftStartTime: string;
-  graceMinutes: string;
   openBefore: string;
-  closeAfter: string;
   requireCheckout: boolean;
   isActive: boolean;
+  // First shift, only used when creating an outlet. More shifts are managed
+  // through the "Shift" manager on the outlet row.
+  shiftName: string;
+  shiftStart: string;
+  shiftEnd: string;
+  shiftGrace: string;
+  shiftDays: number[];
 }
 
 const DEFAULT_FORM: FormState = {
@@ -33,16 +55,19 @@ const DEFAULT_FORM: FormState = {
   radiusMeters: "75",
   maxAccuracyMeters: "100",
   timezone: "Asia/Jakarta",
-  shiftStartTime: "11:00",
-  graceMinutes: "0",
   openBefore: "180",
-  closeAfter: "360",
   requireCheckout: false,
   isActive: true,
+  shiftName: "Shift 1",
+  shiftStart: "11:00",
+  shiftEnd: "17:00",
+  shiftGrace: "0",
+  shiftDays: [1, 2, 3, 4, 5, 6, 7],
 };
 
 function fromOutlet(o: Outlet): FormState {
   return {
+    ...DEFAULT_FORM,
     code: o.code,
     name: o.name,
     address: o.address,
@@ -51,12 +76,50 @@ function fromOutlet(o: Outlet): FormState {
     radiusMeters: String(o.radius_meters),
     maxAccuracyMeters: String(o.max_accuracy_meters),
     timezone: o.timezone,
-    shiftStartTime: o.shift_start_time,
-    graceMinutes: String(o.grace_minutes),
     openBefore: String(o.checkin_open_before_minutes),
-    closeAfter: String(o.checkin_close_after_minutes),
     requireCheckout: o.require_checkout,
     isActive: o.is_active,
+  };
+}
+
+interface ShiftFormState {
+  id: string | null;
+  name: string;
+  startTime: string;
+  endTime: string;
+  graceMinutes: string;
+  days: number[];
+  isActive: boolean;
+}
+
+function newShiftDraft(shifts: Shift[]): ShiftFormState {
+  const last = shifts.length ? shifts.reduce((a, b) => (a.end_time >= b.end_time ? a : b)) : null;
+  return {
+    id: null,
+    name: `Shift ${shifts.length + 1}`,
+    startTime: last ? last.end_time : "11:00",
+    endTime: last ? addMinutes(last.end_time, 300) : "17:00",
+    graceMinutes: "0",
+    days: [1, 2, 3, 4, 5, 6, 7],
+    isActive: true,
+  };
+}
+
+function addMinutes(hhmm: string, minutes: number): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  const total = Math.min(23 * 60 + 59, (h || 0) * 60 + (m || 0) + minutes);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function shiftToForm(sh: Shift): ShiftFormState {
+  return {
+    id: sh.id,
+    name: sh.name,
+    startTime: sh.start_time,
+    endTime: sh.end_time,
+    graceMinutes: String(sh.grace_minutes),
+    days: [...sh.days],
+    isActive: sh.is_active,
   };
 }
 
@@ -75,6 +138,12 @@ export function AdminOutlets() {
   const [busy, setBusy] = useState(false);
   const [rowBusy, setRowBusy] = useState<string | null>(null);
 
+  // Shift manager: the outlet whose shifts are open, plus the inline shift
+  // editor (null when just listing that outlet's shifts).
+  const [shiftOutletId, setShiftOutletId] = useState<string | null>(null);
+  const [shiftForm, setShiftForm] = useState<ShiftFormState | null>(null);
+  const [shiftBusy, setShiftBusy] = useState(false);
+
   const load = useCallback(async () => {
     try {
       const data = await api<ListResponse<Outlet>>("/api/v1/admin/outlets");
@@ -89,6 +158,26 @@ export function AdminOutlets() {
   }, [load]);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  const setShift = <K extends keyof ShiftFormState>(key: K, value: ShiftFormState[K]) =>
+    setShiftForm((f) => (f ? { ...f, [key]: value } : f));
+
+  const toggleDay = (target: "form" | "shift", day: number) => {
+    if (target === "form") {
+      setForm((f) => {
+        const has = f.shiftDays.includes(day);
+        const next = has ? f.shiftDays.filter((d) => d !== day) : [...f.shiftDays, day].sort((a, b) => a - b);
+        return { ...f, shiftDays: next };
+      });
+    } else {
+      setShiftForm((f) => {
+        if (!f) return f;
+        const has = f.days.includes(day);
+        const next = has ? f.days.filter((d) => d !== day) : [...f.days, day].sort((a, b) => a - b);
+        return { ...f, days: next };
+      });
+    }
+  };
 
   // One-tap activation from the list: a direct PATCH of is_active, so turning
   // an outlet on or off never depends on editing the whole form and hitting
@@ -116,7 +205,7 @@ export function AdminOutlets() {
     setError(null);
     setSaved(null);
     try {
-      const payload = {
+      const payload: Record<string, unknown> = {
         code: form.code.trim().toUpperCase(),
         name: form.name.trim(),
         address: form.address.trim(),
@@ -125,21 +214,30 @@ export function AdminOutlets() {
         radius_meters: numberField(form.radiusMeters, "Radius"),
         max_accuracy_meters: numberField(form.maxAccuracyMeters, "Akurasi maksimum"),
         timezone: form.timezone.trim(),
-        shift_start_time: form.shiftStartTime.trim(),
-        grace_minutes: numberField(form.graceMinutes, "Toleransi"),
         checkin_open_before_minutes: numberField(form.openBefore, "Buka sebelum"),
-        checkin_close_after_minutes: numberField(form.closeAfter, "Tutup setelah"),
         require_checkout: form.requireCheckout,
         // New outlets are always active; activation afterwards is the row
         // toggle (the edit form checkbox stays as a secondary control).
         is_active: editingId ? form.isActive : true,
       };
+      if (!editingId) {
+        payload.shifts = [
+          {
+            name: form.shiftName.trim(),
+            start_time: form.shiftStart,
+            end_time: form.shiftEnd,
+            grace_minutes: numberField(form.shiftGrace, "Toleransi shift"),
+            days: form.shiftDays,
+            is_active: true,
+          },
+        ];
+      }
       if (editingId) {
         await api<Outlet>(`/api/v1/admin/outlets/${editingId}`, { method: "PATCH", json: payload });
         setSaved(`Outlet ${payload.code} diperbarui.`);
       } else {
         await api<Outlet>("/api/v1/admin/outlets", { method: "POST", json: payload });
-        setSaved(`Outlet ${payload.code} ditambahkan.`);
+        setSaved(`Outlet ${payload.code} ditambahkan dengan shift pertamanya.`);
       }
       setEditingId(null);
       setForm(DEFAULT_FORM);
@@ -148,6 +246,74 @@ export function AdminOutlets() {
       setError(errMessage(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const shiftOutlet = outlets.find((o) => o.id === shiftOutletId) ?? null;
+
+  const saveShift = async () => {
+    if (!shiftOutletId || !shiftForm) return;
+    setShiftBusy(true);
+    setError(null);
+    setSaved(null);
+    try {
+      if (shiftForm.days.length === 0) throw new Error("Pilih minimal satu hari untuk shift.");
+      const payload = {
+        name: shiftForm.name.trim(),
+        start_time: shiftForm.startTime,
+        end_time: shiftForm.endTime,
+        grace_minutes: numberField(shiftForm.graceMinutes, "Toleransi"),
+        days: shiftForm.days,
+        is_active: shiftForm.isActive,
+      };
+      if (shiftForm.id) {
+        await api<Shift>(`/api/v1/admin/shifts/${shiftForm.id}`, { method: "PATCH", json: payload });
+        setSaved(`Shift ${payload.name} diperbarui.`);
+      } else {
+        await api<Shift>(`/api/v1/admin/outlets/${shiftOutletId}/shifts`, { method: "POST", json: payload });
+        setSaved(`Shift ${payload.name} ditambahkan.`);
+      }
+      setShiftForm(null);
+      await load();
+    } catch (e) {
+      setError(errMessage(e));
+    } finally {
+      setShiftBusy(false);
+    }
+  };
+
+  const toggleShiftActive = async (sh: Shift) => {
+    setError(null);
+    setSaved(null);
+    try {
+      const next = await api<Shift>(`/api/v1/admin/shifts/${sh.id}`, {
+        method: "PATCH",
+        json: { is_active: !sh.is_active },
+      });
+      setSaved(`Shift ${next.name} ${next.is_active ? "diaktifkan." : "dinonaktifkan."}`);
+      await load();
+    } catch (e) {
+      setError(errMessage(e));
+    }
+  };
+
+  const deleteShift = async (sh: Shift) => {
+    if (
+      !window.confirm(
+        `Hapus shift ${sh.name}? Shift yang sudah punya riwayat absensi tidak bisa dihapus — nonaktifkan saja.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    setSaved(null);
+    try {
+      await api<{ deleted: boolean }>(`/api/v1/admin/shifts/${sh.id}`, { method: "DELETE" });
+      setSaved(`Shift ${sh.name} dihapus.`);
+      if (shiftForm?.id === sh.id) setShiftForm(null);
+      await load();
+    } catch (e) {
+      setError(errMessage(e));
     }
   };
 
@@ -220,20 +386,8 @@ export function AdminOutlets() {
             />
           </label>
           <label>
-            Shift mulai (HH:MM)
-            <input type="time" value={form.shiftStartTime} onChange={(e) => set("shiftStartTime", e.target.value)} />
-          </label>
-          <label>
-            Toleransi (menit)
-            <input inputMode="numeric" value={form.graceMinutes} onChange={(e) => set("graceMinutes", e.target.value)} />
-          </label>
-          <label>
             Buka sebelum (menit)
             <input inputMode="numeric" value={form.openBefore} onChange={(e) => set("openBefore", e.target.value)} />
-          </label>
-          <label>
-            Tutup setelah (menit)
-            <input inputMode="numeric" value={form.closeAfter} onChange={(e) => set("closeAfter", e.target.value)} />
           </label>
           <label>
             Zona waktu
@@ -258,10 +412,195 @@ export function AdminOutlets() {
             )}
           </div>
         </div>
+
+        {editingId ? (
+          <p className="hint small">
+            Shift dikelola lewat tombol <strong>Shift</strong> di daftar outlet (bisa tambah, ubah, nonaktifkan, atau
+            hapus per shift). “Buka sebelum” berlaku untuk semua shift di outlet ini; absen masuk ditutup saat shift
+            berakhir.
+          </p>
+        ) : (
+          <div className="shift-first">
+            <h3>Shift pertama</h3>
+            <p className="hint small">
+              Setiap outlet punya daftar shift sendiri. Shift pertama langsung dibuat bersama outlet; Anda bisa
+              menambah shift lain sesudahnya lewat tombol <strong>Shift</strong>.
+            </p>
+            <div className="form-grid">
+              <label>
+                Nama shift
+                <input value={form.shiftName} onChange={(e) => set("shiftName", e.target.value)} placeholder="Shift 1" />
+              </label>
+              <label>
+                Mulai
+                <input type="time" value={form.shiftStart} onChange={(e) => set("shiftStart", e.target.value)} />
+              </label>
+              <label>
+                Selesai
+                <input type="time" value={form.shiftEnd} onChange={(e) => set("shiftEnd", e.target.value)} />
+              </label>
+              <label>
+                Toleransi (menit)
+                <input inputMode="numeric" value={form.shiftGrace} onChange={(e) => set("shiftGrace", e.target.value)} />
+              </label>
+              <div className="span-2 checks day-checks">
+                <span className="muted small">Hari berlaku</span>
+                {WEEKDAYS.map((w) => (
+                  <label className="check compact" key={w.day}>
+                    <input
+                      type="checkbox"
+                      checked={form.shiftDays.includes(w.day)}
+                      onChange={() => toggleDay("form", w.day)}
+                    />
+                    {w.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
           {busy ? "Menyimpan…" : editingId ? "Simpan Perubahan" : "Tambah Outlet"}
         </button>
       </section>
+
+      {shiftOutlet && (
+        <section className="card shift-manager">
+          <div className="row between">
+            <div>
+              <p className="eyebrow">Kelola shift</p>
+              <h2>
+                {shiftOutlet.name} <small className="muted">({shiftOutlet.code})</small>
+              </h2>
+            </div>
+            <button
+              type="button"
+              className="btn ghost small-btn"
+              onClick={() => {
+                setShiftOutletId(null);
+                setShiftForm(null);
+              }}
+            >
+              Tutup
+            </button>
+          </div>
+          <p className="hint small">
+            Zona waktu {shiftOutlet.timezone} · buka {shiftOutlet.checkin_open_before_minutes} menit sebelum mulai ·
+            absen masuk ditutup saat shift selesai · toleransi dihitung dari jam mulai tiap shift. Shift yang sudah
+            punya riwayat absensi tidak dapat dihapus (nonaktifkan saja); minimal satu shift aktif harus tersisa.
+          </p>
+
+          <div className="table-wrap">
+            <div className="table shifts-table">
+              <div className="tr th">
+                <span>Nama</span>
+                <span>Hari</span>
+                <span>Jam</span>
+                <span>Toleransi</span>
+                <span>Status</span>
+                <span />
+              </div>
+              {(shiftOutlet.shifts ?? []).map((sh) => (
+                <div className="tr" key={sh.id}>
+                  <span>{sh.name}</span>
+                  <span>{daysLabel(sh.days)}</span>
+                  <span>
+                    {sh.start_time}–{sh.end_time}
+                  </span>
+                  <span>+{sh.grace_minutes} mnt</span>
+                  <span>
+                    <span className={`badge ${sh.is_active ? "ok" : "muted"}`}>{sh.is_active ? "Aktif" : "Nonaktif"}</span>
+                  </span>
+                  <span className="row gap row-actions">
+                    <button
+                      type="button"
+                      className={`btn small-btn ${sh.is_active ? "ghost" : "primary"}`}
+                      onClick={() => void toggleShiftActive(sh)}
+                    >
+                      {sh.is_active ? "Nonaktifkan" : "Aktifkan"}
+                    </button>
+                    <button type="button" className="btn ghost small-btn" onClick={() => setShiftForm(shiftToForm(sh))}>
+                      Ubah
+                    </button>
+                    <button type="button" className="btn ghost small-btn danger" onClick={() => void deleteShift(sh)}>
+                      Hapus
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+          {(shiftOutlet.shifts ?? []).length === 0 && <p className="hint">Belum ada shift di outlet ini.</p>}
+
+          {!shiftForm && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setShiftForm(newShiftDraft(shiftOutlet.shifts ?? []))}
+            >
+              + Tambah shift
+            </button>
+          )}
+
+          {shiftForm && (
+            <div className="shift-editor">
+              <h3>{shiftForm.id ? `Ubah ${shiftForm.name || "shift"}` : "Tambah shift"}</h3>
+              <div className="form-grid">
+                <label>
+                  Nama shift
+                  <input value={shiftForm.name} onChange={(e) => setShift("name", e.target.value)} placeholder="Shift 2" />
+                </label>
+                <label>
+                  Mulai
+                  <input type="time" value={shiftForm.startTime} onChange={(e) => setShift("startTime", e.target.value)} />
+                </label>
+                <label>
+                  Selesai
+                  <input type="time" value={shiftForm.endTime} onChange={(e) => setShift("endTime", e.target.value)} />
+                </label>
+                <label>
+                  Toleransi (menit)
+                  <input
+                    inputMode="numeric"
+                    value={shiftForm.graceMinutes}
+                    onChange={(e) => setShift("graceMinutes", e.target.value)}
+                  />
+                </label>
+                <div className="span-2 checks day-checks">
+                  <span className="muted small">Hari berlaku</span>
+                  {WEEKDAYS.map((w) => (
+                    <label className="check compact" key={w.day}>
+                      <input type="checkbox" checked={shiftForm.days.includes(w.day)} onChange={() => toggleDay("shift", w.day)} />
+                      {w.label}
+                    </label>
+                  ))}
+                </div>
+                {shiftForm.id && (
+                  <div className="checks span-2">
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={shiftForm.isActive}
+                        onChange={(e) => setShift("isActive", e.target.checked)}
+                      />
+                      Shift aktif
+                    </label>
+                  </div>
+                )}
+              </div>
+              <div className="row gap wrap">
+                <button type="button" className="btn primary" onClick={() => void saveShift()} disabled={shiftBusy}>
+                  {shiftBusy ? "Menyimpan…" : "Simpan shift"}
+                </button>
+                <button type="button" className="btn ghost" onClick={() => setShiftForm(null)} disabled={shiftBusy}>
+                  Batal
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="card flush">
         <div className="table-wrap">
@@ -271,7 +610,7 @@ export function AdminOutlets() {
               <span>Nama</span>
               <span>Koordinat</span>
               <span>Radius / akurasi</span>
-              <span>Shift / toleransi</span>
+              <span>Shift</span>
               <span>Status</span>
               <span />
             </div>
@@ -289,7 +628,9 @@ export function AdminOutlets() {
                   {o.radius_meters} m / ±{o.max_accuracy_meters} m
                 </span>
                 <span>
-                  {o.shift_start_time} (+{o.grace_minutes} mnt)
+                  {(o.shifts ?? []).length === 0
+                    ? "Belum ada shift"
+                    : (o.shifts ?? []).map((s) => `${s.name} ${s.start_time}–${s.end_time}`).join(" · ")}
                 </span>
                 <span>
                   <span className={`badge ${o.is_active ? "ok" : "muted"}`}>{o.is_active ? "Aktif" : "Nonaktif"}</span>
@@ -307,8 +648,21 @@ export function AdminOutlets() {
                     type="button"
                     className="btn ghost small-btn"
                     onClick={() => {
+                      setShiftOutletId(o.id);
+                      setShiftForm(null);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                  >
+                    Shift
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost small-btn"
+                    onClick={() => {
                       setEditingId(o.id);
                       setForm(fromOutlet(o));
+                      setShiftOutletId(null);
+                      setShiftForm(null);
                       window.scrollTo({ top: 0, behavior: "smooth" });
                     }}
                   >
