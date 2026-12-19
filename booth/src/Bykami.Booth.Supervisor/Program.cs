@@ -1,5 +1,5 @@
 using Bykami.Booth.Core;
-using Bykami.Booth.Supervisor;
+using Bykami.Booth.Core.Cloud;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -10,6 +10,12 @@ internal static class Program
 {
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["--enroll", ..])
+        {
+            using var handler = new SocketsHttpHandler { AllowAutoRedirect = false };
+            return await EnrollAsync(args, handler, Console.Out, Console.Error);
+        }
+
         if (args.Length > 0 && args[0] == "--self-test")
         {
             try
@@ -39,6 +45,7 @@ internal static class Program
         var options = new SupervisorOptions
         {
             Root = root,
+            InstallRoot = SupervisorOptions.InstalledRoot(),
             ApiBaseUrl = apiBaseUrl,
             AllowedClientRoot = string.IsNullOrWhiteSpace(clientRoot) ? null : clientRoot,
             PipeName = string.IsNullOrWhiteSpace(pipeName) ? SupervisorOptions.DefaultPipeName : pipeName
@@ -64,5 +71,48 @@ internal static class Program
         }
         await host.RunAsync();
         return 0;
+    }
+
+    internal static async Task<int> EnrollAsync(string[] args, HttpMessageHandler handler,
+        TextWriter output, TextWriter error, ICredentialStore? store = null)
+    {
+        try
+        {
+            if (args.Length < 2 || args[1].Trim().Length != 8)
+                throw new ArgumentException();
+            string root = SupervisorOptions.ResolveRoot(args);
+            if (!SupervisorOptions.TryParseApiBaseUrl(DeviceSettings.Load(root).ApiBaseUrl, out var url))
+            {
+                error.WriteLine("Invalid api_base_url in device.json.");
+                return 1;
+            }
+            var options = new SupervisorOptions { Root = root, ApiBaseUrl = url };
+            using var http = new HttpClient(handler, disposeHandler: false);
+            var api = new BoothApiClient(http, new BoothApiOptions
+            {
+                Component = BoothComponent.Supervisor, BaseUrl = url, Version = options.SupervisorVersion
+            });
+            var result = await api.EnrollAsync(args[1].Trim(), SupervisorInfo.Machine(options));
+            var outlet = result.Outlet;
+            (store ?? new DpapiCredentialStore(root)).Save(new BoothCredential(result.BoothId, result.Token,
+                new CredentialOutlet(outlet.Id, outlet.Code, outlet.Timezone), DateTimeOffset.UtcNow));
+            output.WriteLine($"enrolled {result.BoothId} {outlet.Code}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            // Never echo request arguments, response bodies or exception messages.
+            error.WriteLine(ex switch
+            {
+                BoothApiException api when (int)api.StatusCode is 400 or 401 or 404 or 409 or 410 or 422 =>
+                    $"Invalid, expired or spent enrollment code (HTTP {(int)api.StatusCode}). Request a fresh code.",
+                BoothApiException api => $"Enrollment API returned HTTP {(int)api.StatusCode}.",
+                BoothApiTransportException or HttpRequestException or OperationCanceledException =>
+                    "Enrollment failed. Check network access and api_base_url.",
+                ArgumentException => "Expected --enroll <8-character code> [--root <data directory>] and valid outlet details.",
+                _ => "Enrollment failed. Check device.json, API response and credential directory permissions."
+            });
+            return 1;
+        }
     }
 }

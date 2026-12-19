@@ -202,8 +202,8 @@ internal sealed class Updater
                 ? new HttpClient(this.dependencies.DownloadHandler, disposeHandler: false)
                 : new HttpClient());
         configFetcher = new UpdateConfigFetcher(api, logger);
-        updateStatePath = UpdateStateStore.UpdateStatePath(options.Root);
-        versionsDirectory = Path.Combine(options.Root, "versions");
+        updateStatePath = UpdateStateStore.UpdateStatePath(options.UpdateRoot);
+        versionsDirectory = Path.Combine(options.UpdateRoot, "versions");
         keyPem = this.dependencies.ReleasePublicKeyPem ?? ReleaseKeys.ReleasePublicKeyPem;
         selfTestRunner = this.dependencies.SelfTestRunner ?? SelfTestProcess.RunAsync;
         serviceController = this.dependencies.ServiceController ?? new WindowsServiceController();
@@ -448,7 +448,7 @@ internal sealed class Updater
             "Bykami.Booth.Supervisor.exe");
         if (already)
         {
-            UpdateStateStore.WriteCurrentVersion(options.Root, previous);
+            UpdateStateStore.WriteCurrentVersion(options.UpdateRoot, previous);
             try
             {
                 serviceController.ChangeImagePath(previousSupervisor);
@@ -479,7 +479,7 @@ internal sealed class Updater
         };
         UpdateStateStore.Save(updateStatePath, next);
         logger.LogWarning("Rolling back {Version} to {Previous}: {Reason}", badVersion, previous, reason);
-        UpdateStateStore.WriteCurrentVersion(options.Root, previous);
+        UpdateStateStore.WriteCurrentVersion(options.UpdateRoot, previous);
         try
         {
             serviceController.ChangeImagePath(previousSupervisor);
@@ -744,7 +744,7 @@ internal sealed class Updater
         try
         {
             UpdateStateStore.Save(updateStatePath, state);
-            UpdateStateStore.WriteCurrentVersion(options.Root, desired);
+            UpdateStateStore.WriteCurrentVersion(options.UpdateRoot, desired);
 
             UpdateStateStore.Save(updateStatePath, state);
             UpdateLauncherIfNeeded(manifest, desired);
@@ -777,7 +777,7 @@ internal sealed class Updater
 
     private void UpdateLauncherIfNeeded(Manifest manifest, string desired)
     {
-        string rootLauncher = Path.Combine(options.Root, "Bykami.Booth.Launcher.exe");
+        string rootLauncher = Path.Combine(options.UpdateRoot, "Bykami.Booth.Launcher.exe");
         string source = Path.Combine(versionsDirectory, desired, "launcher", "Bykami.Booth.Launcher.exe");
         string? existingHash = File.Exists(rootLauncher) ? Sha256File(rootLauncher) : null;
         if (string.Equals(existingHash, manifest.LauncherSha256, StringComparison.OrdinalIgnoreCase)) return;
@@ -1401,7 +1401,7 @@ internal sealed class Updater
     {
         try
         {
-            return UpdateStateStore.ReadCurrentVersion(options.Root) ?? "";
+            return UpdateStateStore.ReadCurrentVersion(options.UpdateRoot) ?? "";
         }
         catch (InvalidDataException error)
         {
@@ -1414,7 +1414,7 @@ internal sealed class Updater
     {
         try
         {
-            string? pointer = UpdateStateStore.ReadCurrentVersion(options.Root);
+            string? pointer = UpdateStateStore.ReadCurrentVersion(options.UpdateRoot);
             if (pointer is not null) return pointer;
         }
         catch (InvalidDataException error)

@@ -16,6 +16,12 @@ internal static class LauncherRunner
             UseShellExecute = false,
             WorkingDirectory = Path.GetDirectoryName(appPath)!
         };
+        string marker = Path.Combine(root, "state", "data-root");
+        if (!forwardedArgs.Contains("--root") && File.Exists(marker))
+        {
+            startInfo.ArgumentList.Add("--root");
+            startInfo.ArgumentList.Add(File.ReadAllText(marker).Trim());
+        }
         foreach (string arg in forwardedArgs) startInfo.ArgumentList.Add(arg);
         using Process process = Process.Start(startInfo)
             ?? throw new InvalidOperationException($"could not start App: {appPath}");

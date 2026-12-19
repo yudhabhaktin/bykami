@@ -9,6 +9,17 @@ public sealed class SupervisorOptions
     public const string DefaultApiBaseUrl = BoothApiOptions.DefaultBaseUrl;
 
     public string Root { get; init; } = GetDefaultRoot();
+    public string? InstallRoot { get; init; }
+    internal string UpdateRoot => InstallRoot ?? Root;
+
+    internal static string? InstalledRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        return directory.Name.Equals("supervisor", StringComparison.OrdinalIgnoreCase) &&
+            directory.Parent?.Parent?.Name.Equals("versions", StringComparison.OrdinalIgnoreCase) == true
+            ? directory.Parent.Parent.Parent?.FullName : null;
+    }
+
     public Uri ApiBaseUrl { get; init; } = new(DefaultApiBaseUrl);
     public string PipeName { get; init; } = DefaultPipeName;
     public string? AllowedClientRoot { get; init; }
@@ -38,6 +49,11 @@ public sealed class SupervisorOptions
     public static string ResolveRoot(string[] args)
     {
         string? value = Argument(args, "--root");
+        if (value is null && InstalledRoot() is string install)
+        {
+            string marker = Path.Combine(install, "state", "data-root");
+            if (File.Exists(marker)) value = File.ReadAllText(marker).Trim();
+        }
         return Path.GetFullPath(string.IsNullOrWhiteSpace(value) ? GetDefaultRoot() : value);
     }
 
