@@ -5,7 +5,9 @@
 {{if not $v.Version}}<p>Belum ada rilis booth.</p>
 {{else}}
 <section class="card">
-<h2>Rilis stabil {{$v.Version}}</h2>
+{{if eq $v.Channel "pilot"}}<h2>Rilis pilot {{$v.Version}}</h2>
+<p>Belum ada rilis stabil. Rilis ini masih <strong>pilot</strong>: pasang di satu booth dulu, lalu naikkan ke stabil setelah 72 jam tanpa masalah.</p>
+{{else}}<h2>Rilis stabil {{$v.Version}}</h2>{{end}}
 <p>Versi aman minimum {{$v.Minimum}}</p>
 {{if $v.Digest}}<p>SHA-256 ZIP Windows<br><code style="overflow-wrap:anywhere">{{$v.Digest}}</code></p>{{end}}
 {{range $v.Assets}}<p><a href="/booth-install/asset/{{.}}">Unduh {{.}}</a></p>
@@ -14,9 +16,13 @@
 {{if $v.Base}}
 <section class="card">
 <h2>Instalasi di PC booth</h2>
+{{if eq $v.Channel "pilot"}}
+<p>Buka PowerShell sebagai administrator. Perintah instalasi mengunduh paket installer dan tiga berkas rilis pilot (ZIP aplikasi, manifes, tanda tangan) ke satu folder, mengekstrak installer, lalu menjalankan <code>install-booth.ps1</code> dengan <code>-ReleaseDir</code>, <code>-Version</code>, dan kode pendaftaran <code>-EnrollCode</code>. Semua berkas juga bisa diunduh manual dari tautan di atas.</p>
+{{else}}
 <p>Buka PowerShell sebagai administrator. Perintah instalasi mengunduh dan mengekstrak paket installer, lalu menjalankan <code>install-booth.ps1</code> dengan kode pendaftaran <code>-EnrollCode</code>.</p>
+{{end}}
 <p>Untuk WIB, gunakan <code>-TimeZone 'SE Asia Standard Time'</code>. Tambahkan <code>-DryRun</code> di akhir baris yang memanggil skrip untuk melihat rencana instalasi.</p>
-<p>Installer mengambil rilis stabil dari app.bykami.id dan memeriksa tanda tangan manifes dengan kunci publik bawaan.</p>
+<p>Installer {{if eq $v.Channel "pilot"}}memakai berkas pilot dari folder yang diunduh{{else}}mengambil rilis stabil dari app.bykami.id{{end}} dan memeriksa tanda tangan manifes dengan kunci publik bawaan.</p>
 {{if .CanManage}}
 {{if .Fleet.Code}}
 <p>Kode untuk {{.Fleet.ScopeID}} hanya ditampilkan sekali dan berlaku 1 jam.</p>
