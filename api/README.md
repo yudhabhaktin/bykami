@@ -721,3 +721,96 @@ has this shape, with the lowercase SHA-256 of the exact pack bytes.
 The authenticated download wraps `manifest.json`, `manifest.sig` (base64)
 and `pack.zip` in an outer ZIP. Verify the signature and digest before
 loading. Vendor bytes stay in SQLite and out of public releases.
+
+### Session galleries and WhatsApp
+
+These JSON POSTs under `/v1/booth` require the enrolled booth bearer and
+the usual version and component headers. Use opaque session and photo IDs
+of 1–128 ASCII letters, digits, underscores, dots or dashes with no leading
+dot. Never put customer details in IDs. Treat gallery tokens and signed
+URLs as secrets, including in proxy logs.
+
+1. Send `{"session_id":"s1"}` to `/galleries`. The result contains
+   `gallery_id`, `token`, `url` and UTC `expires_at`. Show the returned URL
+   in the delivery QR. Repeating the request preserves the original expiry.
+2. POST the following to `/uploads`. A `gallery_token` can replace
+   `session_id`. Use exactly one. The gallery must already exist.
+
+   ```json
+   {
+     "session_id":"s1","photo_id":"p1","kind":"photo",
+     "sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "bytes":123456,"content_type":"image/jpeg"
+   }
+   ```
+
+   Send only chosen 2048 px EXIF-stripped JPEG derivatives or
+   `clip` / `image/gif` animations, 1 byte through 16 MiB. Never upload
+   originals. Hash the exact upload bytes. SQLite deduplicates by booth
+   and SHA-256. A different gallery, length or kind for that hash gives
+   409 to prevent overwriting another session. Retries return the same
+   `upload_id` and a signed `put_url` with `expires_in` seconds (at most 300).
+3. PUT raw bytes directly to that URL with matching `Content-Length` and
+   `Content-Type`, without the booth bearer. POST `/uploads/{upload_id}/complete`
+   after success. HEAD checks existence and length. A storage failure gives
+   503 and a length mismatch gives 409. Retry completion safely until
+   `state` is `complete`. The API trusts the client for image processing
+   and the digest. HEAD cannot verify EXIF removal, dimensions or SHA-256.
+4. For consenting customers POST
+   `{"session_id":"s1","phone":"081234567890","consent_version":"kiosk-consent-2026-07"}`
+   to `/deliveries`. This can precede uploads and creates the same gallery
+   if needed. The booth attests consent by sending the version. Missing
+   consent version or invalid mobile numbers give 400. The response contains
+   `delivery_id`, `gallery_id` and `state`. Repeating with the same normalized
+   number (62 prefix, digits only) returns the existing row in any state.
+
+Set `GALLERY_BASE_URL` to the public origin (default
+`https://gallery.bykami.id`). Route `/g/` on that host to the API and
+disable caching. The same routes work on the API host. Anyone with the
+link can view `GET /g/{token}`. The Indonesian HTML page can be empty while
+uploads finish. Thumbnails and downloads use `GET /g/{token}/files/{upload_id}`.
+The API streams only complete files from that gallery using internal
+60-second signed GETs so visitors never see storage paths. Unknown links
+and unrelated or pending files give 404. Expired galleries give 410.
+
+#### Private R2 bucket and retention
+
+Set `R2_ENDPOINT` to `https://<account>.r2.cloudflarestorage.com`,
+`R2_BUCKET` to the private bucket name and `R2_ACCESS_KEY_ID` and
+`R2_SECRET_ACCESS_KEY` to bucket-scoped read/write credentials on the API.
+`R2_REGION` defaults to `auto`. The Go standard library signs path-style
+S3 requests with SigV4. Missing storage configuration gives 503 on uploads,
+completion and file access. Keep public bucket access disabled.
+
+In Cloudflare R2 Object Storage, select the bucket, open **Settings**,
+then **Object Lifecycle Rules** → **Add rule**. Name it `booth-30d`, set
+prefix `booth/`, choose object deletion 30 days after creation, enable
+and save. Check the enabled rule covers
+`booth/<booth_id>/<session_id>/<sha256>.jpg` and `.gif`.
+[Cloudflare lifecycle deletion](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
+typically takes up to another 24 hours and can take longer.
+
+Migration 0021 keeps `booth_galleries` and `booth_uploads` metadata for
+idempotency and expired-link responses. Access stops on read 30 days
+after gallery creation even if a file was uploaded later or still exists.
+Startup and hourly cleanup remove expired galleries' `booth_deliveries`
+rows, including phone and consent. Backup copies follow backup retention.
+
+#### Sender and remaining Windows work
+
+Set `WUZAPI_URL` to the private gateway base URL and `WUZAPI_TOKEN` to
+the dedicated number's user token on the API only. Missing either gives
+503 without queuing. The worker polls every two seconds when idle and
+POSTs `Phone` and Indonesian `Body` JSON to `/chat/send/text` with the
+`token` header. A 2xx marks the row sent. Failures retry after 15, 30 and
+60 seconds, then become failed on attempt four. Each request has a
+10-second timeout. A one-minute lease allows crash recovery. A timeout
+or crash after gateway acceptance can produce a duplicate message.
+Logs mask phones and omit upstream bodies. Expired links are skipped.
+
+Stage 4c/6 still needs the Windows derivative and GIF pipeline, delivery
+QR, two initially unticked consent boxes, and the SQLite outbox. Use
+`kiosk-consent-2026-07` until the wording changes. Configure that version
+before enabling delivery. Queue work at session end without blocking Done,
+retry with full jitter (1 second base, 5 minute cap), and defer local
+purge of uploadable files until completion is acknowledged.
