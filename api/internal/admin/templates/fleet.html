@@ -1,5 +1,5 @@
 {{define "fleet-csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
-{{define "fleet-password"}}<label>Kata sandi Anda <input name="password" type="password" autocomplete="current-password" required></label>{{end}}
+{{define "fleet-password"}}{{if .Account.PasswordEnabled}}<label>Kata sandi Anda <input name="password" type="password" autocomplete="current-password" required></label>{{end}}{{if and .Account.GoogleSub .LoginConfigured}}<button type="submit" name="method" value="google" formnovalidate>Konfirmasi dengan Google</button>{{end}}{{end}}
 {{define "fleet-outlets"}}
 <label>Outlet <select name="outlet_id" required>
   <option value="">Pilih outlet</option>
@@ -107,7 +107,7 @@
   <form method="post" action="/booth-settings">{{template "fleet-csrf" .}}
     <input type="hidden" name="scope" value="{{$v.Scope}}"><input type="hidden" name="scope_id" value="{{$v.ScopeID}}">
     <textarea rows="18" name="body" aria-label="Konfigurasi JSON" required>{{$v.Body}}</textarea>
-    {{if .CanManage}}<label>Kata sandi untuk perubahan yang memuat catalog<input type="password" name="password" autocomplete="current-password"></label>{{end}}
+    {{if .CanManage}}{{template "fleet-password" .}}{{end}}
     <button>Terbitkan</button>
   </form>
   <h2>Riwayat versi</h2>{{range $v.History}}<details><summary>v{{.version}} · {{.published}} UTC · {{.published_by}}</summary><pre>{{.body}}</pre></details>{{end}}

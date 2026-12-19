@@ -309,6 +309,10 @@ func (c *Console) registerRoutes(mux routeRegistrar) {
 	// the POST that carries the token.
 	mux.HandleFunc("GET /operators/reauth", c.staffOnly(c.operatorsReauth))
 	mux.HandleFunc("POST /operators/reauth", c.staffOnly(c.operatorsReauth))
+	// The GET that renders a fleet confirmation after a Google
+	// re-authentication. Changes nothing; the action runs only from the
+	// CSRF-protected POST carrying the token, like the operator confirm pages.
+	mux.HandleFunc("GET /fleet-confirm", c.staffOnly(c.fleetConfirm))
 	mux.HandleFunc("GET /operators/add", c.managerOnly(c.operatorsConfirm("add")))
 	mux.HandleFunc("GET /operators/manage", c.managerOnly(c.operatorsConfirm("manage")))
 	mux.HandleFunc("GET /operators/unmanage", c.managerOnly(c.operatorsConfirm("unmanage")))
@@ -1084,6 +1088,11 @@ type reauthGrant struct {
 	action, label string
 	binding       string
 	expires       time.Time
+
+	// Fleet confirmation started from a Google re-authentication: the pending
+	// form values that GET /fleet-confirm re-renders so the CSRF-protected
+	// confirmation POST can carry them onward.
+	path, scope, scopeID, body string
 }
 
 func (c *Console) confirmURL(session [32]byte, action, label, invite string) string {
@@ -1119,6 +1128,37 @@ func (c *Console) mintFleetToken(session [32]byte, binding string) string {
 	}
 	c.reauthTokens[tok] = reauthGrant{session: session, action: "fleet", binding: binding, expires: now.Add(60 * time.Second)}
 	return tok
+}
+
+// mintFleetGoogleToken issues the fleet confirmation grant after the operator
+// re-authenticated with their linked Google account. Unlike the password
+// interstitial, the Google round trip ends on a GET, so the grant also carries
+// the pending form values the confirm page needs to re-render the submission.
+func (c *Console) mintFleetGoogleToken(session [32]byte, binding, action, path, scope, scopeID, body string) string {
+	tok := randomKey()
+	now := time.Now()
+	c.reauthMu.Lock()
+	defer c.reauthMu.Unlock()
+	for k, g := range c.reauthTokens {
+		if !now.Before(g.expires) {
+			delete(c.reauthTokens, k)
+		}
+	}
+	c.reauthTokens[tok] = reauthGrant{session: session, action: "fleet", label: action, binding: binding, path: path, scope: scope, scopeID: scopeID, body: body, expires: now.Add(60 * time.Second)}
+	return tok
+}
+
+// peekFleetGoogle reads a Google-issued fleet grant without consuming it, for
+// the GET that renders the confirmation form. consumeFleetToken deletes it when
+// the CSRF-protected confirmation POST arrives.
+func (c *Console) peekFleetGoogle(tok string, session [32]byte) (reauthGrant, bool) {
+	c.reauthMu.Lock()
+	defer c.reauthMu.Unlock()
+	g, ok := c.reauthTokens[tok]
+	if !ok || !time.Now().Before(g.expires) || g.action != "fleet" || g.binding == "" || g.session != session {
+		return reauthGrant{}, false
+	}
+	return g, true
 }
 
 func (c *Console) consumeReauthToken(r *http.Request) bool {
@@ -1309,6 +1349,7 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 func (c *Console) render(w http.ResponseWriter, r *http.Request, status int, name string, p page) {
 	if p.Operator != "" {
 		cred, _ := c.current(r)
+		p.Account = cred
 		p.Scoped = cred.Scoped
 		if p.Scoped {
 			p.CanManage = false

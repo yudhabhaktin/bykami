@@ -3,6 +3,7 @@ package admin
 import (
 	"crypto/sha256"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -24,6 +25,11 @@ type authState struct {
 	verifier, purpose, action, label, invite string
 	session                                  [32]byte
 	expires                                  time.Time
+
+	// Fleet confirmation started from a console form: the confirmation binding
+	// and the pending form values the GET confirm page re-renders after the
+	// Google round trip.
+	binding, path, scope, scopeID, body string
 }
 
 func sessionDigest(r *http.Request) [32]byte {
@@ -126,13 +132,21 @@ func (c *Console) authCallback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if s.purpose == "reauth" {
+	switch s.purpose {
+	case "reauth":
 		if !cred.CanManage || cred.GoogleSub != g.Sub {
 			c.authRefused(w, r, "identity_mismatch")
 			return
 		}
 		next = c.confirmURL(s.session, s.action, s.label, s.invite)
-	} else {
+	case "fleet":
+		if !cred.CanManage || cred.GoogleSub != g.Sub {
+			c.authRefused(w, r, "identity_mismatch")
+			return
+		}
+		tok := c.mintFleetGoogleToken(s.session, s.binding, s.label, s.path, s.scope, s.scopeID, s.body)
+		next = "/fleet-confirm?" + url.Values{"reauth": {tok}}.Encode()
+	default:
 		u, active, err := c.Attendance.AdminForGoogle(ctx, g)
 		if err != nil {
 			c.authRefused(w, r, "attendance")
