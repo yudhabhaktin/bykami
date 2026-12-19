@@ -297,12 +297,14 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// This combined mux is what a request with no recognised hostname gets:
 	// localhost, the deploy's health probe, `astro dev`. Public traffic arrives
 	// under one of the two names and is split between them — see host.go.
-	consoleHandler := console.Handler()
+
 	// The attendance PWA + API for absensi.bykami.id. It knows nothing about the
 	// console or the platform API; the host switch below is the only place the
 	// three surfaces meet.
 	attendanceSvc := newAttendanceService(db, dsn, log)
 	attendanceHandler := attendanceSvc.Handler()
+	console.ConfigureFleet(fleet, attendanceSvc)
+	consoleHandler := console.Handler()
 
 	root := http.NewServeMux()
 	root.Handle("/", consoleHandler)

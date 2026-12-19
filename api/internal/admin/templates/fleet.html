@@ -1,0 +1,144 @@
+{{define "fleet-csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+{{define "fleet-password"}}<label>Kata sandi Anda <input name="password" type="password" autocomplete="current-password" required></label>{{end}}
+{{define "fleet-outlets"}}
+<label>Outlet <select name="outlet_id" required>
+  <option value="">Pilih outlet</option>
+  {{range .Fleet.Outlets}}{{if .IsActive}}<option value="{{.ID}}" {{if eq $.Fleet.Booth.outlet_id .ID}}selected{{end}}>{{.Name}} · {{.Code}}</option>{{end}}{{end}}
+</select></label>
+<label>Lokasi <input name="placement" value="{{.Fleet.Booth.placement}}" placeholder="Lantai 2"></label>
+{{end}}
+
+{{define "fleet.html"}}
+{{template "head" .}}
+{{$v := .Fleet}}{{$b := $v.Booth}}
+<header class="page-head">
+  <h1>{{.Title}}</h1>
+  <nav class="fleet-links"><a href="/booths">Semua booth</a><a href="/booth-settings">Konfigurasi</a>
+  {{if .CanManage}}<a href="/outlets">Outlet</a><a href="/booth-releases">Rilis</a><a href="/booth-vendor">Paket vendor</a>{{end}}</nav>
+</header>
+<style>
+.fleet-links,.fleet form{display:flex;gap:1rem;align-items:end;flex-wrap:wrap}
+.fleet .card,.fleet details,.fleet form{margin-block:1rem}
+.fleet label{display:grid;gap:.35rem;max-width:100%}
+.fleet textarea,.fleet pre{box-sizing:border-box;width:100%;font:14px/1.5 monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+.fleet .scroll{overflow:auto}.fleet summary{cursor:pointer;font-weight:600}
+.fleet code{overflow-wrap:anywhere}.fleet .warn{color:#932c17}
+</style>
+<div class="fleet">
+{{template "messages" .}}
+{{if eq $v.Mode "code"}}
+  <div class="card"><p>Kode ini hanya tampil sekali. Berlaku 60 menit untuk satu pendaftaran.</p>
+  <h2><code>{{$v.Code}}</code></h2><a href="/booths/{{$v.ScopeID}}">Kembali ke booth</a></div>
+{{else if eq $v.Mode "confirm"}}
+  <div class="card"><h2>{{.ConfirmAction}}</h2><p>{{.ReauthTarget}} {{$v.Scope}} {{$v.ScopeID}}</p>
+  <p>Konfirmasi dalam 60 detik.</p>
+  <form method="post" action="{{.ReauthTarget}}" {{if eq .ReauthTarget "/booth-vendor"}}enctype="multipart/form-data"{{end}}>
+    {{template "fleet-csrf" .}}<input type="hidden" name="reauth" value="{{.ReauthToken}}">
+    {{if $v.Scope}}<input type="hidden" name="scope" value="{{$v.Scope}}"><input type="hidden" name="scope_id" value="{{$v.ScopeID}}">
+    <textarea readonly rows="14" name="body">{{$v.Body}}</textarea>{{end}}
+    {{if eq .ReauthTarget "/booth-vendor"}}
+      <label>Manifest JSON <input type="file" name="manifest" required></label>
+      <label>Tanda tangan <input type="file" name="signature" required></label>
+      <label>Paket ZIP · maks. 64 MiB <input type="file" name="pack" required></label>
+    {{end}}
+    <button>Konfirmasi</button>
+  </form></div>
+{{else if eq $v.Mode "list"}}
+  {{if .CanManage}}<details class="card"><summary>Tambah booth</summary>
+    <form method="post" action="/booths">{{template "fleet-csrf" .}}
+      <label>Nama <input name="name" required maxlength="128"></label>{{template "fleet-outlets" .}}<button>Buat booth</button>
+    </form></details>{{end}}
+  <div class="scroll"><table><thead><tr><th>Booth</th><th>Status</th><th>Aplikasi</th><th>Konfigurasi</th><th>Pembaruan</th><th>Perangkat</th><th>Kertas</th></tr></thead>
+  <tbody>{{range $v.Booths}}<tr>
+    <td><a href="/booths/{{.id}}">{{.name}}</a><br>{{.outlet}} · {{.placement}}</td>
+    <td>{{if .revoked}}Dicabut{{else if .online}}Online{{else}}Offline{{end}}
+      {{if or .attention (not .online)}}<strong class="warn">Periksa</strong>{{end}}</td>
+    <td>{{.app}} {{.version}}</td><td>{{or .applied "–"}} / {{.desired}}</td><td>{{.updating}}</td>
+    <td>{{.devices}}</td><td>{{.sheets}}</td>
+  </tr>{{else}}<tr><td colspan="7">Belum ada booth.</td></tr>{{end}}</tbody></table></div>
+{{else if eq $v.Mode "detail"}}
+  <div class="card">
+  <h2>{{$b.outlet}} · {{$b.placement}}</h2>
+  <p>{{if $b.revoked}}Akses dicabut{{else if $b.online}}Online{{else}}Offline{{end}} · {{$b.app}} {{$b.version}} · {{$b.updating}} · {{$b.devices}}</p>
+  <p>Terakhir (UTC) · heartbeat {{$b.seen}} · supervisor {{$b.supervisor_seen}} · app {{$b.app_seen}}</p>
+  <p><a href="/booth-settings?scope=booth&amp;scope_id={{$b.id}}">Konfigurasi</a> · diterapkan {{or $b.applied "–"}} · tertunda {{or $b.pending "–"}} · target {{$b.desired}}</p>
+  <details><summary>Inventaris</summary><pre>{{$b.inventory}}</pre></details>
+  <details><summary>Heartbeat, binding dan pengaturan lokal</summary><pre>{{$b.heartbeat}}</pre></details>
+  </div>
+  {{if not $b.revoked}}
+  <h2>Perintah</h2>
+  <form method="post" action="/booths/{{$b.id}}/commands">{{template "fleet-csrf" .}}
+    <label>Perintah berlaku satu jam<select name="kind"><option>reload_config</option><option>resync_frames</option><option>doctor</option><option>collect_diagnostics</option><option>restart_app</option>
+    {{if .CanManage}}<option>clear_cache</option><option>reboot</option>{{end}}</select></label>
+    {{if .CanManage}}<label>Paksa tanpa menunggu idle <input type="checkbox" name="force" value="yes"></label>{{end}}<button>Kirim</button>
+  </form>
+  {{if .CanManage}}
+  <details class="card"><summary>Lokasi, driver dan versi</summary>
+    <form method="post" action="/booths/{{$b.id}}/outlet">{{template "fleet-csrf" .}}{{template "fleet-outlets" .}}<button>Simpan lokasi</button></form>
+    <form method="post" action="/booths/{{$b.id}}/devices">{{template "fleet-csrf" .}}
+      <label>Driver per peran (JSON)<input name="drivers" value="{{$v.Drivers}}" placeholder='{"camera":"canon-edsdk"}'></label><button>Terbitkan driver</button>
+    </form>
+    <form method="post" action="/booths/{{$b.id}}/release">{{template "fleet-csrf" .}}
+      <label>Kanal<select name="channel"><option>stable</option><option {{if eq $b.channel "pilot"}}selected{{end}}>pilot</option></select></label>
+      <label>Sematkan versi<select name="pin"><option value="">Ikuti kanal</option>
+      {{range $v.Releases}}<option {{if eq $b.pin .version}}selected{{end}}>{{.version}}</option>{{end}}</select></label><button>Simpan versi</button>
+    </form>
+  </details>
+  <details class="card"><summary>Pendaftaran dan akses</summary>
+    <p>Pendaftaran baru mengganti token lama. Pencabutan akses bersifat permanen.</p>
+    <form method="post" action="/booths/{{$b.id}}/enroll">{{template "fleet-csrf" .}}{{template "fleet-password" .}}<button>Buat kode</button></form>
+    <form method="post" action="/booths/{{$b.id}}/revoke">{{template "fleet-csrf" .}}{{template "fleet-password" .}}<button>Cabut akses</button></form>
+  </details>{{end}}{{end}}
+  <h2>Riwayat perintah dan diagnostik</h2>
+  {{range $v.Commands}}<p>{{.created}} UTC · {{.created_by}} · {{.kind}} {{.args}} · {{.status}} {{.detail}}
+    {{if .download}}<a href="/booth-diagnostics/{{.download}}">Unduh diagnostik</a>{{end}}</p>{{else}}<p>Belum ada perintah.</p>{{end}}
+  <details><summary>50 peristiwa terakhir</summary>{{range $v.Events}}<p>{{.at}} · {{.kind}} <code>{{.data}}</code></p>{{end}}</details>
+{{else if eq $v.Mode "settings"}}
+  <div class="card"><nav class="fleet-links"><a href="/booth-settings">Global</a>
+  {{range $v.Outlets}}<a href="/booth-settings?scope=outlet&amp;scope_id={{.ID}}">Outlet {{.Name}}</a>{{end}}
+  {{range $v.Booths}}<a href="/booth-settings?scope=booth&amp;scope_id={{.id}}">Booth {{.name}}</a>{{end}}</nav></div>
+  <h2>{{$v.Scope}} · {{$v.ScopeID}} · versi {{$v.Version}}</h2>
+  <p>Masukkan perubahan JSON. Kunci utama yang tidak dikirim tetap sama. Gunakan null untuk kembali ke nilai induk di outlet atau booth.</p>
+  {{if not .CanManage}}<p>Staf dapat mengubah texts, opening_hours, closed_dates dan open_override.</p>{{end}}
+  <form method="post" action="/booth-settings">{{template "fleet-csrf" .}}
+    <input type="hidden" name="scope" value="{{$v.Scope}}"><input type="hidden" name="scope_id" value="{{$v.ScopeID}}">
+    <textarea rows="18" name="body" aria-label="Konfigurasi JSON" required>{{$v.Body}}</textarea>
+    {{if .CanManage}}<label>Kata sandi untuk perubahan yang memuat catalog<input type="password" name="password" autocomplete="current-password"></label>{{end}}
+    <button>Terbitkan</button>
+  </form>
+  <h2>Riwayat versi</h2>{{range $v.History}}<p>v{{.version}} · {{.published}} UTC · {{.published_by}}</p>{{end}}
+{{else if eq $v.Mode "releases"}}
+  <form method="post" action="/booth-releases/refresh">{{template "fleet-csrf" .}}<button>Periksa GitHub</button></form>
+  <p>Pilih satu booth pilot di halaman booth. Tunggu 72 jam tanpa masalah sebelum memindahkan rilis ke stable.</p>
+  {{range $v.Releases}}<div class="card"><h2>{{.tag}} · {{or .channels "Tanpa kanal"}}</h2>
+  <p>Terverifikasi {{.verified}} UTC · batas aman {{.minimum}} {{if .pilot}}· pilot sejak {{.pilot}} UTC{{end}}</p>
+  <details><summary>Catatan rilis</summary><pre>{{.notes}}</pre></details>
+  <form method="post" action="/booth-releases/{{.version}}/channel">{{template "fleet-csrf" $}}
+    <button name="channel" value="pilot">Tetapkan pilot</button>
+    <label>Pilot bersih 72 jam<input type="checkbox" name="clean" value="yes"></label><button name="channel" value="stable">Tetapkan stable</button>
+  </form></div>{{else}}<p>Belum ada rilis terverifikasi.</p>{{end}}
+{{else if eq $v.Mode "vendor"}}
+  <form method="post" action="/booth-vendor">{{template "fleet-csrf" .}}{{template "fleet-password" .}}<button>Siapkan unggahan</button></form>
+  {{range $v.Packs}}<div class="card"><h2>{{.name}} · {{.version}}</h2><p>{{.uploaded_by}} · {{.uploaded}} UTC</p><code>{{.sha256}}</code></div>{{end}}
+{{else if eq $v.Mode "outlets"}}
+  <p>Perubahan juga berlaku di Absensi. Nonaktifkan outlet yang memiliki riwayat.</p>
+  <details class="card"><summary>Tambah outlet</summary>
+  <form method="post" action="/outlets">{{template "fleet-csrf" .}}
+    <label>Kode<input name="code" pattern="[a-z0-9][a-z0-9\-]{1,31}" required></label><label>Nama<input name="name" required></label>
+    <label>Alamat<input name="address"></label><label>Zona waktu<input name="timezone" value="Asia/Jakarta" required></label>
+    <label>Lintang<input type="number" step="any" name="latitude" required></label><label>Bujur<input type="number" step="any" name="longitude" required></label>
+    <label>Aktif<input type="checkbox" name="active" value="yes" checked></label><button>Buat outlet</button>
+  </form></details>
+  {{range $v.Outlets}}<details class="card"><summary>{{.Name}} · {{.Code}} · {{.Timezone}} {{if not .IsActive}}· Nonaktif{{end}}</summary>
+  <form method="post" action="/outlets/{{.ID}}">{{template "fleet-csrf" $}}
+    <label>Kode<input name="code" value="{{.Code}}" required></label><label>Nama<input name="name" value="{{.Name}}" required></label>
+    <label>Alamat<input name="address" value="{{.Address}}"></label><label>Zona waktu<input name="timezone" value="{{.Timezone}}" required></label>
+    <label>Lintang<input type="number" step="any" name="latitude" value="{{.Latitude}}" required></label><label>Bujur<input type="number" step="any" name="longitude" value="{{.Longitude}}" required></label>
+    <label>Aktif<input type="checkbox" name="active" value="yes" {{if .IsActive}}checked{{end}}></label><button>Simpan</button>
+  </form>
+  <form method="post" action="/outlets/{{.ID}}/delete">{{template "fleet-csrf" $}}<label>Hapus outlet dan shift bawaan<input type="checkbox" name="confirm" value="yes" required></label><button>Hapus</button></form>
+  </details>{{end}}
+{{end}}
+</div>
+{{template "foot" .}}
+{{end}}

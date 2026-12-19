@@ -52,7 +52,9 @@ import (
 	"time"
 
 	"github.com/bhaktiyudha/bykami/api/internal/adminauth"
+	"github.com/bhaktiyudha/bykami/api/internal/attendance"
 	"github.com/bhaktiyudha/bykami/api/internal/booking"
+	"github.com/bhaktiyudha/bykami/api/internal/booths"
 	"github.com/bhaktiyudha/bykami/api/internal/frames"
 	"github.com/bhaktiyudha/bykami/api/internal/gcal"
 	"github.com/bhaktiyudha/bykami/api/internal/identity"
@@ -96,6 +98,8 @@ const sessionCookie = "__Host-bykami-admin"
 var verticals = []string{"studio", "booth", "dimsamcong"}
 
 type Console struct {
+	fleet    *booths.Fleet
+	outlets  *attendance.Service
 	identity *identity.Service
 	loyalty  *loyalty.Ledger
 	// members is the studio's stamp card: the paper card as a view over the
@@ -197,6 +201,9 @@ func New(ident *identity.Service, ledger *loyalty.Ledger, members *membership.Se
 // what answers for any path the API does not claim.
 func (c *Console) Handler() http.Handler {
 	mux := http.NewServeMux()
+	if c.fleet != nil {
+		c.fleetRoutes(mux)
+	}
 	mux.HandleFunc("GET /{$}", c.index)
 	mux.HandleFunc("POST /login", c.login)
 	mux.HandleFunc("POST /logout", c.logout)
@@ -306,6 +313,7 @@ func brandAsset(name, mime string) http.Handler {
 // view: the shared chrome needs the same three fields on every page, and
 // keeping them in separate types means remembering to populate them separately.
 type page struct {
+	Fleet     fleetView
 	Title     string
 	Operator  string
 	CanManage bool
@@ -936,7 +944,8 @@ func (c *Console) operatorsConfirm(action string) staffHandler {
 	}
 }
 
-func (c *Console) mintReauthToken() string {
+func (c *Console) mintReauthToken() string { return c.mintBoundToken("") }
+func (c *Console) mintBoundToken(binding string) string {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		panic("admin: entropy unavailable: " + err.Error())
@@ -952,12 +961,18 @@ func (c *Console) mintReauthToken() string {
 			delete(c.reauthTokens, k)
 		}
 	}
-	c.reauthTokens[tok] = now.Add(60 * time.Second)
+	c.reauthTokens[binding+tok] = now.Add(60 * time.Second)
 	c.reauthMu.Unlock()
 	return tok
 }
 
 func (c *Console) consumeReauthToken(tok string) bool {
+	if len(tok) != 16 {
+		return false
+	}
+	return c.consumeBoundToken(tok)
+}
+func (c *Console) consumeBoundToken(tok string) bool {
 	c.reauthMu.Lock()
 	defer c.reauthMu.Unlock()
 	exp, ok := c.reauthTokens[tok]
@@ -1109,6 +1124,8 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 		return "stamps", "shell--wide", false
 	case "bookings.html":
 		return "bookings", "shell--wide", false
+	case "fleet.html":
+		return "booths", "shell--wide", false
 	case "frames.html":
 		return "frames", "shell--wide", false
 	case "operators.html":
