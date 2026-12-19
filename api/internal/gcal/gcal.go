@@ -254,6 +254,104 @@ func (c *Client) FreeBusy(ctx context.Context, calendarID string, from, to time.
 	return out2, nil
 }
 
+// EventRange is one opaque event on a calendar, kept distinct from a free/busy
+// Range because a shared account calendar needs the event id: the worker drops
+// app-mirrored booking events by id so one room's booking does not block its
+// siblings, while manual owner blocks stay.
+type EventRange struct {
+	ID       string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
+// ListEvents lists the opaque owner events on a calendar in [from, to).
+//
+// Free/busy merges overlapping events into anonymous ranges, which is the wrong
+// shape for a calendar shared by several rooms: there is no way to tell an
+// app-mirrored booking from a manual block, and a manual block overlapping a
+// booking is lost in the merge. Listing occurrences gives each event its own
+// range and id. Transparent and cancelled events are skipped; recurring events
+// are expanded by singleEvents. All-day dates are interpreted in WIB (UTC+7, no
+// DST), the studio's timezone, because Google sends dates without a zone.
+func (c *Client) ListEvents(ctx context.Context, calendarID string, from, to time.Time) ([]EventRange, error) {
+	const maxPages = 20
+	var out []EventRange
+	pageToken := ""
+	for page := 0; page < maxPages; page++ {
+		q := url.Values{}
+		q.Set("singleEvents", "true")
+		q.Set("showDeleted", "false")
+		q.Set("orderBy", "startTime")
+		q.Set("timeMin", from.UTC().Format(time.RFC3339))
+		q.Set("timeMax", to.UTC().Format(time.RFC3339))
+		q.Set("maxResults", "2500")
+		if pageToken != "" {
+			q.Set("pageToken", pageToken)
+		}
+
+		var body struct {
+			NextPageToken string `json:"nextPageToken"`
+			Items         []struct {
+				ID           string `json:"id"`
+				Status       string `json:"status"`
+				Transparency string `json:"transparency"`
+				Start        struct {
+					DateTime string `json:"dateTime"`
+					Date     string `json:"date"`
+				} `json:"start"`
+				End struct {
+					DateTime string `json:"dateTime"`
+					Date     string `json:"date"`
+				} `json:"end"`
+			} `json:"items"`
+		}
+		path := "/calendars/" + url.PathEscape(calendarID) + "/events?" + q.Encode()
+		if err := c.do(ctx, http.MethodGet, path, nil, &body); err != nil {
+			return nil, err
+		}
+		for _, it := range body.Items {
+			if it.ID == "" || strings.EqualFold(it.Status, "cancelled") ||
+				strings.EqualFold(it.Transparency, "transparent") {
+				continue
+			}
+			start, errStart := listedEventTime(it.Start.DateTime, it.Start.Date)
+			end, errEnd := listedEventTime(it.End.DateTime, it.End.Date)
+			if errStart != nil || errEnd != nil {
+				// One malformed occurrence must not black out the whole poll.
+				continue
+			}
+			if !end.After(start) {
+				continue
+			}
+			out = append(out, EventRange{ID: it.ID, StartsAt: start, EndsAt: end})
+		}
+		if body.NextPageToken == "" {
+			break
+		}
+		pageToken = body.NextPageToken
+	}
+	return out, nil
+}
+
+func listedEventTime(dateTime, date string) (time.Time, error) {
+	if dateTime != "" {
+		t, err := time.Parse(time.RFC3339, dateTime)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return t.UTC(), nil
+	}
+	if date != "" {
+		z := time.FixedZone("WIB", 7*60*60)
+		t, err := time.ParseInLocation("2006-01-02", date, z)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return t.UTC(), nil
+	}
+	return time.Time{}, errors.New("gcal: event has neither dateTime nor date")
+}
+
 // Insert writes an event and returns its id.
 func (c *Client) Insert(ctx context.Context, calendarID string, e Event) (string, error) {
 	body := map[string]any{

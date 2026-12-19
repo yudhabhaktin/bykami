@@ -143,7 +143,7 @@ func TestBookingCalendarShowsEveryRoomWithColourAndLegend(t *testing.T) {
 	}
 }
 
-func TestBookingCalendarShowsClosuresAndHidesBusyAlreadyOnTheLane(t *testing.T) {
+func TestBookingCalendarShowsClosuresAndMarksOverlappingManualBusy(t *testing.T) {
 	f := newFixture(t)
 	seedCalendarCatalogue(t, f)
 	desk := booking.New(f.db, 0)
@@ -203,20 +203,22 @@ func TestBookingCalendarShowsClosuresAndHidesBusyAlreadyOnTheLane(t *testing.T) 
 		t.Error("closure label still uses old wording")
 	}
 
-	// Busy ranges are residual owner time: 13–14 free stays; 14–15 loses the
-	// booking's reserved 14:00–14:30 slot, leaving 14:30–15:00; 12–12:30 is
-	// wholly inside the closure and disappears.
+	// Cached Google ranges are manual owner blocks now (the worker drops
+	// app-mirrored events by id), so the adjacent 13–14 and 14–15 ranges merge
+	// and stay whole; 12–12:30 is wholly inside the closure and disappears. The
+	// Y2K booking overlapping the manual block is outlined as a conflict rather
+	// than hidden.
 	re := regexp.MustCompile(`title="Sibuk · Google · Studio, semua ruang Y2K, SPF, ([^"]+) WIB"`)
 	match := re.FindAllStringSubmatch(body, -1)
 	got := map[string]bool{}
 	for _, m := range match {
 		got[m[1]] = true
 	}
-	if !got["13:00–14:00"] || !got["14:30–15:00"] {
-		t.Errorf("busy blocks after subtraction = %v, want 13:00–14:00 and 14:30–15:00", got)
+	if !got["13:00–15:00"] || len(got) != 1 {
+		t.Errorf("group busy blocks = %v, want one merged 13:00–15:00 manual block", got)
 	}
-	if got["14:00–14:30"] || got["12:00–12:30"] || len(got) != 2 {
-		t.Errorf("busy blocks include ranges already shown as booking/closure: %v", got)
+	if !strings.Contains(body, "cal-event is-conflict") || !strings.Contains(body, "bentrok google") {
+		t.Error("booking overlapping the shared manual block is not marked as a conflict")
 	}
 
 	// Cancelled bookings stay off the occupancy grid but in Daftar.
@@ -305,8 +307,10 @@ func TestBookingCalendarGroupsRoomsBySharedAccountCalendar(t *testing.T) {
 	desk := booking.New(f.db, 0)
 
 	// Y2K has a booking at 14:00 (reserving 14:00–14:30). Its sibling on the
-	// same account, Self photo, holds the account's busy cache for the day. The
-	// one shared Studio busy layer must subtract Y2K's reserved slot once.
+	// same account, Self photo, holds the account's manual busy cache for the
+	// day, including an overlap at 14:00–15:00. The shared Studio busy layer is
+	// drawn once across both lanes and the overlapping booking becomes a
+	// conflict rather than the manual block disappearing.
 	bookCalendar(t, f, "photobox-y2k", "Rina Wulandari", day, "")
 	busy := []booking.Busy{
 		{StartsAt: from.Add(13 * time.Hour), EndsAt: from.Add(13*time.Hour + 30*time.Minute)},
@@ -340,18 +344,16 @@ func TestBookingCalendarGroupsRoomsBySharedAccountCalendar(t *testing.T) {
 		`title="boothbykami@gmail.com"`, `title="kamistudiobykami@gmail.com"`,
 		`class="cal-legend-group-name">Booth`, `class="cal-legend-group-name">Studio`,
 		`title="Sibuk · Google · Studio, semua ruang Y2K, SPF, 13:00–13:30 WIB"`,
-		`title="Sibuk · Google · Studio, semua ruang Y2K, SPF, 14:30–15:00 WIB"`,
+		`title="Sibuk · Google · Studio, semua ruang Y2K, SPF, 14:00–15:00 WIB"`,
 		"semua ruang di akun",
+		"cal-event is-conflict", "bentrok google",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("grouped calendar does not show %q", want)
 		}
 	}
 	if got := strings.Count(body, `class="cal-busy cal-busy-group"`); got != 2 {
-		t.Errorf("group busy bands = %d, want 2 (one residual per span, not one per lane)", got)
-	}
-	if strings.Contains(body, "14:00–14:30 WIB") {
-		t.Error("shared busy layer still covers the booking's reserved slot")
+		t.Errorf("group busy bands = %d, want 2 spans (13:00–13:30 and 14:00–15:00) across the studio lanes, not one per lane", got)
 	}
 	if strings.Contains(body, `Sibuk · Google · Booth, semua ruang`) {
 		t.Error("booth group has busy time even though only the studio account's cache held ranges")
@@ -360,7 +362,7 @@ func TestBookingCalendarGroupsRoomsBySharedAccountCalendar(t *testing.T) {
 	// Mobile agenda: one shared busy card per range carrying both room codes,
 	// and bookings carry their group name as a kicker.
 	if got := strings.Count(body, `agenda-chips">Y2K · SPF`); got != 2 {
-		t.Errorf("shared busy agenda chips = %d, want 2", got)
+		t.Errorf("shared busy agenda chips = %d, want 2 shared busy cards", got)
 	}
 	if !strings.Contains(body, `agenda-group-name">Studio`) {
 		t.Error("agenda booking card does not carry the Studio group kicker")

@@ -700,7 +700,6 @@ func buildCalendarDay(
 		byRoom[idx] = append(byRoom[idx], b)
 	}
 
-	occupancyByGroup := map[string][]minuteSpan{}
 	rawBusyByRoom := make([][]minuteSpan, len(rooms))
 	for _, br := range busy {
 		idx, ok := roomByID[br.ResourceID]
@@ -737,7 +736,6 @@ func buildCalendarDay(
 			}, open, shut)
 			if occOK {
 				occupancyCuts = append(occupancyCuts, occSpan)
-				occupancyByGroup[room.GroupKey] = append(occupancyByGroup[room.GroupKey], occSpan)
 			}
 			sess := minuteSpan{
 				start: minutesFrom(base, b.StartsAt),
@@ -835,11 +833,13 @@ func buildCalendarDay(
 
 	}
 
-	// Shared-calendar Google busy: collect every room's cached ranges in the
-	// group, then remove the whole reserved slot of every confirmed booking on
-	// any room in that group (mirrored sibling events are not extra busy time),
-	// plus breaks and whole-studio closures. What remains is account-level owner
-	// time and is drawn once across the calendar's lanes.
+	// Shared-calendar Google busy: the worker caches only manual owner blocks
+	// (it drops every app-mirrored booking event by id), so a group's cached
+	// ranges already mean "busy for every room on this account". Merge them once
+	// across the group's lanes and draw a single band; bookings are drawn in
+	// their own lanes, and a manual block overlapping one shows as a conflict
+	// instead of being subtracted away. Breaks and whole-studio closures still
+	// hide busy inside their own bands.
 	rawBusyByGroup := map[string][]minuteSpan{}
 	for idx := range rooms {
 		key := rooms[idx].GroupKey
@@ -855,10 +855,9 @@ func buildCalendarDay(
 			LaneCount: len(plan.roomIdx),
 			Flex:      template.CSS(fmt.Sprintf("flex:%d 1 0", len(plan.roomIdx))),
 		}
-		cuts := make([]minuteSpan, 0, len(breakSpans)+len(allClosureSpans)+len(occupancyByGroup[g.Key]))
+		cuts := make([]minuteSpan, 0, len(breakSpans)+len(allClosureSpans))
 		cuts = append(cuts, breakSpans...)
 		cuts = append(cuts, allClosureSpans...)
-		cuts = append(cuts, occupancyByGroup[g.Key]...)
 		codes := make([]string, 0, len(plan.roomIdx))
 		for _, idx := range plan.roomIdx {
 			codes = append(codes, rooms[idx].Code)

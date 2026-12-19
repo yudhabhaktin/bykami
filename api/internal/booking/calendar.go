@@ -94,6 +94,31 @@ func (d *Desk) IsCalendarResource(ctx context.Context, id string) (bool, error) 
 	return ok, nil
 }
 
+// MirroredEventIDs lists the event ids that this app wrote into one calendar.
+// The worker subtracts them from listed calendar events so shared account
+// calendars do not turn one room's booking into busy time for its siblings.
+// Cancelled rows keep their event id until withdrawal deletes it; those events
+// are about to disappear and must not block anything while they wait.
+func (d *Desk) MirroredEventIDs(ctx context.Context, calendarID string) (map[string]bool, error) {
+	rows, err := d.db.QueryContext(ctx,
+		`SELECT gcal_event_id FROM bookings
+		 WHERE gcal_event_id IS NOT NULL AND gcal_event_id <> ''
+		   AND gcal_calendar_id = ?`, calendarID)
+	if err != nil {
+		return nil, fmt.Errorf("booking: mirrored event ids: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("booking: mirrored event ids: %w", err)
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // ReplaceBusy swaps in a fresh set of busy ranges for one resource.
 //
 // Wholesale rather than incremental, in one transaction. A range the owner

@@ -22,3 +22,14 @@ UPDATE booking_resources
    SET google_calendar_id = 'kamistudiobykami@gmail.com',
        google_account = 'kamistudiobykami@gmail.com'
  WHERE id IN ('photobox-y2k', 'self-photo');
+
+-- The cached busy ranges and sync rows belonged to the old calendars (the studio
+-- primary or the retired dedicated ones). A calendar change must clear them, the
+-- same as SetCalendar does: stale ranges would keep blocking times that are
+-- actually free, and if the first poll of the primary fails those old ranges
+-- would otherwise stay in service. Clearing also forces an immediate poll after
+-- the deploy; until then availability is built from bookings, hours and breaks.
+DELETE FROM booking_calendar_busy
+ WHERE resource_id IN ('photobox-lighting', 'photobox-maroon', 'photobox-vintage', 'photobox-y2k', 'self-photo');
+DELETE FROM booking_calendar_sync
+ WHERE resource_id IN ('photobox-lighting', 'photobox-maroon', 'photobox-vintage', 'photobox-y2k', 'self-photo');
