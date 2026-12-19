@@ -4,7 +4,6 @@
 
 <header class="page-head booking-head">
   <h1>Booking</h1>
-  <a class="button secondary booking-head-action" href="#tutup-jadwal">Tutup jadwal</a>
 </header>
 
 {{template "messages" .}}
@@ -34,6 +33,49 @@
     </a>
   {{end}}
 </nav>
+
+{{if .FilterGroups}}
+  {{/*
+    Room selection for the calendar: checkboxes grouped by the shared Google
+    account so the operator can show Booth, Studio, one room or a custom subset.
+    Plain GET form, no script; the selection lives in the URL so day links,
+    week links and the Kalender/Daftar toggle keep it.
+  */}}
+  <details class="cal-filter"{{if .FilterActive}} open{{end}}>
+    <summary>
+      <span class="cal-filter-title">Ruang</span>
+      <span class="cal-filter-value">{{.FilterSummary}}</span>
+      <svg class="cal-filter-chevron" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </summary>
+    <form class="cal-filter-form" method="get" action="/bookings" aria-label="Pilih ruang yang tampil">
+      <input type="hidden" name="day" value="{{.DayISO}}">
+      <input type="hidden" name="view" value="{{.View}}">
+      <div class="cal-filter-groups">
+        {{range .FilterGroups}}
+          <section class="cal-filter-group" aria-label="{{.Label}}">
+            <div class="cal-filter-group-head">
+              <span class="cal-filter-group-label">{{.Label}}</span>
+              <span class="small muted tabular">{{.Account}}</span>
+              <a class="cal-filter-preset{{if .PresetActive}} is-active{{end}}" href="{{.PresetURL}}"{{if .PresetActive}} aria-current="true"{{end}}>Pilih {{.Label}}</a>
+            </div>
+            <div class="cal-filter-options">
+              {{range .Rooms}}
+                <label class="cal-filter-option cal-tone-{{.Tone}}">
+                  <input type="checkbox" name="room" value="{{.ID}}"{{if .Checked}} checked{{end}}>
+                  <span class="cal-filter-option-chip"><span class="cal-filter-code">{{.Code}}</span>{{.Name}}</span>
+                </label>
+              {{end}}
+            </div>
+          </section>
+        {{end}}
+      </div>
+      <div class="cal-filter-actions">
+        <button type="submit">Terapkan</button>
+        <a class="button secondary" href="{{.FilterAllURL}}">Semua ruang</a>
+      </div>
+    </form>
+  </details>
+{{end}}
 
 {{if .HealthGroups}}
   {{/*
@@ -74,62 +116,6 @@
           </ul>
         </section>
       {{end}}
-    </div>
-  </details>
-{{end}}
-
-{{if eq .View "kalender"}} aria-current="true"{{end}}>Kalender</a>
-    <a href="{{.ListURL}}"{{if eq .View "daftar"}} aria-current="true"{{end}}>Daftar</a>
-  </nav>
-</div>
-
-<nav class="cal-week" aria-label="Pilih tanggal dalam minggu ini">
-  {{range .Week}}
-    <a class="cal-week-day{{if .Selected}} is-selected{{end}}{{if .Today}} is-today{{end}}" href="{{.URL}}"{{if .Selected}} aria-current="date"{{end}}>
-      <span class="cal-week-dow">{{.Weekday}}</span>
-      <span class="cal-week-num tabular">{{.DayNumber}}</span>
-    </a>
-  {{end}}
-</nav>
-
-{{if .Calendars}}
-  {{/*
-    The calendar's health, on the page an operator opens daily. It stays a
-    closed one-line disclosure when every room is healthy and opens itself as
-    soon as a room is unconnected, stale or failing — the failure is silent and
-    the first symptom would otherwise be two groups at one door.
-  */}}
-  <details class="cal-health"{{if .SyncIssues}} open{{end}}>
-    <summary>
-      <span class="cal-health-mark{{if .SyncIssues}} is-issue{{end}}" aria-hidden="true"></span>
-      <span class="cal-health-title">Kalender ruang</span>
-      <span class="cal-health-summary">{{.SyncSummary}}</span>
-    </summary>
-    <div class="scroll-x record-wrap">
-      <table class="data-table data-table--records">
-        <thead>
-          <tr><th>Ruang</th><th>Google</th><th>Sinkron terakhir</th><th>Status</th></tr>
-        </thead>
-        <tbody>
-          {{range .Calendars}}
-            <tr>
-              <td class="cell-primary" data-label="Ruang">{{if .Name}}{{.Name}}{{else}}{{.Resource}}{{end}}</td>
-              <td class="small muted" data-label="Google">{{if .Calendar}}{{.Calendar}}{{else}}— belum terhubung{{end}}</td>
-              <td class="small tabular" data-label="Sinkron">
-                {{if .Synced}}{{.Synced}}{{else}}belum pernah{{end}}
-                {{if .Error}}<br><span class="muted">{{.Error}}</span>{{end}}
-              </td>
-              <td class="small cell-status" data-label="Status">
-                {{if .Error}}<span class="state danger">gagal</span>
-                {{else if .Stale}}<span class="state warn">tertunda</span>
-                {{else if and .Calendar .Synced}}<span class="state on">aktif</span>
-                {{else if .Calendar}}<span class="state warn">menunggu</span>
-                {{else}}<span class="state off">belum terhubung</span>{{end}}
-              </td>
-            </tr>
-          {{end}}
-        </tbody>
-      </table>
     </div>
   </details>
 {{end}}
@@ -332,6 +318,7 @@
                     <input type="hidden" name="csrf" value="{{$.CSRF}}">
                     <input type="hidden" name="day" value="{{$.DayISO}}">
                     <input type="hidden" name="view" value="{{$.View}}">
+                    {{range $.SelectedRooms}}<input type="hidden" name="room" value="{{.}}">{{end}}
                     <button class="secondary danger" type="submit">Batalkan</button>
                   </form>
                 {{end}}
@@ -342,53 +329,9 @@
       </table>
     </div>
   {{else}}
-    <p class="empty">Belum ada booking untuk tanggal ini.</p>
+    <p class="empty">{{if .FilterActive}}Belum ada booking untuk ruang yang dipilih pada tanggal ini.{{else}}Belum ada booking untuk tanggal ini.{{end}}</p>
   {{end}}
 {{end}}
-
-<section class="section-block cal-block-section">
-  <h2 id="tutup-jadwal">Tutup jadwal</h2>
-  <p class="small muted">
-    Untuk libur, acara, atau perbaikan. Kosongkan jam untuk menutup satu hari penuh.
-    Jam istirahat harian tidak perlu ditutup di sini — Dzuhur dan Maghrib sudah
-    otomatis.
-  </p>
-  <form class="card form-panel" method="post" action="/bookings/block">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input type="hidden" name="view" value="{{.View}}">
-    <div class="row">
-      <div class="field">
-        <label for="block-day">Tanggal</label>
-        <input id="block-day" name="day" type="date" value="{{.DayISO}}" required>
-      </div>
-      <div class="field">
-        <label for="block-resource">Ruang</label>
-        <select id="block-resource" name="resource">
-          <option value="">Semua</option>
-          {{range .Calendars}}<option value="{{.Resource}}">{{if .Name}}{{.Name}}{{else}}{{.Resource}}{{end}}</option>{{end}}
-        </select>
-      </div>
-    </div>
-
-    <div class="row">
-      <div class="field">
-        <label for="block-from">Dari jam <span class="muted">(opsional)</span></label>
-        <input id="block-from" name="from" type="time" step="1800">
-      </div>
-      <div class="field">
-        <label for="block-to">Sampai jam <span class="muted">(opsional)</span></label>
-        <input id="block-to" name="to" type="time" step="1800">
-      </div>
-    </div>
-
-    <div class="field">
-      <label for="block-reason">Alasan</label>
-      <input id="block-reason" name="reason" type="text" placeholder="Libur Idulfitri">
-    </div>
-
-    <button type="submit">Tutup jadwal</button>
-  </form>
-</section>
 
 {{template "foot" .}}
 {{end}}

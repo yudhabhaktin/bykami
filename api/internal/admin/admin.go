@@ -212,7 +212,6 @@ func (c *Console) Handler() http.Handler {
 	mux.HandleFunc("POST /stamps/void", c.staffOnly(c.stampsVoid))
 	mux.HandleFunc("GET /bookings", c.staffOnly(c.bookingDay))
 	mux.HandleFunc("POST /bookings/{id}/cancel", c.staffOnly(c.bookingCancel))
-	mux.HandleFunc("POST /bookings/block", c.staffOnly(c.bookingBlock))
 
 	mux.HandleFunc("GET /settings", c.staffOnly(c.settings))
 	mux.HandleFunc("POST /settings/sync", c.staffOnly(c.settingsSync))
@@ -389,11 +388,17 @@ type page struct {
 	ListURL      string
 	RefreshURL   string
 	Week         []weekDayLink
-	Calendar     calendarView
-	SyncSummary  string
-	SyncIssues   bool
-	UpdatedLabel string
-	HealthGroups []calendarHealthGroup
+	// Room filter on /bookings (repeated ?room= params; empty selection = all).
+	FilterGroups  []roomFilterGroupView
+	FilterActive  bool
+	FilterSummary string
+	FilterAllURL  string
+	SelectedRooms []string
+	Calendar      calendarView
+	SyncSummary   string
+	SyncIssues    bool
+	UpdatedLabel  string
+	HealthGroups  []calendarHealthGroup
 
 	// Settings
 	ServiceAccount string

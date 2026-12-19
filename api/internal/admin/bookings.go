@@ -4,15 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/bhaktiyudha/bykami/api/internal/booking"
 )
 
 // The operator's day. One screen, one date, and the things somebody standing at
-// the studio actually does: see which rooms are booked, check whether each
-// room's Google Calendar is syncing, and close time off.
+// the studio actually does: see which rooms are booked and check whether each
+// room's Google Calendar is syncing. Closures (libur, perbaikan) are manual
+// events in Google Calendar; the console no longer keeps its own blackout form.
 //
 // The default view is a server-rendered room-lane timeline (one lane per room,
 // 09:00–21:00 WIB) with cached Google busy ranges, breaks and closures drawn
@@ -44,25 +44,37 @@ func (c *Console) bookingDay(w http.ResponseWriter, r *http.Request, op string) 
 	dayISO := local.Format("2006-01-02")
 
 	_, canManage, _, _, _ := c.operator(r)
+
+	resources, err := c.booking.CalendarResources(r.Context())
+	if err != nil {
+		c.log.Error("admin: bookings resources", "err", err)
+	}
+	allRooms := sortedCalendarRooms(resources)
+	visibleRooms, filterActive, selectedIDs := selectedRooms(r, allRooms)
+
 	p := page{
-		Title:        "Booking",
-		Operator:     op,
-		CanManage:    canManage,
-		CSRF:         csrfToken(r),
-		Day:          local,
-		DayISO:       dayISO,
-		PrevDay:      local.AddDate(0, 0, -1).Format("2006-01-02"),
-		NextDay:      local.AddDate(0, 0, 1).Format("2006-01-02"),
-		View:         view,
-		ViewCalendar: view == bookingViewCalendar,
-		PrevURL:      bookingsURL(local.AddDate(0, 0, -1).Format("2006-01-02"), view),
-		NextURL:      bookingsURL(local.AddDate(0, 0, 1).Format("2006-01-02"), view),
-		TodayURL:     bookingsURL(now.Format("2006-01-02"), view),
-		CalendarURL:  bookingsURL(dayISO, bookingViewCalendar),
-		ListURL:      bookingsURL(dayISO, bookingViewList),
-		RefreshURL:   bookingsURL(dayISO, view),
-		Week:         buildWeek(local, view, now),
-		UpdatedLabel: now.Format("15:04"),
+		Title:         "Booking",
+		Operator:      op,
+		CanManage:     canManage,
+		CSRF:          csrfToken(r),
+		Day:           local,
+		DayISO:        dayISO,
+		PrevDay:       local.AddDate(0, 0, -1).Format("2006-01-02"),
+		NextDay:       local.AddDate(0, 0, 1).Format("2006-01-02"),
+		View:          view,
+		ViewCalendar:  view == bookingViewCalendar,
+		PrevURL:       bookingsURL(local.AddDate(0, 0, -1).Format("2006-01-02"), view, selectedIDs...),
+		NextURL:       bookingsURL(local.AddDate(0, 0, 1).Format("2006-01-02"), view, selectedIDs...),
+		TodayURL:      bookingsURL(now.Format("2006-01-02"), view, selectedIDs...),
+		CalendarURL:   bookingsURL(dayISO, bookingViewCalendar, selectedIDs...),
+		ListURL:       bookingsURL(dayISO, bookingViewList, selectedIDs...),
+		RefreshURL:    bookingsURL(dayISO, view, selectedIDs...),
+		FilterAllURL:  bookingsURL(dayISO, view),
+		SelectedRooms: selectedIDs,
+		FilterActive:  filterActive,
+		FilterSummary: roomFilterSummary(allRooms, visibleRooms, filterActive),
+		Week:          buildWeek(local, view, now, selectedIDs...),
+		UpdatedLabel:  now.Format("15:04"),
 	}
 	if msg := r.URL.Query().Get("ok"); msg != "" {
 		p.Notice = msg
@@ -84,16 +96,11 @@ func (c *Console) bookingDay(w http.ResponseWriter, r *http.Request, op string) 
 	serviceByID := map[string]booking.Service{}
 	services, err := c.booking.Services(r.Context())
 	if err == nil {
-		for _, s := range services {
-			serviceByID[s.ID] = s
+		for _, svc := range services {
+			serviceByID[svc.ID] = svc
 		}
 	} else {
 		c.log.Error("admin: bookings services", "err", err)
-	}
-
-	resources, err := c.booking.CalendarResources(r.Context())
-	if err != nil {
-		c.log.Error("admin: bookings resources", "err", err)
 	}
 	dayFrom := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, wib)
 	sched, err := c.booking.DayTimeline(r.Context(), local)
@@ -105,7 +112,7 @@ func (c *Console) bookingDay(w http.ResponseWriter, r *http.Request, op string) 
 	if err != nil {
 		c.log.Error("admin: bookings busy", "err", err)
 	}
-	p.Calendar = buildCalendarDay(local, now, resources, serviceByID, list, sched, busy)
+	p.Calendar = buildCalendarDay(local, now, visibleRooms, serviceByID, list, sched, busy)
 
 	// The list view keeps the original day table; swap service ids for the
 	// names printed on the price list after the calendar has read the services.
@@ -114,12 +121,32 @@ func (c *Console) bookingDay(w http.ResponseWriter, r *http.Request, op string) 
 			list[i].ServiceID = svc.Name
 		}
 	}
+	if filterActive {
+		allowed := make(map[string]bool, len(visibleRooms))
+		for _, res := range visibleRooms {
+			allowed[res.ID] = true
+		}
+		filtered := make([]booking.Booking, 0, len(list))
+		for _, b := range list {
+			if allowed[b.ResourceID] {
+				filtered = append(filtered, b)
+			}
+		}
+		list = filtered
+	}
 	p.Bookings = list
+
+	checked := make(map[string]bool, len(visibleRooms))
+	for _, res := range visibleRooms {
+		checked[res.ID] = true
+	}
+	p.FilterGroups = buildRoomFilterGroups(allRooms, checked, filterActive, dayISO, view)
 
 	// Surfaced on the page an operator opens daily rather than hidden in a log,
 	// because the failure it reports is silent by design: a calendar that stopped
 	// syncing leaves the booth selling slots the owner has blocked, and the only
-	// symptom is a double booking weeks later.
+	// symptom is a double booking weeks later. Health covers every room even when
+	// the visible lanes are filtered, so a hidden broken calendar cannot hide.
 	stateByID := map[string]booking.Sync{}
 	if state, err := c.booking.SyncState(r.Context()); err == nil {
 		for _, st := range state {
@@ -128,7 +155,7 @@ func (c *Console) bookingDay(w http.ResponseWriter, r *http.Request, op string) 
 	} else {
 		c.log.Error("admin: bookings sync state", "err", err)
 	}
-	for _, res := range sortedCalendarRooms(resources) {
+	for _, res := range allRooms {
 		st := stateByID[res.ID]
 		row := calendarRow{
 			Resource: res.ID, Name: res.Name, Calendar: res.GoogleCalendarID,
@@ -140,7 +167,7 @@ func (c *Console) bookingDay(w http.ResponseWriter, r *http.Request, op string) 
 		}
 		p.Calendars = append(p.Calendars, row)
 	}
-	p.HealthGroups = buildHealthGroups(resources, p.Calendars)
+	p.HealthGroups = buildHealthGroups(allRooms, p.Calendars)
 	p.SyncSummary, p.SyncIssues = summarizeCalendarHealth(p.HealthGroups)
 
 	c.render(w, r, http.StatusOK, "bookings.html", p)
@@ -178,77 +205,8 @@ func (c *Console) bookingCancel(w http.ResponseWriter, r *http.Request, op strin
 
 	c.log.Info("admin: booking cancelled", "operator", op, "booking", b.ID,
 		"phone", b.Phone, "starts_at", b.StartsAt)
-	c.redirect(w, r, bookingsURL(day.In(wib).Format("2006-01-02"), requestBookingView(r))+
+	c.redirect(w, r, bookingsURL(day.In(wib).Format("2006-01-02"), requestBookingView(r), r.Form["room"]...)+
 		"&ok="+urlQueryEscape(fmt.Sprintf("Booking %s dibatalkan.", b.Name)))
-}
-
-// bookingBlock closes a range of a day, or the whole day.
-//
-// Hours are taken as HH:MM in WIB and the end is exclusive, because a blackout is
-// a span rather than a set of days — the inclusive-date translation that frame
-// seasons need does not apply, and pretending otherwise would close an extra half
-// hour nobody asked to close.
-func (c *Console) bookingBlock(w http.ResponseWriter, r *http.Request, op string) {
-	if !validCSRF(r) {
-		http.Error(w, "bad or missing CSRF token", http.StatusForbidden)
-		return
-	}
-
-	day, err := parseDay(r.FormValue("day"))
-	if err != nil || day.IsZero() {
-		c.backToBookings(w, r, time.Now().In(wib), "Tanggal tidak valid.")
-		return
-	}
-
-	from, to := strings.TrimSpace(r.FormValue("from")), strings.TrimSpace(r.FormValue("to"))
-	start, end := day, day.AddDate(0, 0, 1)
-	if from != "" || to != "" {
-		start, err = atClock(day, from)
-		if err != nil {
-			c.backToBookings(w, r, day, "Jam mulai tidak valid. Gunakan format 14:00.")
-			return
-		}
-		end, err = atClock(day, to)
-		if err != nil {
-			c.backToBookings(w, r, day, "Jam selesai tidak valid. Gunakan format 14:00.")
-			return
-		}
-	}
-	if !end.After(start) {
-		c.backToBookings(w, r, day, "Jam selesai harus setelah jam mulai.")
-		return
-	}
-
-	// Empty means every resource, which is what "closed today" means and is the
-	// entry an operator reaches for most.
-	resource := r.FormValue("resource")
-	reason := strings.TrimSpace(r.FormValue("reason"))
-
-	if err := c.booking.Blackout(r.Context(), resource, start, end, reason); err != nil {
-		c.log.Error("admin: blackout", "operator", op, "err", err)
-		c.backToBookings(w, r, day, "Gagal menutup jadwal.")
-		return
-	}
-
-	c.log.Info("admin: schedule blocked", "operator", op, "resource", resource,
-		"from", start, "to", end, "reason", reason)
-	c.redirect(w, r, bookingsURL(day.In(wib).Format("2006-01-02"), requestBookingView(r))+
-		"&ok="+urlQueryEscape("Jadwal ditutup."))
-}
-
-// atClock reads HH:MM against a local day. An empty time means midnight, so a
-// half-open form — a start with no end — closes the rest of the day.
-func atClock(day time.Time, hhmm string) (time.Time, error) {
-	local := day.In(wib)
-	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, wib)
-	if hhmm == "" {
-		return midnight.AddDate(0, 0, 1), nil
-	}
-	t, err := time.Parse("15:04", hhmm)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return midnight.Add(time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute), nil
 }
 
 func (c *Console) backToBookings(w http.ResponseWriter, r *http.Request, day time.Time, msg string) {
