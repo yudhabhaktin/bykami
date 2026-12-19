@@ -44,9 +44,9 @@ func (p Publishing) websiteRevision(ctx context.Context) int64 {
 }
 
 const (
-	publishAccepted    = "Permintaan terbit dikirim. Website biasanya diperbarui dalam ±3–5 menit."
-	publishUnavailable = "Penerbitan langsung belum dikonfigurasi. Tunggu sinkronisasi otomatis atau jalankan Deploy sites secara manual."
-	publishFailed      = "Permintaan terbit gagal. Coba terbitkan ulang atau tunggu sinkronisasi otomatis."
+	publishAccepted    = "Permintaan terbit dikirim. Website biasanya diperbarui dalam 5–10 menit."
+	publishUnavailable = "Penerbitan langsung belum dikonfigurasi. Tunggu sinkronisasi otomatis (biasanya 5–10 menit) atau jalankan Deploy sites secara manual."
+	publishFailed      = "Permintaan terbit gagal. Coba terbitkan ulang atau tunggu sinkronisasi otomatis (biasanya 5–10 menit)."
 )
 
 // Return only fixed notices. Neither GitHub responses nor transport errors
