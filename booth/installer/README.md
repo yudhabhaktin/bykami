@@ -1,5 +1,7 @@
 # Windows pilot installation
 
+Panduan langkah demi langkah: [Pemasangan Booth by KAMI](../docs/installation-tutorial.md)
+
 Use the physical console on one dedicated booth. Keep a separate local administrator account and recovery keyboard available. Schedule downtime, finish sessions, back up the Go data and sign out kiosk users. Run from a trusted, administrator-controlled copy of this entire folder in elevated **64-bit Windows PowerShell 5.1**. Use dedicated local NTFS paths with administrator-controlled parents. Never run a helper from a user-writable checkout.
 
 ## Before the visit
@@ -16,7 +18,9 @@ rundll32 printui.dll,PrintUIEntry /Ss /n "DS-RX1 cut" /a "C:\DNP\DS-RX1 cut.dat"
 
 ## Install and enroll
 
-The default zone is WITA (`Singapore Standard Time`). **For Banyuwangi use WIB** as below. Confirm the outlet zone with the operator. Preview lists actions only. It skips preflight, asset reads and all machine changes. The self-test uses an ephemeral key.
+Download `bykami-booth-<v>-setup.exe` from the console for interactive setup. It defaults to WIB and passes `-KioskUser Auto`. Run it with `--dry-run` to see the selected version and asset names without downloading them. Setup uses the stable version or, on a 404, the newest published non-prerelease booth tag on GitHub. Use `--version <v>` or the console’s manual pilot command to pin a specific version.
+
+The PowerShell script itself defaults to WITA (`Singapore Standard Time`). **For Banyuwangi use WIB** as below. Confirm the outlet zone with the operator. Preview lists actions only. It skips preflight, asset reads and all machine changes. The self-test uses an ephemeral key.
 
 ```powershell
 powershell.exe -NoProfile -File .\verify-selftest.ps1

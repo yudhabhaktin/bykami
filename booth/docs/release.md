@@ -16,9 +16,10 @@ Scope: Stage 6c-1a (signer tool `booth/tools/Bykami.Booth.Sign`, manifest produc
 | `bykami-booth-<v>-win-x64.zip` | `app/` (App, self-contained win-x64, ReadyToRun), `supervisor/` (Supervisor, self-contained win-x64, ReadyToRun), `launcher/` (Launcher, Native AOT) |
 | `bykami-booth-<v>.manifest.json` | Signed manifest JSON (below) |
 | `bykami-booth-<v>.manifest.sig` | Standard base64 text of the 64-byte IEEE-P1363 ECDSA P-256 signature |
-| `bykami-booth-<v>-installer.zip` | The `booth/installer/` bundle for this tag (install-booth.ps1 + helpers, README, kiosk XML); unauthenticated copy served to logged-in admins via `admin.bykami.id` |
+| `bykami-booth-<v>-installer.zip` | The `booth/installer/` bundle for this tag (install-booth.ps1 + helpers, README, kiosk XML); linked from `admin.bykami.id` |
+| `bykami-booth-<v>-setup.exe` | Native AOT Windows x64 [interactive installer](installation-tutorial.md) |
 
-The API release poller (`api/internal/releases`) consumes exactly these three asset names and the `booth-v*` tag.
+The API release poller (`api/internal/releases`) consumes the Windows ZIP, manifest and signature with the `booth-v*` tag. The installer ZIP and Setup executable are separate downloads outside the signed manifest.
 
 ### Zip method
 
@@ -34,6 +35,7 @@ Publish commands used by the job:
 dotnet publish booth/src/Bykami.Booth.App/Bykami.Booth.App.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o stage/app
 dotnet publish booth/src/Bykami.Booth.Supervisor/Bykami.Booth.Supervisor.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o stage/supervisor
 dotnet publish booth/src/Bykami.Booth.Launcher/Bykami.Booth.Launcher.csproj -c Release -r win-x64 --self-contained true -p:PublishAot=true -o stage/launcher
+dotnet publish booth/src/Bykami.Booth.Setup/Bykami.Booth.Setup.csproj -c Release -r win-x64 --self-contained true -p:PublishAot=true -o stage/setup
 ```
 
 ## Manifest
@@ -155,7 +157,7 @@ Release note: the `release` job passes `-p:Version=$env:V` when publishing App a
 - Optional release floor: `BOOTH_MIN_SECURE_VERSION` (repository/environment variable or secret). If unset, the workflow uses `0.0.1`.
 - Permissions: workflow and PR jobs are `contents: read`; only the `release` job has `contents: write`. Actions are pinned to commit SHAs; checkout and setup-dotnet reuse the existing pins. No `pull_request_target`.
 - `portable` runs the signer `self-test` and the portable `Bykami.Booth.Launcher.Tests` suite on every PR, so manifest/verify and Launcher logic breakage is caught without any secret. The Windows job runs the Supervisor suite, including the deterministic updater tests (fake HTTP/process/service/pipe/clock, no real network or service calls).
-- `windows` publishes the Launcher for `win-x64` with Native AOT and runs `Bykami.Booth.Launcher.exe --self-test` and `--version` from the publish output, then runs the built `Bykami.Booth.Supervisor.exe --self-test --root <temp>`; it also runs the Launcher and Supervisor tests. The `release` job uses the same Launcher publish command (`-p:PublishAot=true`).
+- `windows` publishes the Launcher for `win-x64` with Native AOT and runs `Bykami.Booth.Launcher.exe --self-test` and `--version` from the publish output, then runs the built `Bykami.Booth.Supervisor.exe --self-test --root <temp>`; it also runs the Launcher and Supervisor tests. The Windows job also publishes Setup for `win-x64` and runs its offline `--self-test`. The `release` job uses the same Launcher publish command (`-p:PublishAot=true`).
 
 ## Owner runbook
 
@@ -165,7 +167,7 @@ Release note: the `release` job passes `-p:Version=$env:V` when publishing App a
 3. **Store the secret**: put the private key (the full PKCS#8 PEM, including begin/end lines) into the `release` environment secret `BOOTH_RELEASE_KEY`. Never commit it, paste it into an issue/PR, or leave it on a runner.
 4. **Distribute the public key**: set the API environment variable `BOOTH_RELEASE_PUBKEY` to the SPKI public key PEM printed by `pubkey`. Put the same key into both identical `ReleaseKeys.ReleasePublicKeyPem` placeholders (`booth/src/Bykami.Booth.Supervisor/ReleaseKeys.cs` and `booth/src/Bykami.Booth.Launcher/ReleaseKeys.cs`) and embed it in `$ReleasePublicKeyPem` at the top of [install-booth.ps1](../installer/install-booth.ps1) as a multiline single-quoted string. Do not put the private key in the API or booth. The updater fails closed while the placeholder is empty.
 5. **Optional floor**: set `BOOTH_MIN_SECURE_VERSION` to the minimum version booths must not downgrade below. Leave unset to use `0.0.1`.
-6. **Cut a release**: land the change on `main` touching `booth/**` (or run `workflow_dispatch` on `main`), wait for `portable` and `windows`, then approve the `release` environment job. It publishes tag `booth-v<v>` and the three assets with `--latest=false`.
+6. **Cut a release**: land the change on `main` touching `booth/**` (or run `workflow_dispatch` on `main`), wait for `portable` and `windows`, then approve the `release` environment job. It publishes tag `booth-v<v>` and the five assets with `--latest=false`.
 7. **Verify**: download the manifest and `.sig` and check with `Bykami.Booth.Sign verify` (or use the [installer runbook](../installer/README.md)), confirm the API poller ingests it within its 10-minute cycle, then assign the version to `pilot` (one booth) and only later `stable` after 72 h clean. `urgent` is false for normal releases.
 8. **Key rotation** (plan §8.3): ship Supervisor code trusting both old and new public keys before switching `BOOTH_RELEASE_KEY`; the signatures remain bound to `min_secure_version` and the approved environment.
 
