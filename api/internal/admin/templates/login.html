@@ -20,21 +20,23 @@
   {{if .LoginConfigured}}
   <form method="post" action="/auth/google/start">
     <button type="submit">Masuk dengan Google</button>
-    <p class="auth-help">Admin Absensi dan operator yang didaftarkan manajer bisa masuk dengan Google.</p>
+    <p class="auth-help">Admin outlet dan staf yang diberi akses konsol.</p>
   </form>
+  <hr>
+  <p class="auth-help">atau dengan nama pengguna</p>
   {{end}}
   <form method="post" action="/login">
     <div class="field">
       <label for="username">Nama pengguna</label>
       <input id="username" name="username" type="text"
-             autocomplete="username" required autofocus>
+             autocomplete="username" required{{if not .LoginConfigured}} autofocus{{end}}>
     </div>
     <div class="field">
       <label for="password">Kata sandi</label>
       <input id="password" name="password" type="password"
              autocomplete="current-password" required>
     </div>
-    <button type="submit">Masuk</button>
+    <button type="submit"{{if .LoginConfigured}} class="secondary"{{end}}>Masuk</button>
   </form>
 
   <p class="auth-help">

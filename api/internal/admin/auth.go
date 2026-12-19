@@ -11,8 +11,9 @@ import (
 )
 
 type GoogleLogin struct {
-	OAuth      attendance.GoogleOAuth
-	Attendance *attendance.Service
+	CallbackHost string
+	OAuth        attendance.GoogleOAuth
+	Attendance   *attendance.Service
 }
 
 func (c *Console) configured() bool { return c.OAuth != nil && c.Attendance != nil }

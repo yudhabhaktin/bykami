@@ -2067,3 +2067,9 @@ table.data-table tr:target { background: var(--accent-soft); }
   <a href="/attendance"{{if eq .AbsensiTab "attendance"}} aria-current="page"{{end}}>Kehadiran</a>
 </nav>
 {{end}}
+
+{{define "google-status"}}
+{{if .CanManage}}
+<p class="small muted">Masuk dengan Google: {{if .LoginConfigured}}aktif · callback {{.CallbackHost}}{{else}}belum aktif di server (alamat callback belum diatur).{{end}}</p>
+{{end}}
+{{end}}

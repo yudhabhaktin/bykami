@@ -357,3 +357,31 @@ func TestManagerGoogleActionsRequireConfirmation(t *testing.T) {
 		t.Fatal("manager email change failed")
 	}
 }
+
+func TestGoogleLoginPresentation(t *testing.T) {
+	for _, configured := range []bool{false, true} {
+		f, _ := loginFixture(t)
+		f.console.CallbackHost = "admin.example.org"
+		if !configured {
+			f.console.OAuth = nil
+		}
+		f.h = f.console.Handler()
+		w := f.get(t, "/", "")
+		body := w.Body.String()
+		google, password := strings.Index(body, "Masuk dengan Google"), strings.Index(body, `action="/login"`)
+		if password < 0 || (google >= 0) != configured || google >= password || strings.Contains(body, "callback") || strings.Contains(body, "<script") || w.Header().Get("Content-Security-Policy") == "" {
+			t.Fatal("unexpected public login presentation", configured)
+		}
+		manager, staff := f.signIn(t), signInNonManager(t, f)
+		status := "belum aktif di server (alamat callback belum diatur)."
+		if configured {
+			status = "aktif · callback admin.example.org"
+		}
+		for _, path := range []string{"/akun", "/settings"} {
+			assertPage(t, f.get(t, path, manager), 200, "Masuk dengan Google: "+status)
+			if strings.Contains(f.get(t, path, staff).Body.String(), "Masuk dengan Google:") {
+				t.Error(path, "leaks Google status")
+			}
+		}
+	}
+}

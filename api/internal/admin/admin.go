@@ -355,6 +355,7 @@ type page struct {
 	Fleet             fleetView
 	AttendanceEnabled bool
 	LoginConfigured   bool
+	CallbackHost      string
 	Account           adminauth.Credential
 	ContinueURL       string
 	Title             string
@@ -1293,6 +1294,7 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 func (c *Console) render(w http.ResponseWriter, _ *http.Request, status int, name string, p page) {
 	p.AttendanceEnabled = c.Attendance != nil
 	p.LoginConfigured = c.configured()
+	p.CallbackHost = c.CallbackHost
 	p.Nav, p.MainClass, p.AuthPage = chromeFor(name)
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
