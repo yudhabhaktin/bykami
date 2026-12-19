@@ -566,11 +566,21 @@ label.check {
 }
 
 label.check input {
-  width: 18px;
+  /* The global form reset sets appearance: none on every input, which wipes
+     a checkbox down to an empty box with no tick and no visible state change.
+     Restore the native control (accent-color tints it) so it is obviously
+     clickable and shows its checked state. */
+  -webkit-appearance: auto;
+  appearance: auto;
+  flex: 0 0 auto;
+  width: 20px;
   height: 20px;
   min-height: 0;
   padding: 0;
   margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   accent-color: var(--rust);
 }
 
