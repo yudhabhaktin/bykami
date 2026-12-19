@@ -48,7 +48,13 @@ public static class DiagnosticsBundle
     private static readonly Regex PhonePattern = new(
         @"(?<!\d)(?:\+?62[ -]?|0)8[0-9](?:[ -]?[0-9]){6,11}(?!\d)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex KeyValueSecretPattern = new(
-        @"\b(api[_-]?key|token|secret|password|pin)\s*[:=]\s*[^\s,;]+",
+        @"\b(api[_-]?key|token|secret|password|pin|put_url|gallery_token|gallery_url|signed_url)\s*[:=]\s*[^\s,;]+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex GalleryUrlPattern = new(
+        @"\bhttps?://[^\s""'<>]+/g/[^\s""'<>]+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex SignedUrlPattern = new(
+        @"\bhttps?://[^\s""'<>]+[?&](?:X-Amz-[A-Za-z0-9-]+|X-Goog-[A-Za-z0-9-]+|Signature|sig|token)=[^\s""'<>]*",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static byte[] Build(DiagnosticsInput input)
@@ -198,6 +204,8 @@ public static class DiagnosticsBundle
         }
         result = BearerPattern.Replace(result, "Bearer [REDACTED]");
         result = PinHashPattern.Replace(result, "[REDACTED]");
+        result = GalleryUrlPattern.Replace(result, "[REDACTED_GALLERY]");
+        result = SignedUrlPattern.Replace(result, "[REDACTED_URL]");
         result = KeyValueSecretPattern.Replace(result, match => match.Groups[1].Value + "=[REDACTED]");
         result = PhonePattern.Replace(result, "[REDACTED_PHONE]");
         return result;

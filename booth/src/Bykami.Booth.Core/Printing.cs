@@ -85,10 +85,23 @@ public sealed partial class Store
     {
         lock (connection)
         {
+            var interrupted = EventsEnabled
+                ? Query("""
+                    SELECT id,session_id,layout,copies FROM print_jobs
+                    WHERE state='printing' AND (queue IS NULL OR spool_job_id IS NULL)
+                    """, r => (Id: r.GetString(0), Session: r.GetString(1), Layout: r.GetString(2), Copies: r.GetInt32(3)))
+                : [];
             Execute("""
                 UPDATE print_jobs SET state='failed',error='Interrupted before spool ticket',finished_at=$0
                 WHERE state='printing' AND (queue IS NULL OR spool_job_id IS NULL)
                 """, Now);
+            foreach (var job in interrupted)
+                InsertEvent("evt-" + Id(), "print.failed", job.Session, new Dictionary<string, object>
+                {
+                    ["layout"] = job.Layout,
+                    ["copies"] = job.Copies,
+                    ["reason"] = "interrupted"
+                }, clock.GetUtcNow());
             return Interrupted();
         }
     }
@@ -103,14 +116,41 @@ public sealed partial class Store
     public void Fail(string id, string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        Execute("UPDATE print_jobs SET state='failed',error=$1,finished_at=$2 WHERE id=$0 AND state='printing'", id, reason, Now);
+        Atomic(() =>
+        {
+            if (Execute("UPDATE print_jobs SET state='failed',error=$1,finished_at=$2 WHERE id=$0 AND state='printing'", id, reason, Now) != 1 ||
+                !EventsEnabled)
+                return;
+            var job = Query("SELECT session_id,layout,copies FROM print_jobs WHERE id=$0",
+                r => (Session: r.GetString(0), Layout: r.GetString(1), Copies: r.GetInt32(2)), id);
+            if (job.Count == 0) return;
+            InsertEvent("evt-" + Id(), "print.failed", job[0].Session, new Dictionary<string, object>
+            {
+                ["layout"] = job[0].Layout,
+                ["copies"] = job[0].Copies,
+                ["reason"] = EventReason(reason)
+            }, clock.GetUtcNow());
+        });
     }
     public void Complete(string id) => Atomic(() =>
     {
         if (Execute("UPDATE print_jobs SET state='done',finished_at=$1 WHERE id=$0 AND state='printing'", id, Now) == 1)
+        {
             Execute("""
                 INSERT INTO media_entries(id,kind,sheets,job_id,created_at)
                 SELECT $1,'consume',-sheets,id,$2 FROM print_jobs WHERE id=$0
                 """, id, Id(), Now);
+            if (EventsEnabled)
+            {
+                var job = Query("SELECT session_id,layout,copies FROM print_jobs WHERE id=$0",
+                    r => (Session: r.GetString(0), Layout: r.GetString(1), Copies: r.GetInt32(2)), id);
+                if (job.Count > 0)
+                    InsertEvent("evt-" + Id(), "print.done", job[0].Session, new Dictionary<string, object>
+                    {
+                        ["layout"] = job[0].Layout,
+                        ["copies"] = job[0].Copies
+                    }, clock.GetUtcNow());
+            }
+        }
     });
 }

@@ -31,7 +31,7 @@ internal sealed class SimFlow : IAsyncDisposable
     public RolePins? CloudPins { get; private set; }
     public BoothFeatures Features => AppliedConfig?.Features ?? BoothFeatures.Default;
     public IReadOnlyDictionary<string, string> Texts => AppliedConfig?.Texts ?? EmptyTexts;
-    public string ConsentVersion => AppliedConfig?.ConsentVersion ?? "kiosk-consent-2026-07";
+    public string ConsentVersion => DeliveryConsent.Resolve(AppliedConfig);
     public int RetentionDays => AppliedConfig?.RetentionDays ?? 7;
     public string DataRoot => root;
     public bool Printing { get; private set; }
@@ -50,6 +50,8 @@ internal sealed class SimFlow : IAsyncDisposable
     public Payment? Charge { get; private set; }
     public bool Dev { get; }
     public IPrinter? Printer { get; private set; }
+    public string? CurrentSession => session;
+    public bool DigitalDeliveryEnabled => !Dev && AppliedConfig?.Features.DigitalDelivery == true;
     private Task recovery = Task.CompletedTask;
     public string? Attention { get; private set; }
     public string Inventory { get; private set; } = "";
@@ -77,6 +79,7 @@ internal sealed class SimFlow : IAsyncDisposable
         string file = Path.Combine(root, "booth.db");
         bool fresh = !File.Exists(file);
         store = Store.Open(file);
+        store.EventsEnabled = !dev;
         if (dev && fresh) store.LoadRoll();
         ingest = new Ingest(store, root, Path.GetFullPath(settings.HotFolder, root));
         worker = camera == null ? Task.CompletedTask : Task.Run(() => ProcessAsync(stop.Token));
@@ -207,6 +210,27 @@ internal sealed class SimFlow : IAsyncDisposable
         CloudPins = CloudRolePins(config);
         await ReconcileDriversAsync(ct);
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Enqueues the chosen photos' derivatives (and any rendered clip GIFs
+    /// when the applied config enables clips) for the current session. Local
+    /// SQLite only; uploads leave later through the outbox worker. Dev runs
+    /// and booths without an applied snapshot or the feature do nothing.
+    /// </summary>
+    public int EnqueueDeliveryUploads(IReadOnlyCollection<string> chosenPaths)
+    {
+        if (Dev || AppliedConfig is not { } config || !config.Features.DigitalDelivery || session is not { } id)
+            return 0;
+        try
+        {
+            return store.EnqueueDeliveryUploads(id, root, chosenPaths, config.Features.Clips);
+        }
+        catch (Exception error)
+        {
+            AppLog.Write(ConfigRoot, "delivery enqueue gagal: " + error.GetType().Name);
+            return 0;
+        }
     }
 
     public static RolePins? CloudRolePins(BoothConfig? config)

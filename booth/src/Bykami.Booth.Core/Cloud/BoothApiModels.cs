@@ -173,3 +173,51 @@ public sealed record HeartbeatResponse(
 public sealed record BoothErrorEnvelope(
     [property: JsonPropertyName("error")] string? Error,
     [property: JsonPropertyName("code")] string? Code);
+
+public sealed record BoothGalleryRequest(
+    [property: JsonPropertyName("session_id")] string SessionId);
+
+public sealed record BoothGallery(
+    [property: JsonPropertyName("gallery_id")] string GalleryId,
+    [property: JsonPropertyName("token")] string Token,
+    [property: JsonPropertyName("url")] string Url,
+    [property: JsonPropertyName("expires_at")] DateTimeOffset ExpiresAt)
+{
+    // The token and URL are capabilities; never let a record's default
+    // ToString put them into a log line or an exception.
+    public override string ToString() => $"BoothGallery {{ GalleryId = {GalleryId}, ExpiresAt = {ExpiresAt} }}";
+}
+
+public sealed record BoothUploadRequest(
+    [property: JsonPropertyName("session_id")] string SessionId,
+    [property: JsonPropertyName("photo_id")] string PhotoId,
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("sha256")] string Sha256,
+    [property: JsonPropertyName("bytes")] long Bytes,
+    [property: JsonPropertyName("content_type")] string ContentType);
+
+public sealed record BoothUploadCreated(
+    [property: JsonPropertyName("upload_id")] string UploadId,
+    [property: JsonPropertyName("put_url")] string PutUrl,
+    [property: JsonPropertyName("expires_in")] int? ExpiresIn)
+{
+    public override string ToString() => $"BoothUploadCreated {{ UploadId = {UploadId}, ExpiresIn = {ExpiresIn} }}";
+}
+
+public sealed record BoothUploadComplete(
+    [property: JsonPropertyName("upload_id")] string UploadId,
+    [property: JsonPropertyName("state")] string State);
+
+public sealed record BoothDeliveryRequest(
+    [property: JsonPropertyName("session_id")] string SessionId,
+    [property: JsonPropertyName("phone")] string Phone,
+    [property: JsonPropertyName("consent_version")] string ConsentVersion)
+{
+    public override string ToString()
+        => $"BoothDeliveryRequest {{ SessionId = {SessionId}, ConsentVersion = {ConsentVersion} }}";
+}
+
+public sealed record BoothDelivery(
+    [property: JsonPropertyName("delivery_id")] string DeliveryId,
+    [property: JsonPropertyName("gallery_id")] string GalleryId,
+    [property: JsonPropertyName("state")] string State);

@@ -67,8 +67,16 @@ public sealed partial class Store
     }
     public void Close(string id)
     {
-        if (Execute("UPDATE sessions SET state='closed',closed_at=$1 WHERE id=$0 AND state='open'", id, Now) == 0 && State(id) != "closed")
-            throw new InvalidOperationException("Not open");
+        Atomic(() =>
+        {
+            if (Execute("UPDATE sessions SET state='closed',closed_at=$1 WHERE id=$0 AND state='open'", id, Now) == 0)
+            {
+                if (State(id) != "closed") throw new InvalidOperationException("Not open");
+                return;
+            }
+            if (EventsEnabled)
+                InsertEvent("evt-" + Id(), "session.closed", id, EmptyEventData, clock.GetUtcNow());
+        });
     }
     public void Abandon(string id)
     {

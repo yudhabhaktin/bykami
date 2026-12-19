@@ -189,3 +189,34 @@ responses map to `BoothApiProtocolException`.
   `SimFlow.Resume` resolves a stored frame id from the active set.
   `resync_frames` now acks `done` with the sync detail, or `failed` with the
   error (or `belum terdaftar` when not enrolled).
+
+## Cloud media, delivery and outbox (Stage 6b-2)
+
+- **Cloud client:** `BoothApiClient` adds `CreateGalleryAsync` (POST
+  `/v1/booth/galleries` `{"session_id"}` → `gallery_id`, `token`, `url`,
+  `expires_at`), `CreateUploadAsync` (POST `/v1/booth/uploads` with
+  `session_id`, `photo_id`, `kind`, `sha256`, `bytes`, `content_type` →
+  `upload_id`, `put_url`, `expires_in` 1–300), `CompleteUploadAsync` (POST
+  `/v1/booth/uploads/{id}/complete` requiring `state:"complete"`),
+  `RequestDeliveryAsync` (POST `/v1/booth/deliveries` with `session_id`,
+  `phone`, `consent_version` → `delivery_id`, `gallery_id`, `state`) and
+  `UploadToSignedUrlAsync` (PUT raw bytes to the absolute presigned URL with
+  matching `Content-Type`/`Content-Length`, no booth bearer/headers, 2xx only).
+  Creation POSTs carry `Idempotency-Key`; response validation is generic and
+  gallery tokens/presigned URLs are excluded from `ToString`, errors and logs.
+- **Outbox:** `Store.EnqueueDeliveryUploads` queues chosen derivatives (and
+  rendered clip GIFs when `features.clips`) on Delivery entry;
+  `Store.EventsEnabled` appends PII-free `print.done`, `print.failed` and
+  `session.closed` events. `OutboxWorker` drains due rows in the background
+  with full-jitter backoff (base 1 s, cap 5 min), terminal handling for
+  missing files and 400/409/410/413, gallery caching and event batches of
+  ≤100/256 KiB. `SimFlow` keeps `--dev`/unconfigured local; `BoothBridge`
+  starts the worker only in production and only flushes with a credential.
+  Details and payloads: `booth/docs/outbox.md`.
+- **Delivery screen:** with an applied config that enables
+  `features.digital_delivery`, Delivery shows the gallery QR (QRCoder, async
+  so the screen paints first) and the WhatsApp consent form; failures fall
+  back to the existing copy. `consent_version` defaults to
+  `kiosk-consent-2026-07`; the phone is never logged and the optional
+  marketing box has no server field yet. Done and the print-gated Review →
+  Delivery path stay available offline.

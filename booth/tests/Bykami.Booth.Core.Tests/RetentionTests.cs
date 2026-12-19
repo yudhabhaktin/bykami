@@ -48,4 +48,23 @@ public class RetentionTests : Fixture
         Assert.Equal(Time.Seconds, Db.Number("SELECT purged_at FROM clips"));
         Assert.False(Directory.Exists(PathOf("clips/c")));
     }
+
+    [Fact]
+    public void SentUploadRowUnblocksDerivativeEvenWithoutAcknowledgement()
+    {
+        Old("unassigned/a.jpg");
+        Old("derived/session/a.jpg");
+        Db.Record(new(null, "a", "unassigned/a.jpg", 4, 1, 1, Time.Seconds));
+        Db.SetDerived("a", "derived/session/a.jpg");
+        Db.Execute("""
+            INSERT INTO outbox(id,kind,payload,created_at,next_at)
+            VALUES('u1','upload','{"path":"derived/session/a.jpg"}',1,1)
+            """);
+        Time.Seconds += 8 * 86400;
+        Db.Purge(Root);
+        Assert.True(File.Exists(PathOf("derived/session/a.jpg")));
+        Db.Execute("UPDATE outbox SET sent_at=1 WHERE id='u1'");
+        Db.Purge(Root);
+        Assert.False(File.Exists(PathOf("derived/session/a.jpg")));
+    }
 }

@@ -34,6 +34,7 @@ internal sealed class BoothBridge : IAsyncDisposable
     private readonly BoothApiClient api;
     private readonly BoothConfigService configService;
     private readonly FrameSyncService frameSync;
+    private readonly OutboxWorker outbox;
     private readonly SupervisorClient supervisor;
     private readonly BoothStatusComposer composer = new();
     private readonly CancellationTokenSource stop = new();
@@ -53,6 +54,7 @@ internal sealed class BoothBridge : IAsyncDisposable
     private string lastApiResult = "belum dicek";
     private Task? loop;
     private Task? syncLoop;
+    private Task? outboxLoop;
     private int disposed;
 
     public BoothBridge(string root, SimFlow flow, Dispatcher dispatcher, string? pipeName = null)
@@ -83,6 +85,9 @@ internal sealed class BoothBridge : IAsyncDisposable
             () => Credential,
             builtinTemplates: Template.BuiltinEntries,
             log: message => AppLog.Write(this.root, "framesync: " + message));
+        outbox = new OutboxWorker(api, flow.Db, flow.DataRoot,
+            message => AppLog.Write(this.root, "outbox: " + message),
+            enabled: () => Credential is not null);
         supervisor = new SupervisorClient(pipeName ?? SupervisorClient.DefaultPipeName, AppInfo.Version, Environment.ProcessId);
         supervisor.MessageReceived += OnPipeMessage;
         supervisor.ConnectionChanged += OnConnectionChanged;
@@ -148,8 +153,83 @@ internal sealed class BoothBridge : IAsyncDisposable
         supervisor.Start();
         loop = Task.Run(() => ConfigLoopAsync(stop.Token));
         syncLoop = Task.Run(() => FrameSyncLoopAsync(stop.Token));
+        outboxLoop = Task.Run(() => outbox.RunAsync(stop.Token));
+        outbox.Signal();
         SignalRefresh();
     }
+
+    public void SignalOutbox() => outbox.Signal();
+
+    /// <summary>
+    /// Creates (or reuses, server-side idempotently) the gallery for a session
+    /// and returns only its public URL for the QR. The gallery token and URL
+    /// are never logged or persisted locally.
+    /// </summary>
+    public async Task<string?> CreateGalleryForDeliveryAsync(string sessionId, CancellationToken ct = default)
+    {
+        if (Credential is null || string.IsNullOrWhiteSpace(sessionId)) return null;
+        try
+        {
+            var gallery = await api.CreateGalleryAsync(sessionId, ct).ConfigureAwait(false);
+            SetApiResult("gallery ok");
+            AppLog.Write(root, "gallery siap");
+            return gallery.Url;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception error) when (error is BoothApiException or BoothApiTransportException
+            or BoothApiProtocolException or InvalidOperationException or HttpRequestException
+            or IOException or OperationCanceledException)
+        {
+            AppLog.Write(root, "gallery gagal: " + SafeError(error));
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Sends the optional WhatsApp delivery request. The phone number is passed
+    /// through to the API only; it is never logged here or attached to errors.
+    /// </summary>
+    public async Task<DeliverySubmitResult> RequestDeliveryAsync(string sessionId, string phone,
+        string consentVersion, CancellationToken ct = default)
+    {
+        if (Credential is null)
+            return new DeliverySubmitResult(false, DeliveryMessages.Inactive);
+        if (string.IsNullOrWhiteSpace(phone))
+            return new DeliverySubmitResult(false, DeliveryMessages.InvalidPhone);
+        try
+        {
+            await api.RequestDeliveryAsync(sessionId, phone, consentVersion, ct).ConfigureAwait(false);
+            AppLog.Write(root, "delivery request ok");
+            return new DeliverySubmitResult(true, DeliveryMessages.Success);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new DeliverySubmitResult(false, DeliveryMessages.Generic);
+        }
+        catch (Exception error) when (error is BoothApiException or BoothApiTransportException
+            or BoothApiProtocolException or InvalidOperationException or HttpRequestException
+            or IOException or OperationCanceledException or ArgumentException)
+        {
+            string message = DeliveryMessages.Describe(error);
+            AppLog.Write(root, "delivery gagal: " + SafeError(error));
+            return new DeliverySubmitResult(false, message);
+        }
+    }
+
+    private static string SafeError(Exception error) => error switch
+    {
+        BoothApiException api => $"HTTP {(int)api.StatusCode}",
+        BoothApiTransportException transport => transport.TimedOut ? "timeout" : "transport",
+        BoothApiProtocolException => "invalid response",
+        InvalidOperationException => "not enrolled",
+        OperationCanceledException => "timeout",
+        HttpRequestException => "transport",
+        IOException => "io",
+        _ => error.GetType().Name
+    };
 
     private async Task FrameSyncLoopAsync(CancellationToken ct)
     {
@@ -868,6 +948,11 @@ internal sealed class BoothBridge : IAsyncDisposable
         if (syncLoop is not null)
         {
             try { await syncLoop.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+        }
+        if (outboxLoop is not null)
+        {
+            try { await outboxLoop.ConfigureAwait(false); }
             catch (OperationCanceledException) { }
         }
         Task[] pending;

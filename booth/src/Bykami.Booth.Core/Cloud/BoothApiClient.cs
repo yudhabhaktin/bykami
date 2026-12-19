@@ -22,6 +22,9 @@ public sealed class BoothApiClient
 {
     public const int MaxDiagnosticsBytes = 10 << 20;
     public const int MaxFrameArtworkBytes = 8 << 20;
+    public const int MaxUploadBytes = 16 << 20;
+    public const int MaxSignedUrlExpiresSeconds = 300;
+    public const string DefaultConsentVersion = DeliveryConsent.DefaultVersion;
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -220,6 +223,159 @@ public sealed class BoothApiClient
             throw new BoothApiProtocolException("Diagnostics response is missing command_id.");
         return result;
     }
+
+    public async Task<BoothGallery> CreateGalleryAsync(string sessionId, CancellationToken ct = default)
+    {
+        RequireMediaId(sessionId, nameof(sessionId));
+        var key = "gallery-" + HashKey(sessionId);
+        using var request = CreateRequest(HttpMethod.Post, "v1/booth/galleries", authenticated: true, idempotencyKey: key);
+        request.Content = JsonContent(new BoothGalleryRequest(sessionId));
+        using var response = await SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) throw await ErrorAsync(response, ct);
+        var result = await ReadJsonAsync<BoothGallery>(response, ct);
+        if (string.IsNullOrWhiteSpace(result.GalleryId) || string.IsNullOrWhiteSpace(result.Token) ||
+            !IsHttpUrl(result.Url) || result.ExpiresAt == default)
+            throw new BoothApiProtocolException("Gallery response is missing required fields.");
+        return result;
+    }
+
+    public async Task<BoothUploadCreated> CreateUploadAsync(string sessionId, string photoId, string kind,
+        string sha256, long bytes, string contentType, CancellationToken ct = default)
+    {
+        RequireMediaId(sessionId, nameof(sessionId));
+        RequireMediaId(photoId, nameof(photoId));
+        if (kind is not ("photo" or "clip"))
+            throw new ArgumentException("Upload kind must be photo or clip.", nameof(kind));
+        if (kind == "photo" && !string.Equals(contentType, "image/jpeg", StringComparison.Ordinal) ||
+            kind == "clip" && !string.Equals(contentType, "image/gif", StringComparison.Ordinal))
+            throw new ArgumentException("Upload content type does not match its kind.", nameof(contentType));
+        if (bytes < 1 || bytes > MaxUploadBytes)
+            throw new ArgumentOutOfRangeException(nameof(bytes), $"Upload must be between 1 and {MaxUploadBytes} bytes.");
+        string digest = NormalizeDigest(sha256, nameof(sha256));
+        var key = "upload-" + HashKey(string.Join('\n', sessionId, photoId, kind, digest));
+        using var request = CreateRequest(HttpMethod.Post, "v1/booth/uploads", authenticated: true, idempotencyKey: key);
+        request.Content = JsonContent(new BoothUploadRequest(sessionId, photoId, kind, digest, bytes, contentType));
+        using var response = await SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) throw await ErrorAsync(response, ct);
+        var result = await ReadJsonAsync<BoothUploadCreated>(response, ct);
+        if (string.IsNullOrWhiteSpace(result.UploadId) || !IsHttpUrl(result.PutUrl) ||
+            result.ExpiresIn is not (> 0 and <= MaxSignedUrlExpiresSeconds))
+            throw new BoothApiProtocolException("Upload response is missing required fields.");
+        return result;
+    }
+
+    public async Task<BoothUploadComplete> CompleteUploadAsync(string uploadId, CancellationToken ct = default)
+    {
+        RequireMediaId(uploadId, nameof(uploadId));
+        using var request = CreateRequest(HttpMethod.Post,
+            "v1/booth/uploads/" + Uri.EscapeDataString(uploadId) + "/complete", authenticated: true);
+        using var response = await SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) throw await ErrorAsync(response, ct);
+        var result = await ReadJsonAsync<BoothUploadComplete>(response, ct);
+        if (string.IsNullOrWhiteSpace(result.UploadId) || !string.Equals(result.State, "complete", StringComparison.Ordinal))
+            throw new BoothApiProtocolException("Upload completion response is missing required fields.");
+        return result;
+    }
+
+    public Task<BoothDelivery> RequestDeliveryAsync(string sessionId, string phone, CancellationToken ct = default)
+        => RequestDeliveryAsync(sessionId, phone, DeliveryConsent.DefaultVersion, ct);
+
+    public async Task<BoothDelivery> RequestDeliveryAsync(string sessionId, string phone, string? consentVersion,
+        CancellationToken ct = default)
+    {
+        RequireMediaId(sessionId, nameof(sessionId));
+        if (string.IsNullOrWhiteSpace(phone))
+            throw new ArgumentException("Phone number is required.", nameof(phone));
+        string consent = string.IsNullOrWhiteSpace(consentVersion) ? DeliveryConsent.DefaultVersion : consentVersion;
+        RequireMediaId(consent, nameof(consentVersion));
+        var key = "delivery-" + HashKey(string.Join('\n', sessionId, phone, consent));
+        using var request = CreateRequest(HttpMethod.Post, "v1/booth/deliveries", authenticated: true, idempotencyKey: key);
+        request.Content = JsonContent(new BoothDeliveryRequest(sessionId, phone, consent));
+        using var response = await SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) throw await ErrorAsync(response, ct);
+        var result = await ReadJsonAsync<BoothDelivery>(response, ct);
+        if (string.IsNullOrWhiteSpace(result.DeliveryId) || string.IsNullOrWhiteSpace(result.GalleryId) ||
+            string.IsNullOrWhiteSpace(result.State))
+            throw new BoothApiProtocolException("Delivery response is missing required fields.");
+        return result;
+    }
+
+    /// <summary>
+    /// Uploads raw bytes to an absolute presigned object-storage URL. This
+    /// request deliberately carries no booth bearer token, booth headers or
+    /// idempotency key, and errors never include the URL or response body.
+    /// </summary>
+    public async Task UploadToSignedUrlAsync(string putUrl, byte[] bytes, string contentType, CancellationToken ct = default)
+    {
+        if (!IsHttpUrl(putUrl))
+            throw new ArgumentException("Signed upload URL must be an absolute HTTP(S) URL without credentials.", nameof(putUrl));
+        ArgumentNullException.ThrowIfNull(bytes);
+        if (bytes.Length is < 1 or > MaxUploadBytes)
+            throw new ArgumentOutOfRangeException(nameof(bytes), $"Upload must be between 1 and {MaxUploadBytes} bytes.");
+        if (string.IsNullOrWhiteSpace(contentType) || contentType.AsSpan().IndexOfAny('\r', '\n') >= 0)
+            throw new ArgumentException("Content type is required and must be a single header value.", nameof(contentType));
+        Uri uri = new(putUrl, UriKind.Absolute);
+        using var request = new HttpRequestMessage(HttpMethod.Put, uri);
+        var content = new ByteArrayContent(bytes);
+        try
+        {
+            content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        }
+        catch (FormatException error)
+        {
+            content.Dispose();
+            throw new ArgumentException("Content type is invalid.", nameof(contentType), error);
+        }
+        content.Headers.ContentLength = bytes.Length;
+        request.Content = content;
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Deliberately drop the inner exception: it can carry the signed URL.
+            throw new BoothApiTransportException("Signed upload timed out.", timedOut: true);
+        }
+        catch (HttpRequestException)
+        {
+            throw new BoothApiTransportException("Signed upload failed.", timedOut: false);
+        }
+        catch (IOException)
+        {
+            throw new BoothApiTransportException("Signed upload failed.", timedOut: false);
+        }
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+                throw new BoothApiException(response.StatusCode, "Signed upload failed.");
+        }
+    }
+
+    private static void RequireMediaId(string? value, string param)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 128 || value[0] == '.')
+            throw new ArgumentException("Opaque ID is invalid.", param);
+        foreach (char c in value)
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.'))
+                throw new ArgumentException("Opaque ID is invalid.", param);
+    }
+
+    private static string NormalizeDigest(string? value, string param)
+    {
+        if (value is null || value.Length != 64)
+            throw new ArgumentException("SHA-256 digest must be 64 hexadecimal characters.", param);
+        foreach (char c in value)
+            if (!char.IsAsciiHexDigit(c))
+                throw new ArgumentException("SHA-256 digest must be 64 hexadecimal characters.", param);
+        return value.ToLowerInvariant();
+    }
+
+    private static bool IsHttpUrl(string? value)
+        => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+           uri.Scheme is "http" or "https" &&
+           string.IsNullOrEmpty(uri.UserInfo);
 
     private HttpRequestMessage CreateRequest(HttpMethod method, string path, bool authenticated, string? idempotencyKey = null)
     {

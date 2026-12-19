@@ -9,6 +9,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Bykami.Booth.Core;
+using Bykami.Booth.Core.Cloud;
 using Bykami.Booth.Core.Devices;
 using Bykami.Booth.Imaging;
 using QRCoder;
@@ -35,6 +36,9 @@ public partial class BoothWindow : Window
     readonly Dictionary<string, BitmapImage> thumbnails = [];
     readonly Dictionary<string, BitmapImage> swatches = [];
     bool halt;
+    string? deliveryUrl;
+    bool deliveryCloud, deliveryLoading, deliverySaved, deliverySending, deliveryForm;
+    int deliveryGeneration, deliveryView;
     long statusElapsed;
     bool exiting, pendingExit, pendingRestart, applyingConfig, enrollmentOpen;
     WriteableBitmap? surface;
@@ -279,6 +283,16 @@ public partial class BoothWindow : Window
     {
         version++;
         ui.Navigate(step, flow.Offer.DurationMinutes);
+        if (step != Step.Delivery)
+        {
+            deliveryUrl = null;
+            deliveryCloud = false;
+            deliveryLoading = false;
+            deliverySaved = false;
+            deliverySending = false;
+            deliveryForm = false;
+            deliveryGeneration = version;
+        }
         Body.Children.Clear();
         Notice.Text = "";
         AutomationProperties.SetAutomationId(Body, step.ToString());
@@ -344,7 +358,7 @@ public partial class BoothWindow : Window
                 break;
             case Step.Capture: Capture(); break;
             case Step.Review: Review(); break;
-            case Step.Delivery: Delivery(false); break;
+            case Step.Delivery: EnterDelivery(); break;
             case Step.Done:
                 Sprig();
                 Hand("Makasih");
@@ -657,7 +671,7 @@ public partial class BoothWindow : Window
         ShowStep(Step.Review);
     }
 
-    void Keypad(bool phone, Action<string> submit)
+    void Keypad(bool phone, Action<string> submit, Action<string>? changed = null)
     {
         string value = "";
         var display = Add(Label(phone ? "0812…" : "PIN", 42));
@@ -669,26 +683,210 @@ public partial class BoothWindow : Window
                 if (key == "⌫") value = value.Length == 0 ? "" : value[..^1];
                 else if (value.Length < (phone ? 16 : 12)) value += key;
                 display.Text = phone ? value : new string('●', value.Length);
+                changed?.Invoke(value);
             }, key == "OK"));
+    }
+
+    void EnterDelivery()
+    {
+        deliveryUrl = null;
+        deliveryCloud = false;
+        deliveryLoading = false;
+        deliverySaved = false;
+        deliverySending = false;
+        deliveryForm = false;
+        deliveryGeneration = version;
+        string? sessionId = flow.CurrentSession;
+        if (sessionId != null && flow.DigitalDeliveryEnabled)
+        {
+            int queued = flow.EnqueueDeliveryUploads(chosen.ToArray());
+            if (queued > 0) bridge?.SignalOutbox();
+        }
+        if (bridge is { Enrolled: true } && flow.DigitalDeliveryEnabled && !string.IsNullOrWhiteSpace(sessionId))
+        {
+            deliveryCloud = true;
+            deliveryLoading = true;
+            _ = LoadDeliveryGalleryAsync(deliveryGeneration, sessionId!);
+        }
+        Delivery(false);
+    }
+
+    async Task LoadDeliveryGalleryAsync(int generation, string sessionId)
+    {
+        if (bridge == null) return;
+        string? url = null;
+        try
+        {
+            url = await bridge.CreateGalleryForDeliveryAsync(sessionId, stop.Token);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception error)
+        {
+            AppLog.Write(flow.ConfigRoot, "gallery ui error: " + error.GetType().Name);
+        }
+        void Apply()
+        {
+            if (generation != version || ui.Screen != Step.Delivery) return;
+            deliveryLoading = false;
+            deliveryUrl = url;
+            Delivery(deliveryForm);
+        }
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        try
+        {
+            if (Dispatcher.CheckAccess()) Apply();
+            else _ = Dispatcher.BeginInvoke(new Action(Apply));
+        }
+        catch (Exception error) when (error is InvalidOperationException or TaskCanceledException)
+        {
+        }
     }
 
     void Delivery(bool form)
     {
+        deliveryForm = form;
+        deliveryView++;
         Body.Children.Clear();
+        Notice.Text = "";
         Heading("Fotomu siap!", $"{chosen.Count} foto, tinggal dibawa pulang. Cetakannya sudah keluar di bawah layar.");
-        Add(Label("Booth ini belum bisa kirim file digital. Cetakanmu sudah keluar di bawah layar — kalau mau filenya, tinggalkan nomor WhatsApp di bawah."));
+        bool galleryReady = deliveryCloud && deliveryUrl != null;
+        if (galleryReady)
+        {
+            try
+            {
+                Add(new Image
+                {
+                    Source = Decode(PngByteQRCodeHelper.GetQRCode(deliveryUrl!, QRCodeGenerator.ECCLevel.M, 10)),
+                    Height = form ? 220 : 420
+                });
+                Add(Label("Scan buat simpan", 34));
+                Add(Label("Arahkan kamera HP ke kode ini. Nggak perlu ketik apa-apa.", 24, "Muted"));
+                Add(Label($"Foto tersimpan {flow.RetentionDays} hari, setelah itu terhapus otomatis. Siapa pun yang punya link bisa membukanya — bagikan seperlunya.", 22, "Muted"));
+            }
+            catch (Exception)
+            {
+                deliveryUrl = null;
+                galleryReady = false;
+                Add(Label("Booth ini belum bisa kirim file digital. Cetakanmu sudah keluar di bawah layar — kalau mau filenya, tinggalkan nomor WhatsApp di bawah."));
+            }
+        }
+        else if (deliveryCloud && deliveryLoading)
+        {
+            Add(Label("Menyiapkan QR…", 30, "Muted"));
+        }
+        else
+        {
+            Add(Label("Booth ini belum bisa kirim file digital. Cetakanmu sudah keluar di bawah layar — kalau mau filenya, tinggalkan nomor WhatsApp di bawah."));
+        }
+        if (deliverySaved)
+            Add(Label("Link dikirim lewat WhatsApp.", 28, "Green"));
+        bool canUse = bridge != null && galleryReady;
         if (form)
         {
             Add(Label("Nomor WhatsApp", 36));
-            Keypad(true, _ => Notice.Text = "Pengiriman belum aktif.");
-            foreach (var text in new[] { "Saya setuju foto dan nomor saya diproses untuk mengirim file ini. (wajib)",
-                "Boleh kirimi aku info promo KAMi. Bisa berhenti kapan saja. (opsional)" })
-                Add(new CheckBox { Content = Label(text, 23), MinHeight = 76, VerticalContentAlignment = VerticalAlignment.Center });
-            Add(Label("Di bawah 18 tahun? Minta pendampingan orang tua atau wali.", 24));
-            Add(Label("Pengiriman belum aktif. Nomor tidak disimpan.", 24, "Red"));
-            Add(Row(Btn("Batal", () => Delivery(false)), Btn("Simpan nomor", () => { }, false, false)));
+            string phoneValue = "";
+            Button? submit = null;
+            CheckBox? consentBox = null;
+            TextBlock errorLabel = Label("", 24, "Red");
+            void UpdateSubmit()
+            {
+                if (submit is not null)
+                    submit.IsEnabled = canUse && !deliverySending &&
+                        consentBox?.IsChecked == true && phoneValue.Trim().Length > 0;
+            }
+            async Task Send(string number)
+            {
+                if (!canUse || deliverySending || bridge is null ||
+                    string.IsNullOrWhiteSpace(flow.CurrentSession) || string.IsNullOrWhiteSpace(number))
+                    return;
+                int generation = version;
+                int view = deliveryView;
+                string sessionId = flow.CurrentSession!;
+                deliverySending = true;
+                errorLabel.Text = "";
+                UpdateSubmit();
+                DeliverySubmitResult result;
+                try
+                {
+                    result = await bridge.RequestDeliveryAsync(sessionId, number, flow.ConsentVersion, stop.Token);
+                }
+                catch (Exception error)
+                {
+                    AppLog.Write(flow.ConfigRoot, "delivery ui error: " + error.GetType().Name);
+                    result = new DeliverySubmitResult(false, DeliveryMessages.Generic);
+                }
+                if (generation != version || ui.Screen != Step.Delivery) return;
+                deliverySending = false;
+                if (result.Ok)
+                {
+                    deliverySaved = true;
+                    Delivery(false);
+                    return;
+                }
+                if (view == deliveryView && deliveryForm)
+                {
+                    errorLabel.Text = result.Message;
+                    UpdateSubmit();
+                }
+                else
+                {
+                    Notice.Text = result.Message;
+                }
+            }
+            Keypad(true, number =>
+            {
+                phoneValue = number;
+                if (!canUse)
+                {
+                    Notice.Text = "Pengiriman belum aktif.";
+                    return;
+                }
+                _ = Send(number);
+            }, value =>
+            {
+                phoneValue = value;
+                UpdateSubmit();
+            });
+            Add(errorLabel);
+            consentBox = new CheckBox
+            {
+                Content = Label("Saya setuju foto dan nomor saya diproses untuk mengirim file ini. (wajib)", 23),
+                MinHeight = 76,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                IsChecked = false
+            };
+            consentBox.Checked += (_, _) => UpdateSubmit();
+            consentBox.Unchecked += (_, _) => UpdateSubmit();
+            Add(consentBox);
+            // Kept visually from the kiosk copy; POST /deliveries has no
+            // marketing-consent field, so this box is not sent.
+            Add(new CheckBox
+            {
+                Content = Label("Boleh kirimi aku info promo KAMi. Bisa berhenti kapan saja. (opsional)", 23),
+                MinHeight = 76,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                IsChecked = false
+            });
+            Add(Label("Di bawah 18 tahun? Minta pendampingan orang tua atau wali.", 24, "Muted"));
+            if (!canUse)
+                Add(Label(deliveryCloud && deliveryLoading
+                    ? "Menyiapkan QR…"
+                    : "Pengiriman belum aktif. Nomor tidak disimpan.", 24, "Muted"));
+            submit = Btn("Kirim", () =>
+            {
+                if (!canUse || deliverySending) return;
+                _ = Send(phoneValue);
+            }, true, false);
+            UpdateSubmit();
+            Add(Row(Btn("Batal", () => Delivery(false)), submit));
         }
-        else Add(Btn("Kirim ke WhatsApp juga", () => Delivery(true)));
+        else if (!deliverySaved && (galleryReady || !deliveryCloud))
+        {
+            Add(Btn("Kirim ke WhatsApp juga", () => Delivery(true)));
+        }
         Add(Btn("Selesai", () => { flow.Finish(); ShowStep(Step.Done); }, true));
     }
 }

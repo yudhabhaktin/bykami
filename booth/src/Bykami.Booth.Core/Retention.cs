@@ -32,7 +32,12 @@ public sealed partial class Store
             // A linked derivative is potentially uploadable even before enqueue.
             // Clip uploads identify the local file by relative payload.path.
             var keep = Query("""
-                SELECT derived_path FROM photos WHERE derived_path IS NOT NULL AND uploaded_at IS NULL
+                SELECT derived_path FROM photos p
+                WHERE derived_path IS NOT NULL AND uploaded_at IS NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM outbox o WHERE o.kind='upload' AND o.sent_at IS NOT NULL
+                    AND json_valid(o.payload) AND json_type(o.payload,'$.path')='text'
+                    AND json_extract(o.payload,'$.path')=p.derived_path)
                 UNION SELECT json_extract(payload,'$.path') FROM outbox
                 WHERE kind='upload' AND sent_at IS NULL AND json_valid(payload) AND json_type(payload,'$.path')='text'
                 """, r => Path.GetFullPath(r.GetString(0), root)).ToHashSet(comparison);

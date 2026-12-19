@@ -170,6 +170,23 @@ public class DiagnosticsTests
     }
 
     [Fact]
+    public void RedactsGalleryTokensAndPresignedUrls()
+    {
+        const string text =
+            "gallery https://gallery.bykami.id/g/gal_secret_token " +
+            "put https://r2.example.test/booth/x?X-Amz-Signature=put_secret_sig&X-Amz-Expires=60 " +
+            "put_url=https://r2.example.test/put?token=abc gallery_token=gal_secret_token";
+        string redacted = DiagnosticsBundle.Redact(text, []);
+        Assert.DoesNotContain("gal_secret_token", redacted);
+        Assert.DoesNotContain("put_secret_sig", redacted);
+        Assert.DoesNotContain("r2.example.test/put?token=abc", redacted);
+        Assert.Contains("[REDACTED_GALLERY]", redacted);
+        Assert.Contains("[REDACTED_URL]", redacted);
+        Assert.Contains("put_url=[REDACTED]", redacted);
+        Assert.Contains("gallery_token=[REDACTED]", redacted);
+    }
+
+    [Fact]
     public void LongLogsAreTailedAndBundleStaysWithinLimit()
     {
         string head = "HEAD-MARKER-" + new string('a', 200 * 1024);
