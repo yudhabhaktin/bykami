@@ -28,6 +28,7 @@ import (
 	"github.com/bhaktiyudha/bykami/api/internal/admin"
 	"github.com/bhaktiyudha/bykami/api/internal/adminauth"
 	"github.com/bhaktiyudha/bykami/api/internal/booking"
+	native "github.com/bhaktiyudha/bykami/api/internal/booths"
 	"github.com/bhaktiyudha/bykami/api/internal/frames"
 	"github.com/bhaktiyudha/bykami/api/internal/gcal"
 	"github.com/bhaktiyudha/bykami/api/internal/httpapi"
@@ -35,6 +36,7 @@ import (
 	"github.com/bhaktiyudha/bykami/api/internal/instagram"
 	"github.com/bhaktiyudha/bykami/api/internal/loyalty"
 	"github.com/bhaktiyudha/bykami/api/internal/membership"
+	"github.com/bhaktiyudha/bykami/api/internal/releases"
 	"github.com/bhaktiyudha/bykami/api/internal/store"
 )
 
@@ -191,9 +193,25 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// EnvironmentFile can be mode 0600. The agent reads its half of this pair
 	// the same way, for the same reason.
 	//
-	// Empty leaves /v1/booth/* answering 503, which is the default and means a
-	// deployment that was never given a secret serves no catalogue rather than
-	// serving it to anyone.
+	// Native enrollment works independently of the legacy secret.
+	releaseKey, err := releases.PublicKey(os.Getenv("BOOTH_RELEASE_PUBKEY"))
+	if err != nil {
+		return fmt.Errorf("BOOTH_RELEASE_PUBKEY: %w", err)
+	}
+	vendorKey, err := releases.PublicKey(os.Getenv("BOOTH_VENDOR_PUBKEY"))
+	if err != nil {
+		return fmt.Errorf("BOOTH_VENDOR_PUBKEY: %w", err)
+	}
+	if releaseKey != nil && vendorKey != nil && releaseKey.Equal(vendorKey) {
+		return errors.New("separate vendor signing key required")
+	}
+	poller := &releases.Poller{DB: db, Key: releaseKey, VendorKey: vendorKey, Repo: os.Getenv("BOOTH_RELEASE_REPO")}
+	fleet := &native.Fleet{
+		Sender: native.NewWuzAPI(os.Getenv("WUZAPI_URL"), os.Getenv("WUZAPI_TOKEN"), http.DefaultClient),
+		Store:  native.R2FromEnv(), GalleryBase: os.Getenv("GALLERY_BASE_URL"), DB: db, Releases: poller, MinVersion: os.Getenv("BOOTH_MIN_VERSION")}
+	if fleet.MinVersion != "" && !releases.Version(fleet.MinVersion) {
+		return errors.New("invalid BOOTH_MIN_VERSION")
+	}
 	boothToken := os.Getenv("BYKAMI_BOOTH_TOKEN")
 	log.Info("booth sync configured", "enabled", boothToken != "")
 
@@ -239,7 +257,7 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 		Membership: members,
 		Instagram:  mirror, InstagramAccount: igAccount,
 		Health: db.PingContext, Log: log,
-		AuthEnabled: authEnabled, BoothToken: boothToken,
+		AuthEnabled: authEnabled, BoothToken: boothToken, Fleet: fleet,
 		BookingOrigins: splitOrigins(bookingOrigins),
 	})
 
@@ -281,17 +299,20 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// This combined mux is what a request with no recognised hostname gets:
 	// localhost, the deploy's health probe, `astro dev`. Public traffic arrives
 	// under one of the two names and is split between them — see host.go.
-	consoleHandler := console.Handler()
+
 	// The attendance PWA + API for absensi.bykami.id. It knows nothing about the
 	// console or the platform API; the host switch below is the only place the
 	// three surfaces meet.
 	attendanceSvc := newAttendanceService(db, dsn, log)
 	attendanceHandler := attendanceSvc.Handler()
+	console.ConfigureFleet(fleet, attendanceSvc)
+	consoleHandler := console.Handler()
 
 	root := http.NewServeMux()
 	root.Handle("/", consoleHandler)
 	root.Handle("/healthz", api)
 	root.Handle("/v1/", api)
+	root.Handle("/g/", api)
 
 	srv := &http.Server{
 		Addr:    addr,
@@ -312,6 +333,9 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// The attendance scheduler: outbox retries every 30 seconds and the daily
 	// photo purge. It owns no goroutines that outlive ctx.
 	go attendanceSvc.Run(ctx)
+	go poller.Run(ctx, log)
+	go fleet.Run(ctx, log)
+	go fleet.RunDeliveries(ctx, log)
 
 	// Nil when no token is configured, which is the normal state of a
 	// deployment nobody has connected to Instagram. The mirror still serves
