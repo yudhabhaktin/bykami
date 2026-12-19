@@ -440,7 +440,8 @@ func adminGoogleLogin(svc *attendance.Service) admin.GoogleLogin {
 	id := strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_GOOGLE_CLIENT_ID"))
 	secret := strings.TrimSpace(os.Getenv("BYKAMI_ATTENDANCE_GOOGLE_CLIENT_SECRET"))
 	if redirect == "" || id == "" || secret == "" {
-		return admin.GoogleLogin{}
+		// Password managers use the same service even with OAuth disabled.
+		return admin.GoogleLogin{Attendance: svc}
 	}
 	return admin.GoogleLogin{Attendance: svc, OAuth: &attendance.GoogleOAuthClient{ClientID: id, ClientSecret: secret, RedirectURI: redirect}}
 }
