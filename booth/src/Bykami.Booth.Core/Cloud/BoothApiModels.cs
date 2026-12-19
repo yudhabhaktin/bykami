@@ -66,6 +66,21 @@ public sealed record BoothDiagnosticsResponse(
     [property: JsonPropertyName("command_id")] string CommandId,
     [property: JsonPropertyName("server_time")] DateTimeOffset? ServerTime);
 
+public sealed record TemplateDesign(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("layout")] string Layout,
+    [property: JsonPropertyName("cells")] Cell[] Cells,
+    [property: JsonPropertyName("sha256")] string Sha256,
+    [property: JsonIgnore] byte[]? Png = null);
+
+public sealed record BoothReportRequest(
+    [property: JsonPropertyName("outlet")] string Outlet,
+    [property: JsonPropertyName("templates")] IReadOnlyList<TemplateDesign> Templates);
+
+public sealed record BoothReportResponse(
+    [property: JsonPropertyName("want")] string[]? Want);
+
 public sealed record HeartbeatVersions(
     [property: JsonPropertyName("app")] string App,
     [property: JsonPropertyName("supervisor")] string Supervisor,

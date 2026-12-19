@@ -6,6 +6,7 @@ public class CommandPolicyTests
 {
     [Theory]
     [InlineData("reload_config", CommandAction.ReloadConfig)]
+    [InlineData("resync_frames", CommandAction.ResyncFrames)]
     [InlineData("doctor", CommandAction.Doctor)]
     [InlineData("collect_diagnostics", CommandAction.CollectDiagnostics)]
     [InlineData("clear_cache", CommandAction.ClearCache)]
@@ -21,11 +22,6 @@ public class CommandPolicyTests
     [Fact]
     public void UnimplementedAndUnknownCommandsAreRejectedWithDetail()
     {
-        var resync = CommandPolicy.Classify("resync_frames");
-        Assert.Equal(CommandAction.ResyncFrames, resync.Action);
-        Assert.Equal(AckStatus.Rejected, resync.ImmediateStatus);
-        Assert.Contains("6b", resync.Detail);
-
         var reboot = CommandPolicy.Classify("reboot");
         Assert.Equal(CommandAction.Reboot, reboot.Action);
         Assert.Equal(AckStatus.Rejected, reboot.ImmediateStatus);

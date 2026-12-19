@@ -43,6 +43,9 @@ internal sealed class SimFlow : IAsyncDisposable
     public Store Db => store;
     public string ConfigRoot { get; }
     public DeviceSettings Settings { get; }
+    private readonly TemplateSet templates = new([]);
+    public TemplateSet Templates => templates;
+    public event Action? TemplatesChanged;
     public SimPayment? Provider { get; }
     public Payment? Charge { get; private set; }
     public bool Dev { get; }
@@ -68,6 +71,7 @@ internal sealed class SimFlow : IAsyncDisposable
         Dev = dev;
         root = Path.GetFullPath(settings.DataRoot, config);
         Directory.CreateDirectory(root);
+        ReloadTemplates();
         Camera = camera;
         if (dev) Provider = new(TimeProvider.System);
         string file = Path.Combine(root, "booth.db");
@@ -328,6 +332,17 @@ internal sealed class SimFlow : IAsyncDisposable
         }
     }
 
+    public void ReloadTemplates()
+    {
+        var entries = TemplateCatalog.Load(
+            Template.BuiltinEntries(),
+            Path.Combine(root, SyncedFramesCache.DirectoryName),
+            Path.Combine(ConfigRoot, "templates"),
+            message => AppLog.Write(ConfigRoot, "template: " + message));
+        templates.Store(entries.Select(Template.FromEntry));
+        TemplatesChanged?.Invoke();
+    }
+
     public Step Resume(List<string> paths, Kiosk ui, ref Template frame, ref bool cut)
     {
         if (!Ready || store.LiveSimulation is not string id) return Step.Attract;
@@ -340,7 +355,7 @@ internal sealed class SimFlow : IAsyncDisposable
         session = id;
         liveSince = DateTimeOffset.UtcNow;
         if (store.CameraState(id) is not { } state) return Step.Session;
-        frame = Template.Builtin().FirstOrDefault(t => t.Id == state.Frame) ?? Template.Builtin().First();
+        frame = Templates.ById(state.Frame) ?? Templates.ById(Offer.TemplateId) ?? Templates.All[0];
         cut = state.Cut;
         ui.Restore(state.Remaining);
         foreach (var photo in store.Photos(id))

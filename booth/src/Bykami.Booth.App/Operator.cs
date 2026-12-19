@@ -134,6 +134,7 @@ public partial class BoothWindow
             Item(Label($"Config · v{bridge.AppliedVersion}" +
                 (bridge.PendingVersion is int pending ? $" (v{pending} menunggu idle)" : "") +
                 $" · API {bridge.ApiBaseUrl}", 22, "Muted"));
+            if (bridge.FrameSyncText is { } frameSyncText) Item(Label(frameSyncText, 22, "Muted"));
             if (bridge.UpdateStatusText is { } updateText) Item(Label(updateText, 24));
             if (bridge.LastDoctorText is { } doctorText) Item(Label(doctorText, 22));
         }

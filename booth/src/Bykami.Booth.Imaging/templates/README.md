@@ -82,6 +82,12 @@ Templates in this directory are compiled into the binary — one artifact, one
 version, the same rule the embedded kiosk UI follows. An outlet can add its own
 without a rebuild by pointing `-templates` at a folder on the booth PC.
 
+On the native booth the two editable sources are `<dataRoot>/frames` (synced
+from the catalogue) and `<configRoot>/templates` (hand-installed local designs,
+optional). Both use this same folder shape (`<id>/template.json` plus
+`frame.png`), are added over these built-ins in that order with local last, and
+a folder that fails validation is logged and skipped.
+
 The three sources are **added together**, not chosen between: `cmd/bykami-agent`
 appends `-templates` and the synced catalogue onto these, and a frame only
 displaces one of them by carrying the same id. So changing this directory never

@@ -137,8 +137,9 @@ responses map to `BoothApiProtocolException`.
   numbers, tokens, PIN material or API keys; `clear_cache` deletes only
   `<dataRoot>/frames` contents; `restart_app` acks `done` then uses the
   existing App relaunch flag, deferring until idle unless `args.force` is
-  true. `resync_frames` and `reboot` are acknowledged `rejected` with clear
-  details (Stage 6b/6c); unknown kinds are rejected.
+  true. `resync_frames` is wired to the frame sync in Stage 6b-1 (below);
+  `reboot` remains acknowledged `rejected` until Stage 6c; unknown kinds are
+  rejected.
 - **Update status:** `update_status` is stored and displayed on the operator
   screen (`Pembaruan tersedia: vX` for `available`); no updater runs in 6a-3b.
 - **Exit:** `exit` stops new sessions and shows maintenance. If a session is
@@ -153,3 +154,38 @@ responses map to `BoothApiProtocolException`.
   normalized with `EnrollmentCode`; a disconnected Supervisor is reported and
   never faked. On success the App re-reads the credential and triggers a
   config fetch.
+
+## App integration notes (Stage 6b-1)
+
+- **Cloud client:** `BoothApiClient` adds `GetFramesAsync` (raw manifest JSON),
+  `DownloadFrameAsync` (artwork bytes; non-2xx maps to `BoothApiException`, a
+  body over 8 MiB to `BoothApiProtocolException`), `ReportTemplatesAsync`
+  (`{"outlet","templates":[{id,name,layout,cells,sha256}]}`, always a JSON
+  array even when empty, response `{"want":[...]}`) and `PutTemplateArtAsync`
+  (`image/png`, requires 204). All carry the standard booth headers and bearer;
+  these routes add no `Idempotency-Key` (matching Go `framesync`).
+- **`FrameSyncService` (Core.Cloud):** no credential is a no-op. With one it
+  fetches the manifest, calls `Frames.Sync` into `<dataRoot>/frames` (atomic
+  swap, hash check, skew warning logged) and then reports the merged template
+  set (built-in + synced + local). Each design's `sha256` is the SHA-256 of the
+  raw overlay bytes (embedded `frame.png` or local/synced `frame.png`), or empty
+  when the template has no overlay; unreadable artwork is logged and reported
+  without a preview. Returned `want` hashes are uploaded only when bytes are
+  known and only once per process; failures log and keep installed frames.
+  Polls every 5 minutes (`DefaultInterval`) and is callable on demand; calls
+  are serialized (no overlap). `LastResult`/`LastSyncAt` feed the operator
+  status line and doctor text.
+- **Local templates:** hand-installed designs live in
+  `<configRoot>/templates/<id>/{template.json,frame.png}` (same folder shape as
+  a synced or built-in template; optional). Precedence is built-in < synced
+  (`<dataRoot>/frames`) < local; invalid template folders are skipped with a
+  line in `logs/app.log`.
+- **Refresh and commands:** the App starts the sync worker at startup (only in
+  production; `--dev` and `--self-test` have no credential and never touch the
+  network). After a sync that changed the frame set, or after a
+  `resync_frames`/`clear_cache` command, the App reloads the active template
+  list on the UI thread; `BoothWindow` keeps the current frame when it still
+  exists, else falls back to the offer's template id, else the first template.
+  `SimFlow.Resume` resolves a stored frame id from the active set.
+  `resync_frames` now acks `done` with the sync detail, or `failed` with the
+  error (or `belum terdaftar` when not enrolled).

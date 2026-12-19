@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using Bykami.Booth.Core;
 using Bykami.Booth.Core.Devices;
@@ -25,10 +24,6 @@ public sealed class Template
     public string? Overlay { get; init; }
     [JsonIgnore] public string Id { get; private set; } = "";
     private Func<string, Stream> open = null!;
-    private static readonly JsonSerializerOptions Strict = new()
-    {
-        PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
-    };
 
     public static SKSizeI SheetSize(string code)
     {
@@ -37,47 +32,50 @@ public sealed class Template
         return new(spec.Width, spec.Height);
     }
 
-    private static Template Load(string id, Func<string, Stream> open)
+    public static Template FromEntry(TemplateEntry entry)
     {
-        using var stream = open("template.json");
-        var t = JsonSerializer.Deserialize<Template>(stream, Strict) ?? throw new InvalidDataException();
-        var size = SheetSize(t.Layout);
-        if (string.IsNullOrEmpty(t.Name) || t.Cells is not { Length: > 0 } ||
-            t.Cells.Any(c => c == null || c.W <= 0 || c.H <= 0 || c.X < 0 || c.Y < 0 ||
-                c.X > size.Width - c.W || c.Y > size.Height - c.H))
-            throw new InvalidDataException($"Invalid template {id}");
-        t.Id = id;
-        t.open = open;
-        return t;
+        ArgumentNullException.ThrowIfNull(entry);
+        var template = new Template
+        {
+            Name = entry.Name,
+            Layout = entry.Layout,
+            Cells = entry.Cells,
+            Background = entry.Background,
+            Overlay = entry.Overlay,
+            Id = entry.Id
+        };
+        template.open = entry.OpenAsset;
+        return template;
     }
 
     public static IEnumerable<Template> LoadDir(string directory)
     {
         if (!Directory.Exists(directory)) yield break;
         foreach (var dir in Directory.GetDirectories(directory).Order(StringComparer.Ordinal))
-            yield return Load(Path.GetFileName(dir), name => File.OpenRead(Path.Combine(dir, name)));
-    }
-
-    public static IEnumerable<Template> Builtin()
-    {
-        var assembly = typeof(Template).Assembly;
-        var names = assembly.GetManifestResourceNames().ToDictionary(n => n.Replace('\\', '/'));
-        foreach (var key in names.Keys.Where(k => k.EndsWith("/template.json")).Order(StringComparer.Ordinal))
         {
-            var folder = key[..^"template.json".Length];
-            yield return Load(folder.Split('/')[1], name => assembly.GetManifestResourceStream(names[folder + name])!);
+            var id = Path.GetFileName(dir);
+            yield return FromEntry(TemplateCatalog.LoadEntry(id, name => File.OpenRead(Path.Combine(dir, name))));
         }
     }
 
-    public Stream Asset(string kind)
+    public static IEnumerable<Template> Builtin() => BuiltinEntries().Select(FromEntry);
+
+    public static IReadOnlyList<TemplateEntry> BuiltinEntries()
     {
-        var name = kind switch { "background" => Background, "overlay" => Overlay, _ => null };
-        if (string.IsNullOrEmpty(name)) throw new FileNotFoundException(kind);
-        if (name.Contains('\\') || name.Contains(':') || name.Split('/').Any(s => s is "" or "." or ".." || s.EndsWith(' ') || s.EndsWith('.')) ||
-            Path.GetExtension(name).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg"))
-            throw new InvalidDataException("Invalid template asset");
-        return open(name);
+        var assembly = typeof(Template).Assembly;
+        var names = assembly.GetManifestResourceNames().ToDictionary(n => n.Replace('\\', '/'));
+        var entries = new List<TemplateEntry>();
+        foreach (var key in names.Keys.Where(k => k.EndsWith("/template.json")).Order(StringComparer.Ordinal))
+        {
+            var folder = key[..^"template.json".Length];
+            string id = folder.Split('/')[1];
+            entries.Add(TemplateCatalog.LoadEntry(id, name =>
+                assembly.GetManifestResourceStream(names[folder + name]) ?? throw new FileNotFoundException(name)));
+        }
+        return entries;
     }
+
+    public Stream Asset(string kind) => open(kind);
 
     public static SKColorFilter? Filter(string id) => id switch
     {

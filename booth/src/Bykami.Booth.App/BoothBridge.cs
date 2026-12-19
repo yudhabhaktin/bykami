@@ -8,6 +8,7 @@ using Bykami.Booth.Core;
 using Bykami.Booth.Core.Cloud;
 using Bykami.Booth.Core.Devices;
 using Bykami.Booth.Core.Protocol;
+using Bykami.Booth.Imaging;
 
 namespace Bykami.Booth.App;
 
@@ -32,6 +33,7 @@ internal sealed class BoothBridge : IAsyncDisposable
     private readonly HttpClient http;
     private readonly BoothApiClient api;
     private readonly BoothConfigService configService;
+    private readonly FrameSyncService frameSync;
     private readonly SupervisorClient supervisor;
     private readonly BoothStatusComposer composer = new();
     private readonly CancellationTokenSource stop = new();
@@ -39,6 +41,7 @@ internal sealed class BoothBridge : IAsyncDisposable
     private readonly SemaphoreSlim refreshGate = new(1, 1);
     private readonly SemaphoreSlim applyGate = new(1, 1);
     private readonly SemaphoreSlim commandGate = new(1, 1);
+    private readonly SemaphoreSlim templateGate = new(1, 1);
     private readonly object enrollGate = new();
     private readonly List<Task> commandTasks = [];
     private BoothCredential? credential;
@@ -49,6 +52,7 @@ internal sealed class BoothBridge : IAsyncDisposable
     private string? enrolledOutletName;
     private string lastApiResult = "belum dicek";
     private Task? loop;
+    private Task? syncLoop;
     private int disposed;
 
     public BoothBridge(string root, SimFlow flow, Dispatcher dispatcher, string? pipeName = null)
@@ -72,9 +76,17 @@ internal sealed class BoothBridge : IAsyncDisposable
             TokenProvider = () => Credential?.Token
         });
         configService = new BoothConfigService(api, flow.Db);
+        frameSync = new FrameSyncService(
+            api,
+            flow.DataRoot,
+            flow.ConfigRoot,
+            () => Credential,
+            builtinTemplates: Template.BuiltinEntries,
+            log: message => AppLog.Write(this.root, "framesync: " + message));
         supervisor = new SupervisorClient(pipeName ?? SupervisorClient.DefaultPipeName, AppInfo.Version, Environment.ProcessId);
         supervisor.MessageReceived += OnPipeMessage;
         supervisor.ConnectionChanged += OnConnectionChanged;
+        frameSync.SyncCompleted += OnFrameSyncCompleted;
     }
 
     public event Action? ConnectionChanged;
@@ -97,6 +109,24 @@ internal sealed class BoothBridge : IAsyncDisposable
     public string? LastCommandDetail => Volatile.Read(ref lastCommandDetail);
     public string? EnrolledOutletName => Volatile.Read(ref enrolledOutletName);
     public string LastApiResult => Volatile.Read(ref lastApiResult);
+    public FrameSyncResult? FrameSync => frameSync.LastResult;
+    public string? FrameSyncText
+    {
+        get
+        {
+            var result = frameSync.LastResult;
+            if (result is null) return null;
+            if (result.Skipped) return "Frame · belum terdaftar";
+            string when = result.At.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            if (!result.Ok)
+                return $"Frame · gagal {when}" +
+                    (string.IsNullOrWhiteSpace(result.Error) ? "" : " · " + Compact(result.Error, 80));
+            string report = result.ReportOk
+                ? result.Uploaded > 0 ? $", {result.Uploaded} artwork" : ""
+                : ", laporan gagal";
+            return $"Frame · ok {when} · {(result.Changed ? "diperbarui" : "terbaru")}{report}";
+        }
+    }
     public UpdateStatusMessage? UpdateStatus => Volatile.Read(ref updateStatus);
     public string? UpdateStatusText => FormatUpdateStatus(UpdateStatus);
     public BoothConfig? AppliedConfig => configService.AppliedConfig;
@@ -117,7 +147,51 @@ internal sealed class BoothBridge : IAsyncDisposable
         if (loop is not null) return;
         supervisor.Start();
         loop = Task.Run(() => ConfigLoopAsync(stop.Token));
+        syncLoop = Task.Run(() => FrameSyncLoopAsync(stop.Token));
         SignalRefresh();
+    }
+
+    private async Task FrameSyncLoopAsync(CancellationToken ct)
+    {
+        try { await frameSync.RunAsync(ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            AppLog.Write(root, "frame sync loop error: " + error.GetType().Name);
+        }
+    }
+
+    private void OnFrameSyncCompleted(FrameSyncResult result)
+    {
+        if (result.Changed) _ = SafeReloadTemplatesAsync();
+        Notify(() => StateChanged?.Invoke());
+    }
+
+    private async Task SafeReloadTemplatesAsync()
+    {
+        try { await ReloadTemplatesAsync().ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            AppLog.Write(root, "reload templates gagal: " + error.GetType().Name);
+        }
+    }
+
+    private async Task ReloadTemplatesAsync()
+    {
+        await templateGate.WaitAsync(stop.Token).ConfigureAwait(false);
+        try
+        {
+            await OnUiAsync(() =>
+            {
+                flow.ReloadTemplates();
+                return true;
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            templateGate.Release();
+        }
     }
 
     public StatusMessage ComposeStatus(StatusSnapshot snapshot) => composer.Compose(snapshot);
@@ -296,7 +370,7 @@ internal sealed class BoothBridge : IAsyncDisposable
             string supervisorText = SupervisorConnected ? "terhubung" : "terputus";
             return $"Kamera {cameraText} · Printer {printerText} · Antrean {queues} · Mode {(flow.Dev ? "sim" : "nyata")} · " +
                 $"Disk {disk} GB · DB {db} · Config {config} · API {LastApiResult} · " +
-                $"Kredensial {credentialText} · Supervisor {supervisorText}";
+                $"Kredensial {credentialText} · Supervisor {supervisorText} · {FrameSyncText ?? "Frame · belum dicek"}";
         });
         Volatile.Write(ref lastDoctor, text);
         if (notify) Notify(() => { DoctorChanged?.Invoke(); StateChanged?.Invoke(); });
@@ -457,6 +531,7 @@ internal sealed class BoothBridge : IAsyncDisposable
                 case CommandAction.ClearCache:
                 {
                     int removed = SyncedFramesCache.Clear(flow.DataRoot);
+                    await ReloadTemplatesAsync();
                     ack = CommandPolicy.Ack(command.Id, AckStatus.Done,
                         removed == 0 ? "tidak ada cache frame" : $"{removed} berkas cache frame dihapus");
                     break;
@@ -470,6 +545,9 @@ internal sealed class BoothBridge : IAsyncDisposable
                     afterAck = () => Notify(() => RestartRequested?.Invoke(force));
                     break;
                 }
+                case CommandAction.ResyncFrames:
+                    ack = await HandleResyncFramesAsync(command.Id);
+                    break;
                 default:
                     ack = CommandPolicy.Ack(command.Id, decision.ImmediateStatus ?? AckStatus.Rejected,
                         decision.Detail ?? "");
@@ -515,6 +593,26 @@ internal sealed class BoothBridge : IAsyncDisposable
         if (outcome.Status == ConfigRefreshStatus.NotModified)
             return CommandPolicy.Ack(commandId, AckStatus.Done, $"config v{configService.AppliedVersion ?? 0} terbaru");
         return CommandPolicy.Ack(commandId, AckStatus.Done, $"config v{configService.AppliedVersion ?? outcome.Version ?? 0} tetap");
+    }
+
+    private async Task<AckMessage> HandleResyncFramesAsync(string commandId)
+    {
+        if (Credential is null)
+            return CommandPolicy.Ack(commandId, AckStatus.Failed, "belum terdaftar");
+        var result = await frameSync.SyncAsync(stop.Token);
+        await ReloadTemplatesAsync();
+        Notify(() => StateChanged?.Invoke());
+        if (result.Skipped)
+            return CommandPolicy.Ack(commandId, AckStatus.Failed, "belum terdaftar");
+        if (!result.Ok)
+            return CommandPolicy.Ack(commandId, AckStatus.Failed,
+                "sinkronisasi frame gagal: " + Compact(result.Error ?? "tidak diketahui", 160));
+        string detail = result.Changed ? "katalog frame diperbarui" : "frame terbaru";
+        if (!result.ReportOk)
+            detail += "; laporan gagal: " + Compact(result.ReportError ?? "tidak diketahui", 100);
+        else if (result.Uploaded > 0)
+            detail += $"; {result.Uploaded} artwork diunggah";
+        return CommandPolicy.Ack(commandId, AckStatus.Done, detail);
     }
 
     private async Task<AckMessage> HandleDiagnosticsAsync(string commandId)
@@ -760,10 +858,16 @@ internal sealed class BoothBridge : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref disposed, 1) == 1) return;
         stop.Cancel();
+        frameSync.SyncCompleted -= OnFrameSyncCompleted;
         await supervisor.DisposeAsync();
         if (loop is not null)
         {
             try { await loop.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+        }
+        if (syncLoop is not null)
+        {
+            try { await syncLoop.ConfigureAwait(false); }
             catch (OperationCanceledException) { }
         }
         Task[] pending;

@@ -68,6 +68,9 @@ public class BoothApiClientTests
         return response;
     }
 
+    private static HttpResponseMessage BinaryResponse(byte[] body, HttpStatusCode status = HttpStatusCode.OK)
+        => new(status) { Content = new ByteArrayContent(body) };
+
     private static void AssertBoothHeaders(Captured request, bool authenticated = true, string component = "supervisor",
         string version = "1.4.27", string token = "tok_test")
     {
@@ -402,6 +405,139 @@ public class BoothApiClientTests
             """{"server_time":"2026-12-19T04:00:00Z","booth_id":"bth_01","token":"tok","outlet":null}"""));
         await Assert.ThrowsAsync<BoothApiProtocolException>(
             () => Client(missingOutlet).EnrollAsync("ABCDEFGH", Machine, ct));
+    }
+
+    [Fact]
+    public async Task FramesManifestReturnsRawJsonWithBearerAndBoothHeaders()
+    {
+        const string manifest = """
+            {"server_time":"2027-01-10T08:00:00Z","frames":[{"id":"wisuda-2026","name":"Wisuda 2026","layout":"4r","cells":[{"x":0,"y":0,"w":1200,"h":1800}],"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}
+            """;
+        var handler = new Handler(_ => JsonResponse(manifest));
+        var raw = await Client(handler, component: BoothComponent.App).GetFramesAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(manifest, raw);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("https://app.bykami.id/v1/booth/frames", request.Uri.AbsoluteUri);
+        AssertBoothHeaders(request, component: "app");
+        Assert.False(request.HasHeader("Idempotency-Key"));
+    }
+
+    [Fact]
+    public async Task FrameArtworkDownloadsBytesAndMapsErrorsToTypedExceptions()
+    {
+        byte[] png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        int calls = 0;
+        var handler = new Handler(_ => ++calls switch
+        {
+            1 => BinaryResponse(png),
+            2 => JsonResponse("""{"error":"no such frame"}""", HttpStatusCode.NotFound),
+            3 => JsonResponse("""{"error":"boom"}""", HttpStatusCode.InternalServerError),
+            _ => throw new InvalidOperationException()
+        });
+        var client = Client(handler, component: BoothComponent.App);
+        var ct = TestContext.Current.CancellationToken;
+        Assert.Equal(png, await client.DownloadFrameAsync("wisuda-2026", ct));
+        var request = handler.Requests[0];
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("https://app.bykami.id/v1/booth/frames/wisuda-2026", request.Uri.AbsoluteUri);
+        AssertBoothHeaders(request, component: "app");
+        Assert.False(request.HasHeader("Idempotency-Key"));
+
+        var missing = await Assert.ThrowsAsync<BoothApiException>(() => client.DownloadFrameAsync("wisuda-2026", ct));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("no such frame", missing.Error);
+        var server = await Assert.ThrowsAsync<BoothApiException>(() => client.DownloadFrameAsync("wisuda-2026", ct));
+        Assert.Equal(HttpStatusCode.InternalServerError, server.StatusCode);
+        Assert.Equal("boom", server.Error);
+        Assert.Equal(3, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ReportTemplatesSendsSnakeCaseDesignsAndParsesWant()
+    {
+        var designs = new[]
+        {
+            new TemplateDesign("gacoan-1-taplak", "Taplak Gacoan", "4r",
+                [new Cell(624, 147, 560, 385), new Cell(22, 377, 560, 385)],
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", [1, 2, 3]),
+            new TemplateDesign("polos", "Tanpa Overlay", "6x8", [new Cell(0, 0, 1800, 2400)], "", null)
+        };
+        int calls = 0;
+        var handler = new Handler(_ => ++calls switch
+        {
+            1 => JsonResponse("""{"want":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","unknown"]}"""),
+            2 => JsonResponse("{}"),
+            _ => throw new InvalidOperationException()
+        });
+        var client = Client(handler, component: BoothComponent.App, token: "tok_app");
+        var ct = TestContext.Current.CancellationToken;
+        var want = await client.ReportTemplatesAsync("jajag", designs, ct);
+        Assert.Equal(new[] { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "unknown" }, want);
+        var request = handler.Requests[0];
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("https://app.bykami.id/v1/booth/templates", request.Uri.AbsoluteUri);
+        AssertBoothHeaders(request, component: "app", token: "tok_app");
+        Assert.StartsWith("application/json", request.Header("Content-Type"));
+        Assert.False(request.HasHeader("Idempotency-Key"));
+        var body = JsonNode.Parse(request.Text)!;
+        Assert.Equal("jajag", body["outlet"]!.GetValue<string>());
+        var templates = body["templates"]!.AsArray();
+        Assert.Equal(2, templates.Count);
+        var first = templates[0]!.AsObject();
+        Assert.Equal("gacoan-1-taplak", first["id"]!.GetValue<string>());
+        Assert.Equal("Taplak Gacoan", first["name"]!.GetValue<string>());
+        Assert.Equal("4r", first["layout"]!.GetValue<string>());
+        Assert.Equal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", first["sha256"]!.GetValue<string>());
+        Assert.False(first.ContainsKey("png"));
+        var cells = first["cells"]!.AsArray();
+        Assert.Equal(2, cells.Count);
+        var cell = cells[0]!.AsObject();
+        Assert.Equal(624, cell["x"]!.GetValue<int>());
+        Assert.Equal(147, cell["y"]!.GetValue<int>());
+        Assert.Equal(560, cell["w"]!.GetValue<int>());
+        Assert.Equal(385, cell["h"]!.GetValue<int>());
+        Assert.Equal(4, cell.Count);
+        var second = templates[1]!.AsObject();
+        Assert.Equal("polos", second["id"]!.GetValue<string>());
+        Assert.Equal("", second["sha256"]!.GetValue<string>());
+
+        var emptyWant = await client.ReportTemplatesAsync("jajag", [], ct);
+        Assert.Empty(emptyWant);
+        var secondRequest = handler.Requests[1];
+        Assert.Contains("\"templates\":[]", secondRequest.Text);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task TemplateArtUploadsPngBytesAndRequiresNoContent()
+    {
+        string sha = new('b', 64);
+        byte[] png = [0x89, 0x50, 0x4e, 0x47, 0x00, 0xff];
+        int calls = 0;
+        var handler = new Handler(_ => ++calls switch
+        {
+            1 => EmptyResponse(HttpStatusCode.NoContent),
+            2 => JsonResponse("""{"error":"artwork does not match its hash"}""", HttpStatusCode.BadRequest),
+            3 => EmptyResponse(HttpStatusCode.OK),
+            _ => throw new InvalidOperationException()
+        });
+        var client = Client(handler, component: BoothComponent.App);
+        var ct = TestContext.Current.CancellationToken;
+        await client.PutTemplateArtAsync(sha, png, ct);
+        var request = handler.Requests[0];
+        Assert.Equal(HttpMethod.Put, request.Method);
+        Assert.Equal("https://app.bykami.id/v1/booth/templates/art/" + sha, request.Uri.AbsoluteUri);
+        AssertBoothHeaders(request, component: "app");
+        Assert.Equal("image/png", request.Header("Content-Type"));
+        Assert.Equal(png, request.Body);
+        Assert.False(request.HasHeader("Idempotency-Key"));
+
+        var mismatch = await Assert.ThrowsAsync<BoothApiException>(() => client.PutTemplateArtAsync(sha, png, ct));
+        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+        Assert.Equal("artwork does not match its hash", mismatch.Error);
+        await Assert.ThrowsAsync<BoothApiException>(() => client.PutTemplateArtAsync(sha, png, ct));
+        Assert.Equal(3, handler.Requests.Count);
     }
 
     [Fact]

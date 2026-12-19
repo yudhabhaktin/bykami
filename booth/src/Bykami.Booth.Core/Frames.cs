@@ -1,8 +1,13 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 namespace Bykami.Booth.Core;
 
-public sealed record Cell(int X, int Y, int W, int H);
+public sealed record Cell(
+    [property: JsonPropertyName("x")] int X,
+    [property: JsonPropertyName("y")] int Y,
+    [property: JsonPropertyName("w")] int W,
+    [property: JsonPropertyName("h")] int H);
 public sealed record Frame(string Id, string Name, string Layout, Cell[] Cells, string Sha256, string? Group = null);
 public sealed record FrameManifest(DateTimeOffset ServerTime, Frame[] Frames);
 

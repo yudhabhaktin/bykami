@@ -21,6 +21,7 @@ public sealed class BoothApiOptions
 public sealed class BoothApiClient
 {
     public const int MaxDiagnosticsBytes = 10 << 20;
+    public const int MaxFrameArtworkBytes = 8 << 20;
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -123,6 +124,63 @@ public sealed class BoothApiClient
         }
         if (version is null) throw new BoothApiProtocolException("Config response is missing a version.");
         return new BoothConfigResponse(false, headerTag ?? $"\"{version}\"", version, raw, serverTime);
+    }
+
+    public async Task<string> GetFramesAsync(CancellationToken ct = default)
+    {
+        using var request = CreateRequest(HttpMethod.Get, "v1/booth/frames", authenticated: true);
+        using var response = await SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) throw await ErrorAsync(response, ct);
+        return await ReadBodyAsync(response, ct);
+    }
+
+    public async Task<byte[]> DownloadFrameAsync(string id, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        using var request = CreateRequest(HttpMethod.Get,
+            "v1/booth/frames/" + Uri.EscapeDataString(id), authenticated: true);
+        using var response = await SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) throw await ErrorAsync(response, ct);
+        if (response.Content is null) return [];
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var buffer = new MemoryStream();
+        byte[] chunk = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, ct)) > 0)
+        {
+            if (buffer.Length + read > MaxFrameArtworkBytes)
+                throw new BoothApiProtocolException("Frame artwork exceeds the maximum size.");
+            buffer.Write(chunk, 0, read);
+        }
+        return buffer.ToArray();
+    }
+
+    public async Task<IReadOnlyList<string>> ReportTemplatesAsync(string outletCode,
+        IReadOnlyList<TemplateDesign> designs, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(outletCode);
+        ArgumentNullException.ThrowIfNull(designs);
+        foreach (var design in designs) ArgumentNullException.ThrowIfNull(design);
+        IReadOnlyList<TemplateDesign> list = designs.Count == 0 ? Array.Empty<TemplateDesign>() : designs.ToArray();
+        using var request = CreateRequest(HttpMethod.Post, "v1/booth/templates", authenticated: true);
+        request.Content = JsonContent(new BoothReportRequest(outletCode, list));
+        using var response = await SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) throw await ErrorAsync(response, ct);
+        var result = await ReadJsonAsync<BoothReportResponse>(response, ct);
+        return result.Want ?? Array.Empty<string>();
+    }
+
+    public async Task PutTemplateArtAsync(string sha256, byte[] png, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sha256);
+        ArgumentNullException.ThrowIfNull(png);
+        using var request = CreateRequest(HttpMethod.Put,
+            "v1/booth/templates/art/" + Uri.EscapeDataString(sha256), authenticated: true);
+        var content = new ByteArrayContent(png);
+        content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        request.Content = content;
+        using var response = await SendAsync(request, ct);
+        if (response.StatusCode != HttpStatusCode.NoContent) throw await ErrorAsync(response, ct);
     }
 
     public async Task<BoothEventsResponse> PostEventsAsync(IReadOnlyList<BoothEvent> events, CancellationToken ct = default)

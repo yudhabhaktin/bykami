@@ -23,9 +23,9 @@ public partial class BoothWindow : Window
     Kiosk ui = new();
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     readonly CancellationTokenSource stop = new();
-    readonly Template[] frames = Imaging.Template.Builtin().OrderBy(t => t.Id).ToArray();
+    Template[] frames = [];
     readonly List<string> photos = [], chosen = [];
-    Template frame;
+    Template frame = null!;
     string filter = "asli";
     bool cut = true, busy, holding, settled;
     int version, target;
@@ -52,14 +52,15 @@ public partial class BoothWindow : Window
         InitializeComponent();
         this.flow = flow;
         this.bridge = bridge;
-        frame = frames.FirstOrDefault(t => t.Id == flow.Offer.TemplateId) ?? frames[0];
+        RefreshFrames();
+        flow.TemplatesChanged += OnTemplatesChanged;
         Stage.LayoutTransform = new RotateTransform(Settings.Rotation);
         Stage.RenderTransformOrigin = new Point(.5,.5);
         Stage.RenderTransform = new ScaleTransform(Settings.Scale / 100d, Settings.Scale / 100d);
         Banner.Visibility = flow.Dev ? Visibility.Visible : Visibility.Collapsed;
         PreviewMouseDown += (_, _) => { if (ui.Screen == Step.Pay) ui.Touch(); };
         ManipulationBoundaryFeedback += (_, e) => e.Handled = true;
-        Closed += (_, _) => { timer.Stop(); stop.Cancel(); };
+        Closed += (_, _) => { timer.Stop(); stop.Cancel(); flow.TemplatesChanged -= OnTemplatesChanged; };
         timer.Tick += (_, _) => Tick();
         last = Environment.TickCount64;
         timer.Start();
@@ -116,6 +117,29 @@ public partial class BoothWindow : Window
 
     partial void SetupOperator();
     partial void OperatorPanel();
+
+    void RefreshFrames(string? currentId = null)
+    {
+        frames = flow.Templates.All.OrderBy(t => t.Id).ToArray();
+        if (frames.Length == 0) return;
+        frame = frames.FirstOrDefault(t => t.Id == currentId)
+            ?? frames.FirstOrDefault(t => t.Id == flow.Offer.TemplateId)
+            ?? frames[0];
+    }
+
+    void OnTemplatesChanged()
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            try { Dispatcher.BeginInvoke(new Action(OnTemplatesChanged)); }
+            catch (Exception error) when (error is InvalidOperationException or TaskCanceledException) { }
+            return;
+        }
+        RefreshFrames(frame?.Id);
+        if (ui.Screen == Step.Frame && !busy && customer == null) ShowStep(Step.Frame);
+        else if (ui.Screen == Step.Operator && customer != null && !busy && !enrollmentOpen) OperatorPanel();
+    }
 
     static string FormatPrice(int price) => "Rp " + price.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("id-ID"));
 

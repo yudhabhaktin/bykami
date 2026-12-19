@@ -30,8 +30,7 @@ public static class CommandPolicy
         "collect_diagnostics" => new(CommandAction.CollectDiagnostics),
         "clear_cache" => new(CommandAction.ClearCache),
         "restart_app" => new(CommandAction.RestartApp),
-        "resync_frames" => new(CommandAction.ResyncFrames, AckStatus.Rejected,
-            "resync_frames belum tersedia: sinkronisasi frame HTTP di Stage 6b."),
+        "resync_frames" => new(CommandAction.ResyncFrames),
         "reboot" => new(CommandAction.Reboot, AckStatus.Rejected,
             "reboot belum tersedia: jalur reboot Supervisor di Stage 6c."),
         _ => new(CommandAction.Unknown, AckStatus.Rejected, UnknownDetail(kind))
