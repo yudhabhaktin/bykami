@@ -1,0 +1,11 @@
+<Solution>
+  <Project Path="src/Bykami.Booth.Core/Bykami.Booth.Core.csproj" />
+  <Project Path="src/Bykami.Booth.Imaging/Bykami.Booth.Imaging.csproj" />
+  <Project Path="src/Bykami.Booth.Devices.Sim/Bykami.Booth.Devices.Sim.csproj" />
+  <Project Path="src/Bykami.Booth.Devices.Windows/Bykami.Booth.Devices.Windows.csproj" />
+  <Project Path="src/Bykami.Booth.App/Bykami.Booth.App.csproj" />
+  <Project Path="src/Bykami.Booth.Supervisor/Bykami.Booth.Supervisor.csproj" />
+  <Project Path="src/Bykami.Booth.Launcher/Bykami.Booth.Launcher.csproj" />
+  <Project Path="tests/Bykami.Booth.Core.Tests/Bykami.Booth.Core.Tests.csproj" />
+  <Project Path="tests/Bykami.Booth.Imaging.Tests/Bykami.Booth.Imaging.Tests.csproj" />
+</Solution>
