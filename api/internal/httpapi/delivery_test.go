@@ -25,8 +25,14 @@ func TestDeliveryQueue(t *testing.T) {
 		}
 		switch calls.Add(1) {
 		case 1:
+			if !strings.HasPrefix(msg.Body, "Terima kasih sudah berfoto di bykami! Buka galeri kamu di https://gallery.example/g/") {
+				t.Error("default message")
+			}
 			http.Error(w, "fixture 6281234567890", 502)
 		case 2:
+			if !strings.HasPrefix(msg.Body, "Halo\nhttps://gallery.example/g/") {
+				t.Error("stored message")
+			}
 			w.WriteHeader(200)
 		default:
 			time.Sleep(100 * time.Millisecond)
@@ -79,6 +85,21 @@ func TestDeliveryQueue(t *testing.T) {
 	}
 	step(true)
 	check("queued", 1, "HTTP 502")
+	if err := m.SaveTemplate(ctx, " Halo\n{link} ", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	var op string
+	if err := m.DB.QueryRow("SELECT updated_by FROM whatsapp_settings").Scan(&op); err != nil || op != "operator" {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := m.DB.Exec("UPDATE whatsapp_settings SET template='invalid'"); err != nil {
+			t.Error(err)
+		}
+		if got, err := m.Template(ctx); got != booths.DefaultTemplate || err != nil {
+			t.Error("fallback")
+		}
+	}()
 	step(false)
 	due()
 	step(true)

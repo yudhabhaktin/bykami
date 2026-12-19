@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -30,45 +31,80 @@ func NewWuzAPI(base, token string, client *http.Client) *WuzAPI {
 	if token == "" || err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil
 	}
-	s := &WuzAPI{base + "/chat/send/text", token, *client}
+	if client == nil {
+		client = http.DefaultClient
+	}
+	s := &WuzAPI{base, token, *client}
 	s.client.CheckRedirect = noRedirect
 	return s
 }
 
 // Keep upstream bodies and transport errors out of the database and logs.
-func (s *WuzAPI) send(ctx context.Context, to, link string) string {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+func (s *WuzAPI) request(ctx context.Context, path string, input, output any) error {
+	if !s.Configured() {
+		return ErrUnavailable
+	}
+	timeout := 10 * time.Second
+	if path == "/session/connect" {
+		timeout = 15 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	payload, _ := json.Marshal(struct{ Phone, Body string }{to, "Terima kasih sudah berfoto di bykami! Buka galeri kamu di " + link})
-	req, err := http.NewRequestWithContext(ctx, "POST", s.endpoint, bytes.NewReader(payload))
+	method := http.MethodGet
+	var payload []byte
+	if input != nil {
+		method = http.MethodPost
+		payload, _ = json.Marshal(input)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, s.endpoint+path, bytes.NewReader(payload))
 	if err != nil {
-		return "invalid endpoint"
+		return errors.New("invalid endpoint")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("token", s.token)
 	resp, err := s.client.Do(req)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "timeout"
+		return errors.New("timeout")
 	}
 	if err != nil {
-		return "transport error"
+		return errors.New("transport error")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Sprintf("HTTP %d", resp.StatusCode)
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	return ""
+	if output != nil {
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if errors.Is(err, context.DeadlineExceeded) {
+			return errors.New("timeout")
+		}
+		if err != nil {
+			return errors.New("transport error")
+		}
+		if json.Unmarshal(b, output) != nil {
+			return errors.New("invalid response")
+		}
+	}
+	return nil
+}
+
+func deliveryPhone(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	normalized, err := phone.Normalize(raw)
+	if err != nil || !mobileInput.MatchString(raw) {
+		return "", ErrInvalid
+	}
+	return phone.WhatsApp(normalized), nil
 }
 
 var mobileInput = regexp.MustCompile(`^\+?[0-9 ().-]{9,32}$`)
 
 func (f *Fleet) QueueDelivery(ctx context.Context, booth, session, raw, consent string) (Document, error) {
-	if f.Sender == nil {
+	if !f.Sender.Configured() {
 		return nil, ErrUnavailable
 	}
-	raw = strings.TrimSpace(raw)
-	normalized, err := phone.Normalize(raw)
-	if err != nil || !mobileInput.MatchString(raw) || !mediaID.MatchString(consent) {
+	to, err := deliveryPhone(raw)
+	if err != nil || !mediaID.MatchString(consent) {
 		return nil, ErrInvalid
 	}
 	g, err := f.Gallery(ctx, booth, session)
@@ -78,7 +114,7 @@ func (f *Fleet) QueueDelivery(ctx context.Context, booth, session, raw, consent 
 	var id, state string
 	err = f.DB.QueryRowContext(ctx, `INSERT INTO booth_deliveries(id,gallery_id,phone,consent_version)
  VALUES(?,?,?,?) ON CONFLICT(gallery_id,phone) DO UPDATE SET phone=excluded.phone RETURNING id,state`,
-		rand.Text(), g.ID, phone.WhatsApp(normalized), consent).Scan(&id, &state)
+		rand.Text(), g.ID, to, consent).Scan(&id, &state)
 	return Document{"delivery_id": id, "state": state, "gallery_id": g.ID}, err
 }
 
@@ -87,7 +123,7 @@ const maxAttempts = 4
 // Claim one row for a minute so another worker cannot pick it up during
 // the ten-second HTTP request. A crash releases the row after the lease.
 func (f *Fleet) SendNext(ctx context.Context, log *slog.Logger) (bool, error) {
-	if f.Sender == nil {
+	if !f.Sender.Configured() {
 		return false, nil
 	}
 	var id, to, token string
@@ -103,7 +139,14 @@ func (f *Fleet) SendNext(ctx context.Context, log *slog.Logger) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	failure := f.Sender.send(ctx, to, f.galleryURL(token))
+	body, err := f.message(ctx, token)
+	if err != nil {
+		return false, err
+	}
+	failure := ""
+	if err = f.Sender.SendText(ctx, to, body); err != nil {
+		failure = err.Error()
+	}
 	attempts++
 	state := "sent"
 	delay := 0
@@ -121,7 +164,7 @@ func (f *Fleet) SendNext(ctx context.Context, log *slog.Logger) (bool, error) {
 }
 
 func (f *Fleet) RunDeliveries(ctx context.Context, log *slog.Logger) {
-	if f.Sender == nil {
+	if !f.Sender.Configured() {
 		return
 	}
 	tick := time.NewTicker(2 * time.Second)
