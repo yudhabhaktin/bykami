@@ -29,7 +29,7 @@
     {{if or (eq .ReauthAction "add") (eq .ReauthAction "email")}}
     <div class="field">
       <label for="email">Email Google</label>
-      <input id="email" type="email" name="email" autocomplete="off">
+      <input id="email" type="email" name="email"{{if eq .ReauthAction "add"}} value="{{.Invite}}"{{end}} autocomplete="off">
       <p class="small">{{if eq .ReauthAction "add"}}Isi untuk memberikan akses Google saja. Kosongkan untuk membuat kata sandi.{{else}}Perubahan memutus sesi Google. Kosongkan untuk menghapus alamat.{{end}}</p>
     </div>
     {{end}}
@@ -38,7 +38,7 @@
 
   <p class="auth-help">
     Konfirmasi ini hanya berlaku sebentar. Kalau kedaluwarsa, ulangi dari
-    halaman Operator.
+    halaman Akses konsol.
   </p>
 </div>
 

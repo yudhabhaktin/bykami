@@ -259,7 +259,7 @@ func TestGoogleReauthAndInvitation(t *testing.T) {
 	page := f.get(t, "/operators/reauth?action=add&label=new", token)
 	assertPage(t, page, 200, "Konfirmasi dengan Google")
 	csrf := csrfFrom(t, page.Body.String())
-	data := url.Values{"csrf": {csrf}, "method": {"google"}, "action": {"add"}, "label": {"new"}}
+	data := url.Values{"csrf": {csrf}, "method": {"google"}, "action": {"add"}, "label": {"new"}, "invite": {"new@example.org"}}
 	begin := func() string { return beginLogin(t, f, "/operators/reauth", token, data) }
 	s := begin()
 	g.Sub = "wrong"
@@ -274,7 +274,7 @@ func TestGoogleReauthAndInvitation(t *testing.T) {
 	}
 	query, _, _ := strings.Cut(tail, `"`)
 	confirm := f.get(t, "/operators/add?"+query, token)
-	assertPage(t, confirm, 200, "Email Google")
+	assertPage(t, confirm, 200, `value="new@example.org"`)
 	values, _ := url.ParseQuery(query)
 	values.Set("email", "new@example.org")
 	values.Set("csrf", csrfFrom(t, confirm.Body.String()))

@@ -21,9 +21,9 @@ func (c *Console) configured() bool { return c.OAuth != nil && c.Attendance != n
 const authCookie = "bykami_admin_oauth"
 
 type authState struct {
-	verifier, purpose, action, label string
-	session                          [32]byte
-	expires                          time.Time
+	verifier, purpose, action, label, invite string
+	session                                  [32]byte
+	expires                                  time.Time
 }
 
 func sessionDigest(r *http.Request) [32]byte {
@@ -131,7 +131,7 @@ func (c *Console) authCallback(w http.ResponseWriter, r *http.Request) {
 			c.authRefused(w, r, "identity_mismatch")
 			return
 		}
-		next = c.confirmURL(s.session, s.action, s.label)
+		next = c.confirmURL(s.session, s.action, s.label, s.invite)
 	} else {
 		u, active, err := c.Attendance.AdminForGoogle(ctx, g)
 		if err != nil {

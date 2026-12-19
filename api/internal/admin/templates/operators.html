@@ -9,29 +9,28 @@
 
 {{template "messages" .}}
 
-<h2>Tambah operator</h2>
+<h2>Tambah akses konsol</h2>
 <div class="card form-panel">
-  <!--
-    A GET, deliberately. Submitting this starts the re-auth interstitial with
-    the typed name carried in the query, and nothing is created until the
-    manager has also confirmed their identity on the page after it. A GET
-    can begin the flow; it can never perform one.
-  -->
-  <form method="get" action="/operators/reauth">
-    <div class="field">
-      <label for="label">Nama pengguna</label>
-      <input id="label" name="label" type="text" required placeholder="kasir-1">
-    </div>
-    <input type="hidden" name="action" value="add">
-    <input type="hidden" name="target" value="/operators/add">
-    <button type="submit">Tambah</button>
-  </form>
-  <p class="small muted mt-4">
-    Setelah konfirmasi, isi email Google atau buat kata sandi sekali pakai.
-  </p>
+  <p>Admin aktif di Tim otomatis menjadi manajer saat pertama masuk dengan Google.</p>
+  <div class="outlet-grid">
+    <form method="get" action="/operators/reauth">
+      <h3>Undang akun Google</h3>
+      <input type="hidden" name="action" value="add">
+      <label>Nama pengguna<input name="label" required></label>
+      <label>Email Google<input type="email" name="invite" required value="{{.Invite}}"></label>
+      <button type="submit">Lanjutkan undangan</button>
+    </form>
+    <form method="get" action="/operators/reauth">
+      <h3>Akun kata sandi darurat</h3>
+      <input type="hidden" name="action" value="add">
+      <label>Nama pengguna<input name="label" required></label>
+      <p class="small muted">Kosongkan email saat konfirmasi untuk membuat kata sandi sekali pakai.</p>
+      <button class="secondary" type="submit">Lanjutkan dengan kata sandi</button>
+    </form>
+  </div>
 </div>
 
-<h2>Daftar operator</h2>
+<h2>Daftar akses konsol</h2>
 <div class="scroll-x record-wrap record-wrap--operators">
   <table class="data-table data-table--records data-table--operators">
     <thead>
@@ -49,7 +48,9 @@
     <tbody>
       {{range .Operators}}
       <tr>
-        <td class="cell-primary" data-label="Nama">{{email .Label}}</td>
+        <td class="cell-primary" data-label="Nama">
+          {{if and .AttendanceUserID $.AttendanceEnabled}}<div class="outlet-actions"><a href="/staff/{{.AttendanceUserID}}">{{or .AttendanceName .Email .Label}}</a></div>{{end}}
+          {{email .Label}}</td>
         <td data-label="Sumber">{{if eq .Source "absensi"}}Admin Absensi{{else}}Konsol{{end}}</td>
         <td data-label="Masuk dengan">{{if .PasswordEnabled}}Kata sandi{{end}}{{if .Email}}<div>Google · {{email .Email}}{{if not .GoogleSub}} (belum terhubung){{end}}</div>{{end}}</td>
         <td class="tabular" data-label="Dibuat">{{time .CreatedAt}}</td>

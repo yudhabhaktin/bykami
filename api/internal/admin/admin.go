@@ -496,6 +496,7 @@ type page struct {
 	ReauthAction string
 	ReauthTarget string
 	ReauthLabel  string
+	Invite       string
 	// ReauthToken is the single-use proof that the manager reauthenticated. It travels from the interstitial into the confirmation
 	// page and from there into the action's own POST, and every privileged
 	// action refuses without it — which is what stops a stolen session cookie
@@ -747,12 +748,11 @@ func (c *Console) adjust(w http.ResponseWriter, r *http.Request, op string) {
 
 func (c *Console) operators(w http.ResponseWriter, r *http.Request, op string) {
 	ctx := r.Context()
-	_, canManage, _, _, _ := c.operator(r)
 	p := page{
-		Title: "Akses konsol", SubTab: "akses",
-		Operator:  op,
-		CanManage: canManage,
-		CSRF:      csrfToken(r),
+		Title: "Akses konsol", SubTab: "akses", CanManage: true,
+		Operator: op,
+		Invite:   r.URL.Query().Get("invite"),
+		CSRF:     csrfToken(r),
 	}
 
 	all, err := c.auth.List(ctx)
@@ -814,7 +814,7 @@ func (c *Console) operatorsAdd(w http.ResponseWriter, r *http.Request, op string
 	// Show the password once, in the page itself. This is the only time it is
 	// ever visible, so the manager must copy it now.
 	p := page{
-		Title: "Akses konsol", SubTab: "akses",
+		Title: "Akses konsol", SubTab: "akses", CanManage: true,
 		Operator: op,
 		CSRF:     csrfToken(r),
 		Notice:   "Operator " + label + " ditambahkan. Kata sandi: " + pw,
@@ -902,7 +902,7 @@ func (c *Console) operatorsReset(w http.ResponseWriter, r *http.Request, op stri
 	c.log.Info("admin: password reset", "manager", op, "label", label)
 
 	p := page{
-		Title: "Akses konsol", SubTab: "akses",
+		Title: "Akses konsol", SubTab: "akses", CanManage: true,
 		Operator: op,
 		CSRF:     csrfToken(r),
 		Notice:   "Kata sandi untuk " + label + " diatur ulang: " + pw,
@@ -978,6 +978,9 @@ func (c *Console) operatorsReauth(w http.ResponseWriter, r *http.Request, op str
 		return
 	}
 	p := page{Title: "Konfirmasi identitas", Operator: op, CanManage: cred.CanManage, Account: cred, CSRF: csrfToken(r), ReauthAction: action, ReauthTarget: "/operators/" + action, ReauthLabel: label}
+	if action == "add" {
+		p.Invite = r.FormValue("invite")
+	}
 	if r.Method == "GET" {
 		c.render(w, r, 200, "reauth.html", p)
 		return
@@ -995,7 +998,7 @@ func (c *Console) operatorsReauth(w http.ResponseWriter, r *http.Request, op str
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		c.startAuth(w, r, authState{purpose: "reauth", session: sessionDigest(r), action: action, label: label})
+		c.startAuth(w, r, authState{purpose: "reauth", session: sessionDigest(r), action: action, label: label, invite: p.Invite})
 		return
 	}
 	ip := callerIP(r)
@@ -1016,7 +1019,7 @@ func (c *Console) operatorsReauth(w http.ResponseWriter, r *http.Request, op str
 		c.render(w, r, 401, "reauth.html", p)
 		return
 	}
-	c.redirect(w, r, c.confirmURL(sessionDigest(r), action, label))
+	c.redirect(w, r, c.confirmURL(sessionDigest(r), action, label, p.Invite))
 }
 
 // confirmActionWords names each privileged action for a person, so the
@@ -1052,6 +1055,7 @@ func (c *Console) operatorsConfirm(action string) staffHandler {
 			ReauthTarget:  "/operators/" + action,
 			ReauthLabel:   strings.TrimSpace(q.Get("label")),
 			ReauthToken:   q.Get("reauth"),
+			Invite:        q.Get("invite"),
 			ConfirmAction: confirmActionWords[action],
 		})
 	}
@@ -1064,7 +1068,7 @@ type reauthGrant struct {
 	expires       time.Time
 }
 
-func (c *Console) confirmURL(session [32]byte, action, label string) string {
+func (c *Console) confirmURL(session [32]byte, action, label, invite string) string {
 	tok := randomKey()
 	c.reauthMu.Lock()
 	defer c.reauthMu.Unlock()
@@ -1075,7 +1079,11 @@ func (c *Console) confirmURL(session [32]byte, action, label string) string {
 		}
 	}
 	c.reauthTokens[tok] = reauthGrant{session: session, action: action, label: label, expires: now.Add(120 * time.Second)}
-	return "/operators/" + action + "?" + url.Values{"label": {label}, "reauth": {tok}}.Encode()
+	q := url.Values{"label": {label}, "reauth": {tok}}
+	if invite != "" {
+		q.Set("invite", invite)
+	}
+	return "/operators/" + action + "?" + q.Encode()
 }
 
 // mintFleetToken binds a fleet confirmation to the session and to a hash of the

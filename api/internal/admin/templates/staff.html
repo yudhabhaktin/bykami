@@ -3,7 +3,7 @@
 {{template "staff-subnav" .}}
 <header class="page-head">
   <h1>{{if .StaffUser.User.ID}}{{if .StaffUser.User.FullName}}{{.StaffUser.User.FullName}}{{else}}{{.StaffUser.User.Email}}{{end}}{{else}}Staf{{end}}</h1>
-  <p class="page-lede">{{if .StaffUser.User.ID}}Kelola peran, status, dan shift staf.{{else}}Daftarkan, setujui, dan atur akses staf absensi.{{end}}</p>
+  <p class="page-lede">{{if .StaffUser.User.ID}}Kelola peran, status, dan shift staf.{{else}}Kelola akun Google, peran, shift, dan akses konsol staf outlet.{{end}}</p>
 </header>
 {{template "messages" .}}
 {{end}}
@@ -36,7 +36,7 @@
 </nav>
 <div class="scroll-x record-wrap">
 <table class="data-table data-table--records">
-  <thead><tr><th>Nama</th><th>Email</th><th>Kode</th><th>Peran</th><th>Status</th><th>Outlet/shift</th><th>Lencana</th></tr></thead>
+  <thead><tr><th>Nama</th><th>Email</th><th>Kode</th><th>Peran</th><th>Status</th><th>Outlet/shift</th><th>Konsol</th></tr></thead>
   <tbody>
   {{range .Staff}}
     <tr>
@@ -46,12 +46,10 @@
       <td data-label="Peran">{{if eq .User.Role "ADMIN"}}Admin absensi{{else}}Staf{{end}}</td>
       <td data-label="Status"><span class="state {{.StatusClass}}">{{.StatusLabel}}</span></td>
       <td data-label="Outlet/shift">{{if .OutletsLabel}}{{.OutletsLabel}}{{if .ShiftsLabel}}<div class="small muted">{{.ShiftsLabel}}</div>{{end}}{{else}}—{{end}}</td>
-      <td data-label="Lencana">
+      <td data-label="Konsol">
         <div class="staff-badges">
-          {{if .ManagerConsole}}<span class="state on">manajer konsol</span>{{end}}
-          {{if .ConsoleDisabled}}<span class="state danger">akses konsol dinonaktifkan</span>{{else if .ConsoleLinked}}<span class="state off">operator konsol</span>{{end}}
+          {{.ConsoleRole}}
           {{if .User.HasAttendance}}<span class="state warn">punya riwayat</span>{{end}}
-          {{if not (or .ManagerConsole .ConsoleLinked .User.HasAttendance)}}—{{end}}
         </div>
       </td>
     </tr>
