@@ -1,0 +1,110 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Bykami.Booth.Core;
+
+public enum Step { Attract, Pay, Session, Frame, Capture, Review, Delivery, Done, Closed, Maintenance, Operator }
+
+public sealed class Kiosk
+{
+    public const int HoldMs = 1400, FlashMs = 320, PollMs = 2000;
+    public Step Screen { get; private set; }
+    public long Idle { get; private set; }
+    public long Remaining { get; private set; }
+    public long Countdown { get; private set; }
+    public bool Running { get; private set; }
+    public static int Target(int takes, int need, int limit) => Math.Min(takes >= need ? takes + need : need, limit);
+    public void Touch() => Idle = 0;
+    public void Navigate(Step step, int minutes = 5)
+    {
+        Screen = step;
+        Stop();
+        Touch();
+        if (step == Step.Session) Remaining = minutes * 60000L;
+    }
+    public void Count(bool first)
+    {
+        Running = true;
+        Countdown = first ? 5000 : 3000;
+    }
+    public void Stop()
+    {
+        Running = false;
+        Countdown = 0;
+    }
+    public bool Tick(long milliseconds, bool healthy)
+    {
+        Idle += milliseconds;
+        if (Screen == Step.Capture && healthy)
+        {
+            Remaining = Math.Max(0, Remaining - milliseconds);
+            Countdown = Math.Max(0, Countdown - milliseconds);
+        }
+        return Screen == Step.Pay && Idle >= 45000 || Screen == Step.Done && Idle >= 12000;
+    }
+}
+
+public enum Access { None, Staff, Technician }
+public record PinHash(byte[] Salt, byte[] Digest)
+{
+    static byte[] Derive(string pin, byte[] salt) =>
+        Rfc2898DeriveBytes.Pbkdf2(pin, salt, 600000, HashAlgorithmName.SHA256, 32);
+
+    public static PinHash Create(string pin)
+    {
+        if (pin.Length is < 6 or > 12 || !pin.All(char.IsAsciiDigit)) throw new ArgumentException();
+        var salt = RandomNumberGenerator.GetBytes(16);
+        return new(salt, Derive(pin, salt));
+    }
+    public bool Matches(string pin) => CryptographicOperations.FixedTimeEquals(Digest, Derive(pin, Salt));
+}
+
+// An enrolled host can supply both hashes together from its verified config snapshot.
+public record RolePins(PinHash Technician, PinHash? Staff);
+
+public sealed class DeviceSettings
+{
+    public RolePins? Local { get; set; }
+    public int Failures { get; set; }
+    public DateTimeOffset LockedUntil { get; set; }
+    public string Camera { get; set; } = "sim-camera";
+    public string Printer { get; set; } = "sim-printer";
+    public string HotFolder { get; set; } = "hot";
+    public string DataRoot { get; set; } = ".";
+    public string LogLevel { get; set; } = "Info";
+    public int Rotation { get; set; }
+    public int Scale { get; set; } = 100;
+    public bool Stall { get; set; }
+    public bool Closed { get; set; }
+    public bool Maintenance { get; set; }
+
+    public static DeviceSettings Load(string root)
+    {
+        var path = Path.Combine(root, "device.json");
+        return File.Exists(path) ? JsonSerializer.Deserialize<DeviceSettings>(File.ReadAllBytes(path))
+            ?? throw new InvalidDataException() : new();
+    }
+
+    public void Save(string root)
+    {
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "device.json");
+        File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(this));
+        File.Move(path + ".tmp", path, true);
+    }
+
+    public Access Login(string root, string pin, DateTimeOffset now, RolePins? cloud = null)
+    {
+        if (now < LockedUntil || (cloud ?? Local) is not RolePins pins) return Access.None;
+        bool tech = pins.Technician.Matches(pin);
+        bool staff = pins.Staff?.Matches(pin) == true;
+        if (tech || staff) Failures = 0;
+        else if (++Failures >= 5)
+        {
+            LockedUntil = now.AddMinutes(5);
+            Failures = 0;
+        }
+        Save(root);
+        return tech ? Access.Technician : staff ? Access.Staff : Access.None;
+    }
+}
