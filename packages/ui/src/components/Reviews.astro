@@ -7,9 +7,8 @@ import Icon from "./Icon.astro";
  *
  * No `aggregateRating` markup: these reviews live on Google, and marking up
  * Google's numbers as this site's own rating is against Google's policy. The
- * rating and count are shown as content, which is what the Houston study
- * (2026) found working on AI-cited homepages — reviews and testimonials sat on
- * the page, not in a schema block.
+ * rating and count are shown as content — a testimonial block quoting what
+ * customers wrote, the same way any page quotes a customer.
  */
 interface Props {
   reviews: GoogleReviewSummary;
@@ -35,8 +34,12 @@ const count = reviews.count.toLocaleString("id-ID");
     <ul class="review-list">
       {reviews.quotes.map((q) => (
         <li>
-          <p class="review-quote">{q.text}</p>
-          <cite>{q.author} · Google, {q.when}</cite>
+          <figure class="review">
+            <blockquote>
+              <p>{q.text}</p>
+            </blockquote>
+            <figcaption>{q.author} · Google, {q.when}</figcaption>
+          </figure>
         </li>
       ))}
     </ul>
@@ -90,21 +93,24 @@ const count = reviews.count.toLocaleString("id-ID");
     border-top: 1px solid var(--line);
   }
 
-  .review-quote {
-    margin: 0 0 10px;
+  .review { margin: 0; }
+
+  blockquote { margin: 0 0 10px; }
+
+  blockquote p {
+    margin: 0;
     font-size: 17px;
     line-height: 1.5;
     letter-spacing: -.01em;
   }
 
-  .review-quote::before { content: "“"; }
-  .review-quote::after { content: "”"; }
+  blockquote p::before { content: "“"; }
+  blockquote p::after { content: "”"; }
 
-  cite {
+  figcaption {
     display: block;
     color: var(--muted);
     font-size: 13px;
-    font-style: normal;
   }
 
   .reviews-source { margin: 0; }

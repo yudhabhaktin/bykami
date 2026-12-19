@@ -1,7 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { byId, studioGoogleReviews, verticals, type Vertical } from "@bykami/content";
+import {
+  byId,
+  localBusinessLd,
+  organizationLd,
+  studioCatalog,
+  studioGoogleReviews,
+  unverified,
+  valueOf,
+  verified,
+  verticals,
+  type Vertical,
+} from "@bykami/content";
 
 /**
  * The landing audit of 2026-12-19, as a contract against built output: one
@@ -45,6 +56,23 @@ const jpegSize = (buf: Buffer): { width: number; height: number } => {
   throw new Error("No SOF segment in JPEG");
 };
 
+/** Expected "mulai" figures, derived from the same data the pages read. */
+const idr = new Intl.NumberFormat("id-ID");
+const shownPrices = (line: string) =>
+  studioCatalog.services.flatMap((s) =>
+    s.price_display === "shown" && s.service_line === line ? [s.price_idr] : [],
+  );
+const minShown = (line: string) => Math.min(...shownPrices(line));
+const boothPrices = (addons: boolean) =>
+  byId("booth").offerings
+    .filter((o) => o.id.startsWith("addon-") === addons)
+    .flatMap((o) => {
+      const p = valueOf(o.priceIDR);
+      return p === undefined ? [] : [p];
+    });
+const boothMin = Math.min(...boothPrices(false));
+const addonMin = Math.min(...boothPrices(true));
+
 beforeAll(() => {
   for (const v of verticals) {
     if (!existsSync(join(distOf(v.id), "index.html"))) {
@@ -78,6 +106,7 @@ describe.each(verticals.map((v) => [v.id, v] as const))("%s — audit contract",
     expect(notFound).toContain("Halaman tidak ditemukan");
     expect(notFound).toContain('name="robots" content="noindex, nofollow"');
     expect(notFound).not.toContain('rel="canonical"');
+    expect(notFound).not.toContain('property="og:url"');
     expect(notFound).toContain('class="site-header"');
     expect(notFound).toContain('class="site-footer"');
     expect(notFound).toContain("https://bykami.id");
@@ -101,42 +130,50 @@ describe("root hub", () => {
   const text = textOf(html);
 
   it("publishes the verified studio NAP, hours, WhatsApp and catalogue-anchored from-prices", () => {
-    expect(text).toContain("Jalan Yos Sudarso, Jajag Barat (Hotel Surya), Jajag, Gambiran, Banyuwangi, Jawa Timur");
+    const studio = byId("studio");
+    expect(text, "address from the studio's verified NAP").toContain(
+      [
+        valueOf(studio.nap!.address)!.streetAddress,
+        valueOf(studio.nap!.address)!.addressLocality,
+        valueOf(studio.nap!.address)!.addressRegion,
+      ].join(", "),
+    );
     expect(text).toContain("Setiap hari 09.00–21.00 WIB");
     expect(text).toContain("+62 811-377-710");
-    expect(text).toContain("Self photo mulai");
-    expect(text).toContain("Rp 45.000");
-    expect(text).toContain("Photobox mulai");
-    expect(text).toContain("Rp 25.000");
-    expect(text).toContain("Sewa photobooth mulai");
-    expect(text).toContain("Rp 1.000.000");
-    // The add-on prices must never be mistaken for a package's from-price.
-    expect(text).not.toContain("Sewa photobooth mulai Rp 200.000");
+    expect(text).toContain(`Self photo mulai Rp ${idr.format(minShown("self-photo"))}`);
+    expect(text).toContain(`Photobox mulai Rp ${idr.format(minShown("photobox"))} per orang`);
+    expect(text).toContain(`Sewa photobooth mulai Rp ${idr.format(boothMin)}`);
+    // Add-on prices (cover frame, creative space) are not a package's from-price.
+    expect(addonMin).toBeLessThan(boothMin);
+    expect(text).not.toContain(`Sewa photobooth mulai Rp ${idr.format(addonMin)}`);
   });
 
   it("labels directory links by action, not by hostname", () => {
-    expect(text).toContain("Lihat paket & booking studio");
-    expect(text).toContain("Sewa photobooth");
-    expect(text).toContain("Lihat Dimsamcong");
-    expect(text).not.toContain("Buka studio.bykami.id");
-    expect(text).not.toContain("Buka booth.bykami.id");
+    for (const label of ["Lihat paket & booking studio", "Sewa photobooth", "Lihat Dimsamcong"]) {
+      expect(text).toContain(label);
+    }
+    for (const v of verticals) {
+      if (v.id === "root") continue;
+      expect(text).not.toContain(`Buka ${v.hostname}`);
+    }
   });
 
-  it("writes a click-worthy meta description, with a price and a place", () => {
+  it("writes a click-worthy meta description, derived from the catalogue, with a price and a place", () => {
     const desc = html.match(/<meta name="description" content="([^"]*)"/)![1]!;
     expect(desc.length).toBeLessThanOrEqual(155);
-    expect(desc).toContain("Rp 45.000");
+    expect(desc).toContain(`Rp ${idr.format(minShown("self-photo"))}`);
+    expect(desc).toContain(`Rp ${idr.format(boothMin)}`);
     expect(desc).toContain("Jajag");
   });
 
-  it("tells search engines the umbrella's children and its telephone", () => {
+  it("tells search engines the umbrella's children (derived from the verticals) and its telephone", () => {
     const org = jsonLd(html).find((b) => b["@type"] === "Organization")!;
-    expect(org["telephone"]).toBe("+62811377710");
-    expect(org["subOrganization"]).toEqual([
-      { "@type": "Organization", "@id": "https://studio.bykami.id/#organization" },
-      { "@type": "Organization", "@id": "https://booth.bykami.id/#organization" },
-      { "@type": "Organization", "@id": "https://dimsamcong.bykami.id/#organization" },
-    ]);
+    expect(org["telephone"]).toBe(`+${valueOf(byId("root").nap!.whatsapp)}`);
+    expect(org["subOrganization"]).toEqual(
+      verticals
+        .filter((v) => v.id !== "root")
+        .map((v) => ({ "@type": "Organization", "@id": `https://${v.hostname}/#organization` })),
+    );
   });
 });
 
@@ -146,8 +183,12 @@ describe("studio", () => {
 
   it("enriches PhotographyBusiness without publishing unverified facts", () => {
     const biz = jsonLd(html).find((b) => b["@type"] === "PhotographyBusiness")!;
-    expect(biz["telephone"]).toBe("+62811377710");
-    expect(biz["geo"]).toEqual({ "@type": "GeoCoordinates", latitude: -8.4341371, longitude: 114.1783316 });
+    expect(biz["telephone"]).toBe(`+${valueOf(byId("studio").nap!.whatsapp)}`);
+    expect(biz["geo"]).toEqual({
+      "@type": "GeoCoordinates",
+      latitude: valueOf(byId("studio").nap!.geo!)!.latitude,
+      longitude: valueOf(byId("studio").nap!.geo!)!.longitude,
+    });
     const address = biz["address"] as Record<string, string>;
     expect(address["addressRegion"]).toBe("Jawa Timur");
     expect(address["postalCode"]).toBe("68486");
@@ -155,23 +196,53 @@ describe("studio", () => {
     expect(JSON.stringify(biz)).not.toContain("aggregateRating");
   });
 
-  it("quotes the real Google reviews with rating and count, without review markup", () => {
-    expect(text).toContain("4,9");
-    expect(text).toContain("dari 212 ulasan di Google");
+  it("quotes the real Google reviews as testimonial content, with no review markup", () => {
+    const rating = studioGoogleReviews.rating.toLocaleString("id-ID", {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+    const count = studioGoogleReviews.count.toLocaleString("id-ID");
+    expect(text).toContain(`${rating} dari ${count} ulasan di Google`);
+    expect(studioGoogleReviews.rating).toBeGreaterThanOrEqual(1);
+    expect(studioGoogleReviews.rating).toBeLessThanOrEqual(5);
+    expect(studioGoogleReviews.quotes.length).toBeGreaterThanOrEqual(2);
     for (const q of studioGoogleReviews.quotes) {
       expect(text, q.author).toContain(q.text);
       expect(text).toContain(q.author);
     }
+    expect(html).toMatch(/<figure[^>]*class="review"/);
+    expect(html).toMatch(/<figure[^>]*>\s*<blockquote/);
+    expect(html).toMatch(/<figcaption[^>]*>[^<]*Google/);
     expect(html).not.toContain("aggregateRating");
-    expect(studioGoogleReviews.count).toBe(212);
-    expect(studioGoogleReviews.rating).toBe(4.9);
   });
 
   it("points sub-page canonicals at the trailing-slash URL the build serves", () => {
     expect(read("root", "kartu/index.html")).toContain('rel="canonical" href="https://bykami.id/kartu/"');
-    expect(read("studio", "booking/index.html")).toContain(
-      'rel="canonical" href="https://studio.bykami.id/booking/"',
-    );
+    const booking = read("studio", "booking/index.html");
+    expect(booking).toContain('rel="canonical" href="https://studio.bykami.id/booking/"');
+    const crumbs = jsonLd(booking).find((b) => b["@type"] === "BreadcrumbList");
+    expect(JSON.stringify(crumbs)).toContain("https://studio.bykami.id/booking/");
+  });
+});
+
+describe("structured-data gating", () => {
+  it("emits areaServed only once verified, on both Organization and LocalBusiness", () => {
+    const studio = byId("studio");
+    const withVerified = {
+      ...studio,
+      nap: { ...studio.nap!, areaServed: verified(["Banyuwangi"], "test fixture") },
+    };
+    expect(organizationLd(withVerified)["areaServed"]).toEqual(["Banyuwangi"]);
+    const biz = localBusinessLd(withVerified);
+    expect(biz).not.toBeNull();
+    expect(biz!["areaServed"]).toEqual(["Banyuwangi"]);
+
+    const withUnverified = {
+      ...studio,
+      nap: { ...studio.nap!, areaServed: unverified(["Banyuwangi"], "test fixture") },
+    };
+    expect(organizationLd(withUnverified)["areaServed"]).toBeUndefined();
+    expect(localBusinessLd(withUnverified)!["areaServed"]).toBeUndefined();
   });
 });
 
@@ -179,25 +250,29 @@ describe("booth", () => {
   it("keeps unverified areaServed out of structured data", () => {
     const org = jsonLd(read("booth", "index.html")).find((b) => b["@type"] === "Organization")!;
     expect(org["areaServed"]).toBeUndefined();
-    expect(org["telephone"]).toBe("+62811377710");
+    expect(org["telephone"]).toBe(`+${valueOf(byId("booth").nap!.whatsapp)}`);
   });
 });
 
 describe("images", () => {
-  it("serves a WebP source beside every JPEG print and the sources exist", () => {
+  it("serves a WebP source beside every JPEG print and keeps the JPEG fallback", () => {
     const expectations: Record<string, number> = { root: 2, studio: 6, booth: 4, dimsamcong: 0 };
     for (const v of verticals) {
       const html = read(v.id, "index.html");
-      const sources = [...html.matchAll(/<source type="image\/webp" srcset="([^"]+)"/g)];
-      expect(sources.length, v.id).toBe(expectations[v.id]);
-      for (const [, srcset] of sources) {
-        for (const entry of srcset!.split(",")) {
+      const pictures = [...html.matchAll(/<picture\b[^>]*>[\s\S]*?<\/picture>/g)].map((m) => m[0]);
+      expect(pictures.length, v.id).toBe(expectations[v.id]);
+      for (const pic of pictures) {
+        const source = /<source type="image\/webp" srcset="([^"]+)"/.exec(pic);
+        expect(source, `${v.id}: picture carries a WebP source`).toBeTruthy();
+        for (const entry of source![1]!.split(",")) {
           const url = entry.trim().split(" ")[0]!;
           expect(existsSync(join(distOf(v.id), url)), `${v.id}: ${url}`).toBe(true);
         }
+        const img = /<img[^>]*\ssrc="([^"]+)"/.exec(pic);
+        expect(img, `${v.id}: picture keeps an <img> fallback`).toBeTruthy();
+        expect(img![1]).toMatch(/\.jpg$/);
+        expect(existsSync(join(distOf(v.id), img![1]!))).toBe(true);
       }
-      // the JPEG fallback stays in the markup for browsers without WebP
-      if (expectations[v.id]! > 0) expect(html).toContain('type="image/webp"');
     }
   });
 });

@@ -42,9 +42,14 @@ const waHref = studioWa
 const addressLine = studioAddress
   ? [studioAddress.streetAddress, studioAddress.addressLocality, studioAddress.addressRegion].filter(Boolean).join(", ")
   : undefined;
-/** +62811377710 → +62 811-377-710, the way the studio's own listing prints it. */
+/**
+ * +62811377710 → +62 811-377-710, the way the studio's own listing prints it.
+ * Only the shared 11-digit mobile is regrouped; anything else shows as digits.
+ */
 const waDisplay = studioWa
-  ? `+${studioWa.slice(0, 2)} ${studioWa.slice(2, 5)}-${studioWa.slice(5, 8)}-${studioWa.slice(8)}`
+  ? /^62\d{9}$/.test(studioWa)
+    ? `+${studioWa.slice(0, 2)} ${studioWa.slice(2, 5)}-${studioWa.slice(5, 8)}-${studioWa.slice(8)}`
+    : `+${studioWa}`
   : undefined;
 
 const idr = new Intl.NumberFormat("id-ID");
@@ -65,6 +70,19 @@ const boothFrom = boothPrices.length ? Math.min(...boothPrices) : undefined;
 
 const ratingText = studioGoogleReviews.rating.toLocaleString("id-ID", { minimumFractionDigits: 1 });
 const reviewCount = studioGoogleReviews.count.toLocaleString("id-ID");
+
+/*
+ * The meta description names today's from-prices, derived the same way the
+ * "Kunjungi & harga" list is. On main the deploy job pulls the live catalogue
+ * for the root too (deploy.yml), so this line moves when the owner edits a
+ * price instead of freezing launch-day numbers into the search snippet.
+ */
+const fromPricePhrases = [
+  selfPhotoFrom !== undefined ? `Self photo mulai Rp ${idr.format(selfPhotoFrom)}` : undefined,
+  photoboxFrom !== undefined ? `photobox mulai Rp ${idr.format(photoboxFrom)}` : undefined,
+  boothFrom !== undefined ? `sewa photobooth mulai Rp ${idr.format(boothFrom)}` : undefined,
+].filter((s): s is string => s !== undefined);
+const description = `${fromPricePhrases.length ? `${fromPricePhrases.join(", ")}. ` : ""}Studio & booth by KAMI di Jajag, Banyuwangi.`;
 
 const routes = [
   {
@@ -93,7 +111,7 @@ const tileCta: Record<string, string> = {
 <BaseLayout
   vertical={vertical}
   title="by KAMI — studio foto, photobooth, dan kuliner di Banyuwangi"
-  description="Self photo mulai Rp 45.000, photobox mulai Rp 25.000, sewa photobooth mulai Rp 1.000.000. Studio & booth by KAMI di Jajag, Banyuwangi."
+  description={description}
 >
   <Fragment slot="header"><SiteHeader vertical={vertical} /></Fragment>
   <div class="wrap marketing-home root-home">
@@ -230,7 +248,7 @@ const tileCta: Record<string, string> = {
             <span class="visit-ico"><Icon name="message-circle" size={18} /></span>
             <span class="visit-fact">
               <span class="visit-label">WhatsApp</span>
-              <a class="visit-wa" href={waHref} rel="noopener">{waDisplay}</a>
+              <a class="visit-wa" href={waHref} target="_blank" rel="noopener noreferrer">{waDisplay}</a>
             </span>
           </p>
         )}
@@ -316,16 +334,21 @@ const tileCta: Record<string, string> = {
   .card-proof .stars { color: var(--accent); letter-spacing: 1px; }
   .card-proof a:hover span:last-child { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 
-  /* Three equal routes out of the hero: the first stays accented, the rest are pills too. */
+  /* Three equal routes out of the hero: the first keeps the shared accent pill,
+     the other two become outlined pills so the three read as one group. The
+     pill rule is scoped to :not(:first-child) — Astro's scoped selector would
+     otherwise out-rank the shared first-child background and leave the accent
+     pill white-on-white. The first only gains a border so all three match in
+     height. */
   .root-home .actions { gap: 12px; }
-  .root-home .actions a {
+  .root-home .actions a:first-child { border: 1px solid var(--accent); }
+  .root-home .actions a:not(:first-child) {
     padding-inline: 20px;
     border: 1px solid var(--line);
     border-radius: 999px;
     background: var(--surface);
     text-decoration: none;
   }
-  .root-home .actions a:first-child { border-color: var(--accent); }
   .root-home .actions a:not(:first-child):hover { border-color: var(--accent); color: var(--accent); }
 
   .visit { display: grid; gap: 16px; }

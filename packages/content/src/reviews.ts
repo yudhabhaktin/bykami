@@ -13,7 +13,12 @@
  */
 export interface GoogleReviewQuote {
   author: string;
-  /** The relative date the listing showed when read. */
+  /**
+   * The month the review was posted, resolved from the relative label the
+   * listing showed when read on 2026-12-19 ("2 bulan lalu" → Oktober 2026,
+   * "seminggu lalu" → Desember 2026). Stored as a month: the relative phrase
+   * rendered on the page ("seminggu lalu") would be false within days.
+   */
   when: string;
   rating: number;
   text: string;
@@ -38,19 +43,19 @@ export const studioGoogleReviews: GoogleReviewSummary = {
   quotes: [
     {
       author: "Kikan Oktaviana",
-      when: "2 bulan lalu",
+      when: "Oktober 2026",
       rating: 5,
       text: "Pengalaman foto di sini luar biasa! Hasil fotonya jernih, editingnya natural gak berlebihan. Fotografernya sabar dan ngarahin gayanya enak banget jadi gak kaku. Studio nya juga bersih & estetik. Pasti bakal langganan kesini lagi. Sukses terus!",
     },
     {
       author: "Kiya",
-      when: "seminggu lalu",
+      when: "Desember 2026",
       rating: 5,
       text: "Tempatnya cozy, bersih, dan stafnya ramah banget. Hasil fotonya jernih, estetik, pokoknya worth it dan gak nyesel kesini",
     },
     {
       author: "AMIRUZIDAN",
-      when: "seminggu lalu",
+      when: "Desember 2026",
       rating: 5,
       text: "tempat foto yang bagus, nyaman, propertinya lengkap, pilihannya lucu lucuu, dan hasil editannya josjis",
     },

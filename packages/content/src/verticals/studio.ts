@@ -52,8 +52,12 @@ export const studio: Vertical = {
     // recency would have picked the wrong one — the captions are newer and they
     // are the ones that are wrong. The owner settled it: Jajag.
     //
-    // Still no postal code. It is printed nowhere and a guessed one is a fake,
-    // which is why the field is optional rather than filled in.
+    // The 68486 postcode was added 2026-12-19 from the owner-run Google Maps
+    // listing, whose address prints "Sumberjaya, Wringin Agung, Kec. Gambiran,
+    // … 68486" — the village spelling the owner rejected in favour of Jajag.
+    // 68486 covers the Gambiran area so the number stands, but the listing's
+    // street line still disagrees with this address and belongs corrected on
+    // Google's side, not copied here.
     address: verified(
       {
         streetAddress: "Jalan Yos Sudarso, Jajag Barat (Hotel Surya)",

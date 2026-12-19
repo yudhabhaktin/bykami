@@ -151,6 +151,7 @@ body:has(.marketing-home) :focus-visible {
 .marketing-home .hero-strip .perfs { fill: currentColor; }
 
 .marketing-home .hero-art > img,
+.marketing-home .hero-art > picture,
 .marketing-home .hero-art > .print,
 .marketing-home .hero-art > .vector-print { position: relative; z-index: 1; }
 

@@ -267,8 +267,10 @@ export type Vertical = z.infer<typeof vertical>;
 export const PLATFORM_ROOT = "https://bykami.id";
 
 /**
- * The three properties under by KAMI, as hostnames. Held once so the root's
- * `subOrganization` list and the cross-property links cannot spell a hostname
- * two different ways — a typo there is a sameAs-grade identity claim, not copy.
+ * The three properties under by KAMI, as hostnames — the root's
+ * `subOrganization` list in jsonld.ts is built from this. Each vertical's own
+ * `hostname` stays the source for that site's canonical and links, and
+ * landing-audit.test.ts pins this list to those so a typo here cannot ship as
+ * a sameAs-grade identity claim.
  */
 export const PLATFORM_HOSTS = ["studio.bykami.id", "booth.bykami.id", "dimsamcong.bykami.id"] as const;

@@ -56,7 +56,7 @@ it("retains six unique prints, both hero links, five steps and seven native answ
   expect(main.match(/<ol\b[^>]*>(.*?)<\/ol>/s)![1]!.match(/<li\b/g)).toHaveLength(5);
   expect(main.match(/<details\b/g)).toHaveLength(7);
   expect(main).not.toMatch(/href="https:\/\/www\.(instagram|tiktok)\.com\//);
-  expect(main).not.toMatch(/embed\.js|<iframe|<blockquote|social-post/);
+  expect(main).not.toMatch(/embed\.js|instgrm|<iframe|instagram-media|tiktok-embed|social-post/);
 });
 
 it("uses the owner-supplied Google Maps link in the simplified footer", () => {

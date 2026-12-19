@@ -34,9 +34,11 @@ export const pagesHeaders = (verticalId) => ({
        * whose name already changes when its bytes do. Images under `/img/` are
        * not hashed, so they take a month, not immutable.
        *
-       * HSTS is the one security header Pages cannot add itself; a year covers
-       * the four hostnames and the tunnel/API subdomains on the same origin
-       * family without preloading (preload is a one-way door).
+       * HSTS is the one security header Pages cannot add itself. One year,
+       * without includeSubDomains: it binds only the four hostnames serving
+       * these `_headers`, not every subdomain on bykami.id (an unlisted
+       * subdomain that only spoke HTTP would become unreachable). Preload is a
+       * one-way door and not asked for.
        */
       const lines = [
         "/*",
