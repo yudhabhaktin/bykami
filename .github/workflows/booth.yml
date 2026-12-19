@@ -54,3 +54,12 @@ jobs:
       - name: Verify headless capture and delivery derivative
         timeout-minutes: 2
         run: dotnet booth/src/Bykami.Booth.App/bin/Release/net10.0-windows/Bykami.Booth.App.dll --self-test --root "$env:RUNNER_TEMP/booth-test"
+      - name: Drive the simulator with FlaUI
+        timeout-minutes: 5
+        run: dotnet run -c Release --project booth/tests/Smoke -- booth/src/Bykami.Booth.App/bin/Release/net10.0-windows/Bykami.Booth.App.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: booth-screenshots
+          path: screenshots/*.png
+          if-no-files-found: warn
