@@ -19,7 +19,7 @@ Date: 2026-12-19 (WIB). Authority after `booth/docs/requirements.md`; the grill 
   - **Upload content:** 2048px EXIF-stripped derivative only; no originals.
   - **Delivery at launch:** QR gallery + WhatsApp.
   - **WhatsApp sender:** WuzAPI self-hosted, next to the API, with a dedicated WhatsApp number linked by QR. Unofficial whatsmeow gateway → ban contingency required (GCPI WhatsApp app risk R37).
-- **Q11 outlet registry:** New booth outlet table (not `attendance_outlets`).
+- **Q11 outlet registry:** Rename `attendance_outlets` → `outlets` now as the shared outlet master (2026-12-19), implemented in draft PR #108 via `0016_outlets_master.sql`.
 - **Q12 update policy:** Accepted — maintenance window 22:30–09:30 outlet time, pilot channel = 1 booth, stable after 72 h clean, owner approves the release environment; urgent releases skip the window but never a live session.
 - **Q13 Authenticode:** Unsigned pilot binaries (manifest signature gives integrity; Smart App Control off); buy a cloud-HSM OV certificate before >3 booths.
 - **Q14 booth PC spec:** Not confirmed yet — check Windows 11 Pro x64, TPM 2.0 (`tpm.msc`), RAM ≥ 8 GB, SSD ≥ 256 GB, BIOS power-on-after-AC, touchscreen.

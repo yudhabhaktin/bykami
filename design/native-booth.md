@@ -36,7 +36,7 @@ the camera driver.
 - Photos upload at launch: 2048px EXIF-stripped derivatives only, Cloudflare R2
   with a 30-day lifecycle; QR gallery + WhatsApp via a self-hosted WuzAPI.
 - DSLR motion clips at launch (5 s, 720 long edge, 20 fps GIF from live view).
-- New booth outlet table; outlet/location is set in the admin console and on the
+- Shared outlet master `outlets`, renamed from `attendance_outlets` (draft PR #108); outlet/location is set in the admin console and on the
   booth (technician PIN, online).
 - OTA: own updater from `booth-v*` GitHub releases, signed manifest (new ECDSA
   P-256 key), maintenance window 22:30–09:30 outlet time, one-booth pilot,

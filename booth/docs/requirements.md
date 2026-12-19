@@ -24,7 +24,7 @@ Two consequences stay on the board:
 | Repo | Public; Canon driver + EDSDK in private `bykami-vendor` repo; vendor pack signed, served by the API to enrolled booths (Q5) |
 | Payments | Deferred; Q7 staff unlock and Q8 late-payment/refund policy deferred with it. Q9 print failure: free auto-reprint, staff +1 copy with reason, no cash refunds |
 | Photos | Upload at launch (Q10 override): 2048px EXIF-stripped derivative only; Cloudflare R2, 30-day lifecycle; QR gallery + WhatsApp; WuzAPI self-hosted (dedicated number); no originals uploaded |
-| Outlets / location | New booth outlet table (Q11 override); outlet/location set from **booth operator settings (technician PIN) and admin console**; booth-side change needs the cloud to resolve config |
+| Outlets / location | Shared outlet master `outlets`, renamed from `attendance_outlets` (draft PR #108); outlet/location set from **booth operator settings (technician PIN) and admin console**; booth-side change needs the cloud to resolve config |
 | Updates | Window 22:30–09:30 outlet time; pilot channel = 1 booth; stable after 72 h clean; owner approves the release env; urgent skips window, never a live session (Q12) |
 | Signing | Unsigned pilot binaries, Smart App Control off; Authenticode cert before >3 booths (Q13) |
 | Booth UI/policy | Portrait 1080×1920 (Q16); roles staff + technician, PIN hashes in cloud config (Q15); 45 s walk-away timeout on pre-payment screens only (Q23); camera fault mid-session pauses the timer and resumes (Q22); DSLR motion clips at launch (Q24 override); one package at launch (Q21); no new receipt text — date + outlet in frame PNG (Q20) |
@@ -110,9 +110,9 @@ Two consequences stay on the board:
 3. Endpoints: `POST /v1/booth/enroll`, `POST /v1/booth/heartbeat` (30 s ±5 s jitter; 120 s after 10 failures), `GET /v1/booth/config` (ETag = version; 5 min), existing frames/templates unchanged, `POST /v1/booth/events`, `POST /v1/booth/diagnostics`, uploads + gallery, `GET /v1/booth/releases/stable`, vendor pack download. Payment endpoints remain designed but inactive this phase.
 4. Heartbeat payload per plan §7.3 (versions, app state, update state, config applied/pending, device health, media, queues, disk, inventory hash + list on change, acks); response: `server_time`, interval, `min_version`, booth/outlet, `config_version`, `release`, `vendor`, `commands`.
 5. Commands idempotent one-shots with expiry: `reload_config`, `resync_frames`, `clear_cache`, `doctor`, `collect_diagnostics`, `restart_app`, `reboot`; wait for idle unless `force` (manager).
-6. Config resolution server-side: defaults ← outlet ← booth; versioned `booth_configs` (scope global|outlet|booth); new booth outlet table (`booths` reference it).
-7. API migrations (additive, Go): new tables for booth outlets, booths, tokens, enrollments, status, commands, configs, releases/channels, vendor packs, uploads, events; not reusing `attendance_outlets`.
-8. Admin console (Go templates): booths list/detail, create, enroll code (manager+re-auth), revoke, assign outlet/location, desired drivers, commands, config publish, releases/channels/pin, vendor pack upload, outlets CRUD; roles per plan §7.5.
+6. Config resolution server-side: defaults ← outlet ← booth; versioned `booth_configs` (scope global|outlet|booth); shared `outlets` table.
+7. API migrations (Go): `outlets` is the renamed `attendance_outlets` table. Add tables for booths, tokens, enrollments, status, commands, configs, releases/channels, vendor packs, uploads, events. `booths.outlet_id` references `outlets`.
+8. Admin console (Go templates): booths list/detail, create, enroll code (manager+re-auth), revoke, assign outlet/location, desired drivers, commands, config publish, releases/channels/pin, vendor pack upload, outlets CRUD over shared `outlets`; roles per plan §7.5.
 9. Release ingestion: API polls GitHub every 10 min for `booth-v*`, verifies signed manifest, stores; desired = pin ?? channel (`pilot`, `stable`).
 10. Contract tests against a real `api` binary on temp SQLite.
 
@@ -150,7 +150,7 @@ Two consequences stay on the board:
 ## 5. Out of scope / deferred
 - Xendit/QRIS activation and payment endpoints; staff unlock; late-payment/refund handling (Q7, Q8).
 - BitLocker (Q27), remote desktop (Q18), Authenticode at pilot (Q13), USB relay shutter.
-- Uploading originals; multiple packages at launch (one package); attendance_outlets reuse.
+- Uploading originals; multiple packages at launch (one package).
 - Multi-vendor camera support beyond EDSDK + webcam + hot folder (HAL extension points stay).
 
 ## 6. Open items to close

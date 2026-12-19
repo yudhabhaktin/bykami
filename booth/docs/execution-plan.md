@@ -34,7 +34,7 @@ All screens, closed/maintenance, 45 s pre-payment timeout, pause-on-camera-fault
 Gate: FlaUI smoke attract→done green on windows-2025; screenshot set signed off by owner.
 
 ## Stage 4 — API control plane, uploads, WhatsApp, admin console (3–4 pw)
-- New booth outlet table + booth tables; enrollment/token/heartbeat/config/commands/events/diagnostics; release ingestion; vendor pack serving.
+- Booth tables on top of shared `outlets`; enrollment/token/heartbeat/config/commands/events/diagnostics; release ingestion; vendor pack serving.
 - Uploads → R2, gallery, QR URL; WuzAPI sender; consent plumbing.
 - Admin pages (booths, outlets, enroll/revoke, config publish, releases/channels, vendor pack upload).
 Gate: contract tests vs a real `api` binary; enroll → heartbeat → config change ≤60 s → idle apply; upload → R2 → gallery opens; WhatsApp received; revoke locks out next heartbeat; Go agent frames still 200 with shared token.
@@ -56,7 +56,7 @@ Gate: update drills (a)–(i) logged; fresh-PC install timed; no live session in
 2. Port migrations + store + domain tests (portable).
 3. HAL contracts + sim drivers + ingest + Imaging (compose/derive/clip).
 4. Minimal WPF host on sims (attract/capture/review/delivery).
-5. API: new booth outlet table + booths/tokens/enroll/heartbeat/config (parallel).
+5. API: booths/tokens/enroll/heartbeat/config on top of shared `outlets` (parallel).
 6. Private vendor repo prep when EDSDK arrives.
 
 ## Gate
