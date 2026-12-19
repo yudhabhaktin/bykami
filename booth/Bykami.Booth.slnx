@@ -8,4 +8,5 @@
   <Project Path="src/Bykami.Booth.Launcher/Bykami.Booth.Launcher.csproj" />
   <Project Path="tests/Bykami.Booth.Core.Tests/Bykami.Booth.Core.Tests.csproj" />
   <Project Path="tests/Bykami.Booth.Imaging.Tests/Bykami.Booth.Imaging.Tests.csproj" />
+  <Project Path="tests/Bykami.Booth.Devices.Tests/Bykami.Booth.Devices.Tests.csproj" />
 </Solution>
