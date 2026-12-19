@@ -143,7 +143,10 @@ func TestFleetConsole(t *testing.T) {
 	if got := page(install); !strings.Contains(got, digest) || !strings.Contains(got, "1.1.0") || !strings.Contains(got, "Desk") {
 		t.Fatal("stable release")
 	}
-	for _, suffix := range []string{"-installer.zip", "-win-x64.zip", ".manifest.json", ".manifest.sig"} {
+	if !strings.Contains(page(install), `href="/booth-install/asset/`+stem+`-setup.exe"`) {
+		t.Fatal("missing Setup.exe download link")
+	}
+	for _, suffix := range []string{"-installer.zip", "-win-x64.zip", ".manifest.json", ".manifest.sig", "-setup.exe"} {
 		w := f.get(t, assets+stem+suffix, session)
 		if w.Code != 302 || w.Header().Get("Location") != base+stem+suffix {
 			t.Fatal(suffix)

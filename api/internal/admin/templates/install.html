@@ -8,26 +8,24 @@
 {{if eq $v.Channel "pilot"}}<h2>Rilis pilot {{$v.Version}}</h2>
 <p>Belum ada rilis stabil. Rilis ini masih <strong>pilot</strong>: pasang di satu booth dulu, lalu naikkan ke stabil setelah 72 jam tanpa masalah.</p>
 {{else}}<h2>Rilis stabil {{$v.Version}}</h2>{{end}}
-<p>Versi aman minimum {{$v.Minimum}}</p>
-{{if $v.Digest}}<p>SHA-256 ZIP Windows<br><code style="overflow-wrap:anywhere">{{$v.Digest}}</code></p>{{end}}
-{{range $v.Assets}}<p><a href="/booth-install/asset/{{.}}">Unduh {{.}}</a></p>
+{{if $v.Base}}
+<h2>Cara termudah — Setup.exe</h2>
+<a class="button" style="max-width:100%;overflow-wrap:anywhere" href="/booth-install/asset/{{$v.Setup}}">Unduh {{$v.Setup}}</a>
+<ol>
+<li>Unduh berkas Setup.exe ke PC booth.</li>
+<li>Klik 2x berkas tersebut, lalu pilih <strong>Ya</strong> untuk mengizinkan perubahan (UAC).</li>
+<li>Masukkan kode pendaftaran 8 karakter, pilih zona waktu (Enter = WIB), lalu tekan Enter untuk mulai. Tunggu sampai PC restart otomatis.</li>
+</ol>
+{{if eq $v.Channel "pilot"}}<p>Jika belum ada rilis stabil, Setup memilih rilis booth terbaru di GitHub. Gunakan cara manual untuk memasang tepat versi pilot di atas.</p>{{end}}
 {{else}}<p>Tautan unduhan tidak tersedia.</p>{{end}}
 </section>
 {{if $v.Base}}
 <section class="card">
-<h2>Instalasi di PC booth</h2>
-{{if eq $v.Channel "pilot"}}
-<p>Buka PowerShell sebagai administrator. Perintah instalasi mengunduh paket installer dan tiga berkas rilis pilot (ZIP aplikasi, manifes, tanda tangan) ke satu folder, mengekstrak installer, lalu menjalankan <code>install-booth.ps1</code> dengan <code>-ReleaseDir</code>, <code>-Version</code>, dan kode pendaftaran <code>-EnrollCode</code>. Semua berkas juga bisa diunduh manual dari tautan di atas.</p>
-{{else}}
-<p>Buka PowerShell sebagai administrator. Perintah instalasi mengunduh dan mengekstrak paket installer, lalu menjalankan <code>install-booth.ps1</code> dengan kode pendaftaran <code>-EnrollCode</code>.</p>
-{{end}}
-<p>Untuk WIB, gunakan <code>-TimeZone 'SE Asia Standard Time'</code>. Tambahkan <code>-DryRun</code> di akhir baris yang memanggil skrip untuk melihat rencana instalasi.</p>
-<p>Installer {{if eq $v.Channel "pilot"}}memakai berkas pilot dari folder yang diunduh{{else}}mengambil rilis stabil dari app.bykami.id{{end}} dan memeriksa tanda tangan manifes dengan kunci publik bawaan.</p>
+<h2>Kode pendaftaran</h2>
 {{if .CanManage}}
 {{if .Fleet.Code}}
 <p>Kode untuk {{.Fleet.ScopeID}} hanya ditampilkan sekali dan berlaku 1 jam.</p>
 <h2><code>{{.Fleet.Code}}</code></h2>
-<label>Salin seluruh perintah ini ke PowerShell<textarea readonly rows="11" style="width:100%;font-family:monospace">{{$v.Command}}</textarea></label>
 {{else if .Fleet.Booths}}
 <p>Kode berlaku 1 jam. Kode baru membatalkan kode sebelumnya untuk booth yang sama.</p>
 <form method="post" action="/booth-install/code">
@@ -39,6 +37,26 @@
 {{else}}<p>Belum ada booth yang bisa dipilih.</p>{{end}}
 {{else}}<p>Minta kode dan perintah instalasi kepada manajer.</p>{{end}}
 </section>
-{{end}}{{end}}
+<section class="card">
+<h2>Cara manual (PowerShell)</h2>
+{{if eq $v.Channel "pilot"}}
+<p>Buka PowerShell sebagai administrator. Perintah instalasi mengunduh paket installer dan tiga berkas rilis pilot (ZIP aplikasi, manifes, tanda tangan) ke satu folder, mengekstrak installer, lalu menjalankan <code>install-booth.ps1</code> dengan <code>-ReleaseDir</code>, <code>-Version</code>, dan kode pendaftaran <code>-EnrollCode</code>. Semua berkas juga bisa diunduh manual dari tautan di bawah.</p>
+{{else}}
+<p>Buka PowerShell sebagai administrator. Perintah instalasi mengunduh dan mengekstrak paket installer, lalu menjalankan <code>install-booth.ps1</code> dengan kode pendaftaran <code>-EnrollCode</code>.</p>
+{{end}}
+<p>Untuk WIB, gunakan <code>-TimeZone 'SE Asia Standard Time'</code>. Tambahkan <code>-DryRun</code> di akhir baris yang memanggil skrip untuk melihat rencana instalasi.</p>
+<p>Installer {{if eq $v.Channel "pilot"}}memakai berkas pilot dari folder yang diunduh{{else}}mengambil rilis stabil dari app.bykami.id{{end}} dan memeriksa tanda tangan manifes dengan kunci publik bawaan.</p>
+{{if .Fleet.Code}}
+<label>Salin seluruh perintah ini ke PowerShell<textarea readonly rows="11" style="width:100%;font-family:monospace">{{$v.Command}}</textarea></label>
+{{end}}
+</section>
+{{end}}
+<section class="card">
+<h2>Berkas rilis</h2>
+<p>Versi aman minimum {{$v.Minimum}}</p>
+{{if $v.Digest}}<p>SHA-256 ZIP Windows<br><code style="overflow-wrap:anywhere">{{$v.Digest}}</code></p>{{end}}
+{{range $v.Assets}}{{if ne . $v.Setup}}<p><a href="/booth-install/asset/{{.}}">Unduh {{.}}</a></p>{{end}}{{end}}
+</section>
+{{end}}
 {{template "foot" .}}
 {{end}}

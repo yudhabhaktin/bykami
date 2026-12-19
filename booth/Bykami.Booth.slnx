@@ -7,6 +7,7 @@
   <Project Path="src/Bykami.Booth.App/Bykami.Booth.App.csproj" />
   <Project Path="src/Bykami.Booth.Supervisor/Bykami.Booth.Supervisor.csproj" />
   <Project Path="src/Bykami.Booth.Launcher/Bykami.Booth.Launcher.csproj" />
+  <Project Path="src/Bykami.Booth.Setup/Bykami.Booth.Setup.csproj" />
   <Project Path="tools/Bykami.Booth.Sign/Bykami.Booth.Sign.csproj" />
   <Project Path="tests/Bykami.Booth.Core.Tests/Bykami.Booth.Core.Tests.csproj" />
   <Project Path="tests/Bykami.Booth.Imaging.Tests/Bykami.Booth.Imaging.Tests.csproj" />

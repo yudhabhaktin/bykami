@@ -76,7 +76,10 @@ func TestInstallPageOffersPilotRelease(t *testing.T) {
 	if !strings.Contains(got, "Rilis pilot 1.0.36") || !strings.Contains(got, "Belum ada rilis stabil") || strings.Contains(got, "Rilis stabil") || !strings.Contains(got, digest) {
 		t.Fatal("pilot install page")
 	}
-	for _, suffix := range []string{"-installer.zip", "-win-x64.zip", ".manifest.json", ".manifest.sig"} {
+	if !strings.Contains(got, `href="/booth-install/asset/`+stem+`-setup.exe"`) {
+		t.Fatal("missing Setup.exe download link")
+	}
+	for _, suffix := range []string{"-installer.zip", "-win-x64.zip", ".manifest.json", ".manifest.sig", "-setup.exe"} {
 		w := f.get(t, "/booth-install/asset/"+stem+suffix, session)
 		if w.Code != 302 || w.Header().Get("Location") != base+stem+suffix {
 			t.Fatalf("asset %s: %d %s", suffix, w.Code, w.Header().Get("Location"))

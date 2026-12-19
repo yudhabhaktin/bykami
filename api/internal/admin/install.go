@@ -14,8 +14,8 @@ import (
 )
 
 type installView struct {
-	Version, Minimum, Digest, Base, Installer, Command, Channel string
-	Assets                                                      []string
+	Version, Minimum, Digest, Base, Installer, Setup, Command, Channel string
+	Assets                                                             []string
 }
 
 var githubRelease = regexp.MustCompile(`^https://github\.com/[a-zA-Z0-9-]+/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/releases/download/`)
@@ -49,7 +49,8 @@ func (c *Console) installRelease(ctx context.Context) (installView, error) {
 	}
 	v.Base = base
 	v.Installer = stem + "-installer.zip"
-	v.Assets = []string{v.Installer, zip, stem + ".manifest.json", stem + ".manifest.sig"}
+	v.Setup = stem + "-setup.exe"
+	v.Assets = []string{v.Installer, zip, stem + ".manifest.json", stem + ".manifest.sig", v.Setup}
 	return v, nil
 }
 
