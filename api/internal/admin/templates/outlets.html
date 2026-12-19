@@ -16,23 +16,19 @@
 
 {{define "outlets.html"}}
 {{template "outlet-head" .}}
-<div class="scroll-x record-wrap">
-<table class="data-table data-table--records">
-  <thead><tr><th>Nama</th><th>Kode</th><th>Alamat</th><th>Lokasi</th><th>Radius</th><th>Shift aktif</th><th>Status</th></tr></thead>
-  <tbody>
+<div class="outlet-grid">
   {{range .Outlets}}
-    <tr>
-      <td class="cell-primary" data-label="Nama"><div class="outlet-actions"><a href="/outlets/{{.ID}}">{{.Name}}</a></div></td>
-      <td data-label="Kode">{{.Code}}{{if legacyCode .Code}}<div class="small">Kode lama mengandung garis bawah.</div>{{end}}</td>
-      <td data-label="Alamat">{{.Address}}</td>
-      <td data-label="Lokasi">{{template "outlet-links" .}}</td>
-      <td data-label="Radius">{{.RadiusMeters}} m</td>
-      <td data-label="Shift aktif">{{activeShifts .Shifts}}</td>
-      <td data-label="Status">{{if .IsActive}}<span class="state on">Aktif</span>{{else}}<span class="state off">Nonaktif</span>{{end}}</td>
-    </tr>
-  {{else}}<tr><td colspan="7">Belum ada outlet.</td></tr>{{end}}
-  </tbody>
-</table>
+  <article class="card outlet-panel">
+    <div class="outlet-actions">
+      <a href="/outlets/{{.ID}}">{{.Name}} ({{.Code}})</a>
+      {{if .IsActive}}<span class="state on">Aktif</span>{{else}}<span class="state off">Nonaktif</span>{{end}}
+    </div>
+    {{if legacyCode .Code}}<p class="small">Kode lama mengandung garis bawah.</p>{{end}}
+    <p>{{.Address}}</p>
+    <p class="small muted">Absensi · {{(index $.Usage .ID).Staff}} staf · {{activeShifts .Shifts}} dari {{len .Shifts}} shift aktif</p>
+    {{template "outlet-links" .}}
+  </article>
+  {{else}}<p>Belum ada outlet.</p>{{end}}
 </div>
 <details class="card outlet-panel mt-4" {{if .Error}}open{{end}}>
   <summary>Tambah outlet</summary>
@@ -45,6 +41,8 @@
 <form method="post" action="/outlets{{if .Outlet.ID}}/{{.Outlet.ID}}{{end}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   {{with .Outlet}}
+  <h2>Profil outlet</h2>
+  <p class="small muted">Dipakai semua aplikasi.</p>
   <div class="outlet-grid">
     <label>Nama outlet<input name="name" value="{{.Name}}" required></label>
     <label>Kode<input name="code" minlength="2" maxlength="32" required value="{{.Code}}">
@@ -61,7 +59,7 @@
     <label>Bujur<input type="number" step="any" inputmode="decimal" name="longitude" value="{{if .ID}}{{.Longitude}}{{end}}"></label>
     <label>Zona waktu<select name="timezone">{{range $.Zones}}<option {{if eq . $.Outlet.Timezone}}selected{{end}}>{{.}}</option>{{end}}</select></label>
   </div>
-  <h3>Aturan absensi</h3>
+  <h2>Absensi</h2>
   <div class="outlet-grid">
     <label>Radius (m)<input type="number" name="radius_meters" min="20" max="500" required value="{{.RadiusMeters}}"></label>
     <label>Batas akurasi GPS (m)<input type="number" name="max_accuracy_meters" min="20" max="300" required value="{{.MaxAccuracyMeters}}"></label>

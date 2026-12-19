@@ -225,3 +225,31 @@ func TestOutletLegacyCodeAndStaffVisibility(t *testing.T) {
 		t.Fatal("inactive outlet visible")
 	}
 }
+
+func TestOutletApps(t *testing.T) {
+	f, _ := staffFixture(t)
+	manager := f.signIn(t)
+	o := seedStaffOutlet(t, f)
+	path := "/outlets/" + o.ID
+	w := f.get(t, path, manager)
+	for _, part := range []string{"Profil outlet", "<h2>Absensi</h2>", "Belum ada aplikasi lain yang terpasang di outlet ini."} {
+		assertPage(t, w, 200, part)
+	}
+	if _, err := f.db.Exec(`INSERT INTO outlet_apps(outlet_id,app,enabled,settings,updated_at,updated_by) VALUES(?, 'booth',0,'{"privateSetting":1}',1,'a<b'),(?, 'other',1,'{}',1,'test')`, o.ID, o.ID); err != nil {
+		t.Fatal(err)
+	}
+	w = f.get(t, path, manager)
+	assertPage(t, w, 200, "booth · nonaktif · diubah 1970-01-01 00:00 UTC oleh a&lt;b")
+	assertPage(t, w, 200, "other · aktif")
+	if strings.Contains(w.Body.String(), "privateSetting") {
+		t.Fatal("exposed settings")
+	}
+	err := f.console.Attendance.DeleteOutlet(t.Context(), "test", o.ID)
+	if e, ok := err.(*attendance.APIError); !ok || e.Code != "OUTLET_HAS_APPS" {
+		t.Fatal(err)
+	}
+	w = f.post(t, path+"/delete", url.Values{"confirm": {"yes"}, "csrf": {csrfFrom(t, w.Body.String())}}, manager)
+	if _, q := redirectQuery(t, w); !strings.Contains(q.Get("err"), "aplikasi terpasang") {
+		t.Error("missing app warning")
+	}
+}

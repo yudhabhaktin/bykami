@@ -24,7 +24,7 @@
   </form>
 </div>
 <div class="card outlet-panel">{{template "outlet-form" .}}</div>
-<h2>Shift</h2>
+<h3>Shift</h3>
 {{range .Outlet.Shifts}}
 <section class="card outlet-panel">
   <h3>{{.Name}} · {{.StartTime}}–{{.EndTime}}{{if not .IsActive}} (nonaktif){{end}}</h3>
@@ -51,9 +51,22 @@
     <button>Tambah shift</button>
   </form>
 </details>
+<section class="card outlet-panel">
+  <h2>Dipakai oleh</h2>
+  {{with index .Usage .Outlet.ID}}<p>Absensi · {{.Staff}} staf · {{len $.Outlet.Shifts}} shift{{if .FirstDate}} · riwayat sejak {{.FirstDate}}{{end}}</p>{{end}}
+</section>
+<section class="card outlet-panel">
+  <h2>Aplikasi</h2>
+  {{range .Apps}}
+  <p>{{.App}} · {{if .Enabled}}aktif{{else}}nonaktif{{end}} · diubah {{time .UpdatedAt}} UTC oleh {{.UpdatedBy}}</p>
+  {{else}}
+  <p>Belum ada aplikasi lain yang terpasang di outlet ini.</p>
+  {{end}}
+  <p class="small muted">Absensi memakai pengaturan di bagian "Absensi" di atas.</p>
+</section>
 <details class="card outlet-panel">
   <summary>Hapus outlet</summary>
-  <p>Nonaktifkan outlet untuk mempertahankan riwayat. Hanya outlet tanpa staf dan riwayat kehadiran yang dapat dihapus.</p>
+  <p>Nonaktifkan outlet untuk mempertahankan riwayat. Hanya outlet tanpa staf, aplikasi, dan riwayat kehadiran yang dapat dihapus.</p>
   <form method="post" action="/outlets/{{.Outlet.ID}}/delete">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="outlet-check"><input type="checkbox" name="confirm" required value="yes">Hapus permanen {{.Outlet.Name}}</label>

@@ -14,6 +14,7 @@ var attendanceMessages = map[string]string{
 	"OUTLET_COORDINATES_INVALID":    "Isi lintang antara -90 dan 90 serta bujur antara -180 dan 180.",
 	"MAPS_INVALID":                  "Koordinat tidak ditemukan. Gunakan link panjang Google Maps atau isi lintang dan bujur.",
 	"OUTLET_NOT_FOUND":              "Outlet tidak ditemukan.",
+	"OUTLET_HAS_APPS":               "Outlet masih memiliki aplikasi terpasang. Nonaktifkan saja.",
 	"OUTLET_HAS_STAFF":              "Outlet masih memiliki staf. Nonaktifkan saja.",
 	"OUTLET_HAS_ATTENDANCE":         "Outlet memiliki riwayat kehadiran. Nonaktifkan saja.",
 	"OUTLET_IN_USE":                 "Outlet masih dipakai booth/ruangan — nonaktifkan saja.",

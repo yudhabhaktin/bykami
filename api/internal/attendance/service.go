@@ -1304,18 +1304,22 @@ func (s *Service) DeleteOutlet(ctx context.Context, actorID, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var logged, assigned bool
+	var logged, assigned, apps bool
 	err = tx.QueryRowContext(ctx, `SELECT
  EXISTS(SELECT 1 FROM attendance_logs WHERE outlet_id = ?1),
  EXISTS(SELECT 1 FROM attendance_outlet_assignments WHERE outlet_id = ?1)
  OR EXISTS(SELECT 1 FROM attendance_shift_staff ss JOIN attendance_shifts sh
- ON sh.id = ss.shift_id WHERE sh.outlet_id = ?1)
- FROM outlets WHERE id = ?1`, id).Scan(&logged, &assigned)
+ ON sh.id = ss.shift_id WHERE sh.outlet_id = ?1),
+ EXISTS(SELECT 1 FROM outlet_apps WHERE outlet_id = ?1)
+ FROM outlets WHERE id = ?1`, id).Scan(&logged, &assigned, &apps)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errOutletNotFound
 	}
 	if err != nil {
 		return err
+	}
+	if apps {
+		return apiErr(409, "OUTLET_HAS_APPS", "Outlet has installed apps.")
 	}
 	if logged {
 		return apiErr(409, "OUTLET_HAS_ATTENDANCE", "Outlet has attendance records.")
