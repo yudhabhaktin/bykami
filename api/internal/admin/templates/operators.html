@@ -51,12 +51,12 @@
         <td class="cell-primary" data-label="Nama">
           {{if and .AttendanceUserID $.AttendanceEnabled}}<div class="outlet-actions"><a href="/staff/{{.AttendanceUserID}}">{{or .AttendanceName .Email .Label}}</a></div>{{end}}
           {{email .Label}}</td>
-        <td data-label="Sumber">{{if eq .Source "absensi"}}Admin Absensi{{else}}Konsol{{end}}</td>
+        <td data-label="Sumber">{{if .Scoped}}Staf{{else if eq .Source "absensi"}}Admin Absensi{{else}}Konsol{{end}}</td>
         <td data-label="Masuk dengan">{{if .PasswordEnabled}}Kata sandi{{end}}{{if .Email}}<div>Google · {{email .Email}}{{if not .GoogleSub}} (belum terhubung){{end}}</div>{{end}}</td>
         <td class="tabular" data-label="Dibuat">{{time .CreatedAt}}</td>
         <td class="tabular" data-label="Terakhir aktif">{{if .LastUsedAt}}{{time .LastUsedAt}}{{else}}—{{end}}</td>
-        <td class="cell-status" data-label="Status">{{if or .Disabled (and (eq .Source "absensi") (not .ViaAbsensi))}}<span class="state off">nonaktif</span>{{else}}<span class="state on">aktif</span>{{end}}</td>
-        <td data-label="Manajer">{{if .Disabled}}tidak{{else if .CanManage}}ya{{else if .ViaAbsensi}}ya, dari Absensi{{else}}tidak{{end}}</td>
+        <td class="cell-status" data-label="Status">{{if or .Disabled (and (eq .Source "absensi") (not .ViaAbsensi) (not .Scoped))}}<span class="state off">nonaktif</span>{{else}}<span class="state on">aktif</span>{{end}}</td>
+        <td data-label="Manajer">{{if .Disabled}}tidak{{else if .Scoped}}Manajer outlet{{else if .CanManage}}ya{{else if .ViaAbsensi}}ya, dari Absensi{{else}}tidak{{end}}</td>
         <td class="cell-actions">
           {{if not .Disabled}}
             <!--

@@ -2,8 +2,10 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/bhaktiyudha/bykami/api/internal/adminauth"
@@ -45,18 +47,24 @@ type staffTab struct {
 // staffPage is embedded in page so staff views render against the same chrome
 // as the rest of the console.
 type staffPage struct {
-	Staff       []staffRow
-	StaffUser   staffRow
-	StaffTabs   []staffTab
-	ShiftGroups []staffShiftGroup
+	ReadOnly, Shared bool
+	GrantBlocked     string
+	Granted          map[string]bool
+	Staff            []staffRow
+	StaffUser        staffRow
+	StaffTabs        []staffTab
+	ShiftGroups      []staffShiftGroup
 }
 
-func (c *Console) staffRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /staff", c.managerOnly(c.staff))
-	mux.HandleFunc("GET /staff/{id}", c.managerOnly(c.staff))
+func (c *Console) staffRoutes(mux routeRegistrar) {
+	mux.HandleFunc("GET /staff", c.outletAccess(manager, c.staff))
+	mux.HandleFunc("GET /staff/{id}", c.outletAccess(manager, c.staff))
 	for _, path := range []string{
-		"/staff", "/staff/{id}", "/staff/{id}/approve", "/staff/{id}/revoke", "/staff/{id}/delete",
+		"/staff", "/staff/{id}", "/staff/{id}/revoke",
 	} {
+		mux.HandleFunc("POST "+path, c.outletAccess(manager, c.saveStaff))
+	}
+	for _, path := range []string{"/staff/{id}/approve", "/staff/{id}/delete", "/staff/{id}/grants"} {
 		mux.HandleFunc("POST "+path, c.managerOnly(c.saveStaff))
 	}
 }
@@ -74,12 +82,31 @@ func (c *Console) staff(w http.ResponseWriter, r *http.Request, op string) {
 		p.Notice = "Perubahan tersimpan."
 	}
 	ctx := r.Context()
-	all, err := c.Attendance.ListUsers(ctx)
+	cred, _ := c.current(r)
+	s := c.scopeOf(cred)
+	all, err := c.Attendance.ConsoleUsers(ctx)
 	if err != nil {
 		c.serverError(w, r, "load staff", err, p)
 		return
 	}
-	linked, err := c.linkedStaffCredentials(ctx)
+	all = slices.DeleteFunc(all, func(u attendance.User) bool {
+		return !s.visible(u)
+	})
+	grants, err := c.auth.Grants(ctx, "")
+	if err != nil {
+		c.serverError(w, r, "staff grants", err, p)
+		return
+	}
+	byPerson := map[string]map[string]bool{}
+	for _, g := range grants {
+		if byPerson[g.PersonID] == nil {
+			byPerson[g.PersonID] = map[string]bool{}
+		}
+		if g.App == "console" && g.Role == "manager" {
+			byPerson[g.PersonID][g.OutletID] = true
+		}
+	}
+	linked, err := c.linkedStaffCredentials(ctx, all)
 	if err != nil {
 		c.serverError(w, r, "load linked staff credentials", err, p)
 		return
@@ -90,6 +117,8 @@ func (c *Console) staff(w http.ResponseWriter, r *http.Request, op string) {
 		return
 	}
 
+	outlets = s.filter(outlets)
+	p.Outlets = outlets
 	if id := r.PathValue("id"); id != "" {
 		var found *attendance.User
 		for i := range all {
@@ -103,7 +132,20 @@ func (c *Console) staff(w http.ResponseWriter, r *http.Request, op string) {
 			return
 		}
 		u := *found
-		p.StaffUser = buildStaffRow(u, outlets, linked)
+		p.StaffUser = buildStaffRow(u, outlets, linked, byPerson[u.ID])
+		p.Granted = byPerson[u.ID]
+		account := linked[u.ID]
+		live := account.Source == "console" && !account.Disabled
+		p.ReadOnly = cred.Scoped && (u.Role != attendance.RoleStaff || p.Granted != nil || live)
+		p.Shared = cred.Scoped && slices.ContainsFunc(u.OutletIDs, func(id string) bool { return !s.allows(id) })
+		switch {
+		case u.Role == attendance.RoleAdmin:
+			p.GrantBlocked = "Admin sudah punya akses penuh."
+		case u.Status != attendance.StatusActive:
+			p.GrantBlocked = "Aktifkan staf dulu."
+		case live:
+			p.GrantBlocked = "Orang ini memakai akun konsol " + account.Label + "; nonaktifkan dulu di Akses konsol."
+		}
 		selected := make(map[string]bool, len(u.ShiftIDs))
 		for _, sid := range u.ShiftIDs {
 			selected[sid] = true
@@ -124,7 +166,7 @@ func (c *Console) staff(w http.ResponseWriter, r *http.Request, op string) {
 		if status != "" && u.Status != status {
 			continue
 		}
-		rows = append(rows, buildStaffRow(u, outlets, linked))
+		rows = append(rows, buildStaffRow(u, outlets, linked, byPerson[u.ID]))
 	}
 	p.Staff = rows
 	p.StaffTabs = []staffTab{
@@ -132,6 +174,9 @@ func (c *Console) staff(w http.ResponseWriter, r *http.Request, op string) {
 		{Status: attendance.StatusActive, Label: "Aktif", Count: counts[attendance.StatusActive], URL: "/staff?status=ACTIVE", Current: status == attendance.StatusActive},
 		{Status: attendance.StatusDisabled, Label: "Nonaktif", Count: counts[attendance.StatusDisabled], URL: "/staff?status=DISABLED", Current: status == attendance.StatusDisabled},
 		{Status: "", Label: "Semua", Count: len(all), URL: "/staff", Current: status == ""},
+	}
+	if cred.Scoped {
+		p.StaffTabs = p.StaffTabs[1:]
 	}
 	p.ShiftGroups = shiftGroups(outlets, nil)
 	c.render(w, r, http.StatusOK, "staff.html", p)
@@ -143,7 +188,7 @@ func (c *Console) saveStaff(w http.ResponseWriter, r *http.Request, _ string) {
 		return
 	}
 	cred, ok := c.current(r)
-	if !ok || !cred.CanManage {
+	if !ok || (!cred.CanManage && !cred.Scoped) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -157,7 +202,66 @@ func (c *Console) saveStaff(w http.ResponseWriter, r *http.Request, _ string) {
 		okDest = "/staff"
 	}
 	actor := actorFor(cred)
+	if cred.Scoped && id != "" {
+		users, err := c.Attendance.ConsoleUsers(r.Context())
+		if err != nil {
+			http.Error(w, "error", 500)
+			return
+		}
+		s := c.scopeOf(cred)
+		if !slices.ContainsFunc(users, func(u attendance.User) bool { return u.ID == id && s.visible(u) }) {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	if cred.Scoped && id == "" {
+		f := r.PostForm
+		if f.Has("role") && strings.ToUpper(strings.TrimSpace(f.Get("role"))) != attendance.RoleStaff {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		f.Set("role", attendance.RoleStaff)
+		f.Set("status", attendance.StatusActive)
+	}
+	if cred.Scoped {
+		f := r.PostForm
+		if id != "" && (f.Has("role") || f.Has("email")) {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		if f.Has("shift_ids[]") || f.Has("shift_ids") {
+			f.Set("shift_ids_sent", "1")
+		}
+		in := staffUserInput(f, id != "")
+		if id == "" && (in.ShiftIDs == nil || len(*in.ShiftIDs) == 0) {
+			c.redirect(w, r, "/staff?err="+url.QueryEscape("Pilih setidaknya satu shift."))
+			return
+		}
+		if in.ShiftIDs != nil {
+			outlets, err := c.Attendance.ListOutlets(r.Context())
+			if err != nil {
+				http.Error(w, "error", 500)
+				return
+			}
+			allowed := map[string]bool{}
+			for _, o := range c.scopeOf(cred).filter(outlets) {
+				for _, sh := range o.Shifts {
+					allowed[sh.ID] = true
+				}
+			}
+			for _, sid := range *in.ShiftIDs {
+				if !allowed[sid] {
+					http.Error(w, "forbidden", 403)
+					return
+				}
+			}
+		}
+	}
 	if err := c.changeStaff(r, actor, id); err != nil {
+		if errors.Is(err, attendance.ErrStaffScope) {
+			http.Error(w, "forbidden", 403)
+			return
+		}
 		c.redirect(w, r, errDest+"?err="+url.QueryEscape(attendanceMessage(err)))
 		return
 	}
@@ -169,12 +273,19 @@ func (c *Console) changeStaff(r *http.Request, actor, id string) error {
 	ctx := r.Context()
 	f := r.PostForm
 	svc := c.Attendance
+	cred, _ := c.current(r)
 	switch r.Pattern {
+	case "POST /staff/{id}/grants":
+		return c.auth.SetConsoleGrants(ctx, cred.ID, id, f["outlets[]"])
 	case "POST /staff":
 		_, err := svc.CreateUser(ctx, actor, staffUserInput(f, false))
 		return err
 	case "POST /staff/{id}":
-		_, err := svc.UpdateUser(ctx, actor, id, staffUserInput(f, true))
+		in := staffUserInput(f, true)
+		if cred.Scoped {
+			in.ConsoleOutlets = cred.Outlets
+		}
+		_, err := svc.UpdateUser(ctx, actor, id, in)
 		return err
 	case "POST /staff/{id}/approve":
 		u, err := svc.UserByID(ctx, id)
@@ -191,7 +302,7 @@ func (c *Console) changeStaff(r *http.Request, actor, id string) error {
 		if f.Get("confirm") != "yes" {
 			return formError("CONFIRM_REQUIRED")
 		}
-		_, err := svc.RevokeUserAccess(ctx, actor, id)
+		_, err := svc.RevokeOutletStaff(ctx, actor, id, cred.Outlets)
 		return err
 	case "POST /staff/{id}/delete":
 		if f.Get("confirm") != "yes" {
@@ -237,7 +348,7 @@ func trimmedFormValue(f url.Values, key string) *string {
 	return &v
 }
 
-func (c *Console) linkedStaffCredentials(ctx context.Context) (map[string]adminauth.Credential, error) {
+func (c *Console) linkedStaffCredentials(ctx context.Context, users []attendance.User) (map[string]adminauth.Credential, error) {
 	out := map[string]adminauth.Credential{}
 	if c.auth == nil {
 		return out, nil
@@ -246,15 +357,26 @@ func (c *Console) linkedStaffCredentials(ctx context.Context) (map[string]admina
 	if err != nil {
 		return nil, err
 	}
+	byEmail := map[string]string{}
+	for _, u := range users {
+		byEmail[strings.ToLower(u.Email)] = u.ID
+	}
 	for _, cred := range creds {
 		if cred.AttendanceUserID != "" {
 			out[cred.AttendanceUserID] = cred
 		}
 	}
+	for _, cred := range creds {
+		if cred.Source == "console" && !cred.Disabled {
+			if id := byEmail[strings.ToLower(cred.Email)]; id != "" {
+				out[id] = cred
+			}
+		}
+	}
 	return out, nil
 }
 
-func buildStaffRow(u attendance.User, outlets []attendance.Outlet, linked map[string]adminauth.Credential) staffRow {
+func buildStaffRow(u attendance.User, outlets []attendance.Outlet, linked map[string]adminauth.Credential, grants map[string]bool) staffRow {
 	row := staffRow{
 		User:        u,
 		ConsoleRole: "—",
@@ -273,6 +395,17 @@ func buildStaffRow(u attendance.User, outlets []attendance.Outlet, linked map[st
 		row.ConsoleRole = "Manajer"
 	case cred.Source == "console":
 		row.ConsoleRole = "Operator"
+	case len(grants) > 0 && u.Status == attendance.StatusActive:
+		var codes []string
+		for _, o := range outlets {
+			if grants[o.ID] {
+				codes = append(codes, o.Code)
+			}
+		}
+		row.ConsoleRole = "Manajer outlet"
+		if len(codes) > 0 {
+			row.ConsoleRole += " · " + strings.Join(codes, ", ")
+		}
 	}
 	assigned := make(map[string]bool, len(u.ShiftIDs))
 	for _, sid := range u.ShiftIDs {
@@ -280,7 +413,7 @@ func buildStaffRow(u attendance.User, outlets []attendance.Outlet, linked map[st
 	}
 	var outletNames, shiftNames []string
 	for _, o := range outlets {
-		outletUsed := false
+		outletUsed := slices.Contains(u.OutletIDs, o.ID)
 		for _, sh := range o.Shifts {
 			if !assigned[sh.ID] {
 				continue

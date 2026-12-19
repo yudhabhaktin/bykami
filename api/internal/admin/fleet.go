@@ -29,7 +29,7 @@ func (c *Console) ConfigureFleet(f *booths.Fleet, outlets *attendance.Service) {
 	}
 }
 
-func (c *Console) fleetRoutes(m *http.ServeMux) {
+func (c *Console) fleetRoutes(m routeRegistrar) {
 	m.HandleFunc("GET /booth-install", c.staffOnly(c.installPage))
 	m.HandleFunc("GET /booth-install/asset/{name}", c.staffOnly(c.installAsset))
 	m.HandleFunc("POST /booth-install/code", c.managerOnly(c.fleetWrite))

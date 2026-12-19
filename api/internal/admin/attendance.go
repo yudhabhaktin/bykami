@@ -110,7 +110,7 @@ func parseAttendanceFilters(r *http.Request, outlets []attendance.Outlet, users 
 	return f, ""
 }
 
-func (c *Console) attendanceRoutes(mux *http.ServeMux) {
+func (c *Console) attendanceRoutes(mux routeRegistrar) {
 	mux.HandleFunc("GET /attendance", c.managerOnly(c.attendanceLogs))
 	mux.HandleFunc("GET /attendance/export.csv", c.managerOnly(c.attendanceExport))
 	mux.HandleFunc("GET /attendance/{id}/photo", c.managerOnly(c.attendancePhoto))

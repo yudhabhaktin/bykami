@@ -4,10 +4,10 @@
 <h1>Akun saya</h1>
 <div class="card form-panel">
   <h2>{{email .Account.Label}}</h2>
-  <p>Sumber akun · {{if eq .Account.Source "absensi"}}Admin Absensi{{else}}Konsol{{end}}</p>
+  <p>Sumber akun · {{if .Scoped}}Manajer outlet{{range .Outlets}} · {{.Code}} ({{.Name}}){{end}}{{else if eq .Account.Source "absensi"}}Admin Absensi{{else}}Konsol{{end}}</p>
   {{if .Account.ViaAbsensi}}<p>Akses manajer dari Absensi aktif.</p>{{end}}
   <p>Google · {{if .Account.Email}}{{email .Account.Email}}{{if not .Account.GoogleSub}} (belum terhubung){{end}}{{else}}Belum terhubung{{end}}</p>
-  {{if .Account.PasswordEnabled}}
+  {{if and .Account.PasswordEnabled (not .Scoped)}}
     {{if .LoginConfigured}}
       {{if .Account.GoogleSub}}
       <form method="post" action="/akun/google/unlink">

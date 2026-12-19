@@ -22,6 +22,11 @@ func TestAttendanceMessages(t *testing.T) {
 		"CANNOT_DELETE_SELF":    "Tidak dapat menghapus akun sendiri secara permanen.",
 		"USER_HAS_ATTENDANCE":   "Staf memiliki riwayat kehadiran.",
 		"NOT_FOUND":             "Staf tidak ditemukan.",
+		"OUTLET_HAS_APPS":       "Outlet masih memiliki aplikasi terpasang. Nonaktifkan saja.",
+		"OUTLET_HAS_GRANTS":     "Outlet masih memiliki hak akses.",
+		"OUTLET_HAS_ROOMS":      "Outlet masih terhubung ke ruang booking.",
+		"OUTLET_HAS_BOOTHS":     "Outlet masih terhubung ke booth.",
+		"OUTLET_IN_USE":         "Outlet masih dipakai booth/ruangan — nonaktifkan saja.",
 	}
 	for code, want := range cases {
 		if got := attendanceMessage(&attendance.APIError{Code: code}); got != want {

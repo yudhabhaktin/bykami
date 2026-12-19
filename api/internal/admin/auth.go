@@ -157,6 +157,9 @@ func (c *Console) authCallback(w http.ResponseWriter, r *http.Request) {
 				c.authRefused(w, r, reason)
 				return
 			}
+			if cred.Scoped {
+				next = "/bookings"
+			}
 			token, err := c.auth.StartGoogleSession(ctx, cred)
 			if err != nil {
 				c.authRefused(w, r, "session")
@@ -175,7 +178,16 @@ func (c *Console) account(w http.ResponseWriter, r *http.Request, op string) {
 		c.redirect(w, r, "/")
 		return
 	}
-	c.render(w, r, 200, "akun.html", page{Title: "Akun saya", Operator: op, Account: cred, CanManage: cred.CanManage, CSRF: csrfToken(r)})
+	p := page{Title: "Akun saya", Operator: op, Account: cred, CanManage: cred.CanManage, CSRF: csrfToken(r)}
+	if cred.Scoped {
+		outlets, err := c.Attendance.ListOutlets(r.Context())
+		if err != nil {
+			c.serverError(w, r, "account outlets", err, p)
+			return
+		}
+		p.Outlets = c.scopeOf(cred).filter(outlets)
+	}
+	c.render(w, r, 200, "akun.html", p)
 }
 
 func (c *Console) unlink(w http.ResponseWriter, r *http.Request, op string) {

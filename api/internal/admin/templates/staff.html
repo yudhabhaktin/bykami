@@ -67,13 +67,13 @@
       <label>Email Google<input type="email" name="email" required placeholder="nama@gmail.com"></label>
       <label>Nama lengkap<input name="full_name" placeholder="Nama Staf"></label>
       <label>Kode staf (opsional)<input name="employee_code" placeholder="STF-001"></label>
-      <label>Peran
+      {{if not .Scoped}}<label>Peran
         <select name="role">
           <option value="STAFF">Staf</option>
           <option value="ADMIN">Admin</option>
         </select>
         <span class="small muted">Admin = akses manajer penuh di admin.bykami.id (harga, booking, operator) saat login Google konsol diaktifkan.</span>
-      </label>
+      </label>{{end}}
     </div>
     {{template "staff-shift-picker" .}}
     <div class="outlet-actions mt-4">
