@@ -104,10 +104,10 @@ it("renders the Studio header consistent with the footer", () => {
 });
 
 
-it("shows the fifth Photobox room LIGHTING with the four-line copy and a per-person note", () => {
+it("shows the fifth Photobox room Lighting with the four-line copy and a per-person note", () => {
   const main = html.match(/<main\b[^>]*>(.*?)<\/main>/s)![1]!;
   expect(main).toContain('data-offering="photobox-lighting"');
-  expect(main).toMatch(/<li\b[^>]*data-offering="photobox-lighting"[^>]*>(?:(?!<\/li>).)*LIGHTING(?:(?!<\/li>).)*Rp\. 30\.000(?:(?!<\/li>).)*10 menit 1-5 orang(?:(?!<\/li>).)*2 strip print 2R tiap orang/s);
+  expect(main).toMatch(/<li\b[^>]*data-offering="photobox-lighting"[^>]*>(?:(?!<\/li>).)*Lighting(?:(?!<\/li>).)*Rp\. 30\.000(?:(?!<\/li>).)*10 menit 1-5 orang(?:(?!<\/li>).)*2 strip print 2R tiap orang/s);
   expect(main).toContain("Harga photobox berlaku per orang.");
 });
 
