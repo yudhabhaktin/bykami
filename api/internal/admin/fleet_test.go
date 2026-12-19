@@ -2,11 +2,15 @@ package admin_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/bhaktiyudha/bykami/api/internal/admin"
@@ -105,8 +109,90 @@ func TestFleetConsole(t *testing.T) {
 	if !strings.Contains(page(path), cmd) {
 		t.Fatal("missing download link")
 	}
+	wa := "/whatsapp"
+	if !strings.Contains(page(wa), "belum dikonfigurasi") {
+		t.Fatal("missing setup hint")
+	}
+	var state atomic.Int32
+	const qr = "data:image/png;base64,YQ=="
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /session/status":
+			fmt.Fprintf(w, `{"data":{"connected":%t,"loggedIn":%t,"jid":"demo"}}`, state.Load() > 0, state.Load() == 2)
+		case "GET /session/qr":
+			if state.Load() != 1 {
+				t.Error("unexpected QR")
+			}
+			fmt.Fprintf(w, `{"data":{"QRCode":%q}}`, qr)
+		case "POST /session/connect":
+			state.Store(1)
+		case "POST /session/logout":
+			state.Store(0)
+		case "POST /chat/send/text":
+			var msg struct{ Phone, Body string }
+			if json.NewDecoder(r.Body).Decode(&msg) != nil || msg.Phone != "6281234567890" || msg.Body != "Lihat https://gallery.bykami.id/g/contoh" {
+				t.Error("test payload")
+			}
+			if state.Load() != 2 {
+				http.Error(w, "upstream", 503)
+			}
+		default:
+			t.Error("unexpected request")
+		}
+	}))
+	defer server.Close()
+	fleet.Sender = booths.NewWuzAPI(server.URL, "fixture", server.Client())
+	waPosts := []string{wa + "/connect", wa + "/logout", wa + "/template", wa + "/test"}
+	for _, target := range waPosts {
+		if f.post(t, target, url.Values{}, session).Code != 403 {
+			t.Fatal("missing CSRF check", target)
+		}
+	}
+	if !strings.Contains(page(wa), "Mulai sesi") {
+		t.Fatal("start")
+	}
+	post(wa+"/connect", url.Values{}, 303)
+	pairing := f.get(t, wa, session)
+	if pairing.Header().Get("Cache-Control") != "no-store" || pairing.Header().Get("Refresh") == "" || !strings.Contains(pairing.Body.String(), qr) || strings.Contains(pairing.Body.String(), server.URL) {
+		t.Fatal("pairing")
+	}
+	status := f.get(t, wa+"/status", session)
+	if status.Code != 200 || status.Header().Get("Cache-Control") != "no-store" || strings.TrimSpace(status.Body.String()) != `{"configured":true,"connected":true,"loggedIn":false,"jid":"demo"}` {
+		t.Fatal("status")
+	}
+	state.Store(2)
+	if got := page(wa); strings.Contains(got, qr) || !strings.Contains(got, "WhatsApp terhubung") {
+		t.Fatal("logged in")
+	}
+	checkFlash := func(target string, form url.Values, want string) {
+		t.Helper()
+		loc := post(wa+target, form, 303).Header().Get("Location")
+		if !strings.Contains(page(loc), want) {
+			t.Fatal("flash", target)
+		}
+	}
+	checkFlash("/template", url.Values{"body": {"bad"}}, "Sertakan")
+	save := url.Values{"body": {"Lihat {link}"}}
+	post(wa+"/template", save, 403)
+	save.Set("reauth", confirm(wa+"/template", save))
+	checkFlash("/template", save, "Pesan disimpan")
+	checkFlash("/test", url.Values{"phone": {"bad"}}, "tidak valid")
+	number := url.Values{"phone": {"081234567890"}}
+	checkFlash("/test", number, "Pesan uji dikirim")
+	post(wa+"/logout", url.Values{}, 403)
+	post(wa+"/logout", url.Values{"reauth": {confirm(wa+"/logout", url.Values{})}}, 303)
+	if state.Load() != 0 {
+		t.Fatal("logout")
+	}
+	checkFlash("/test", number, "Permintaan gagal")
 	if _, err = f.db.Exec("UPDATE admin_credentials SET can_manage=0"); err != nil {
 		t.Fatal(err)
+	}
+	for _, target := range waPosts {
+		post(target, url.Values{}, 403)
+	}
+	if f.get(t, wa, session).Code != 403 || f.get(t, wa+"/status", session).Code != 403 || strings.Contains(page("/booths"), wa) {
+		t.Fatal("staff WhatsApp access")
 	}
 	if f.get(t, "/outlets", session).Code != 403 {
 		t.Fatal("staff opened outlets")

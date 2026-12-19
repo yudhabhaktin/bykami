@@ -313,6 +313,7 @@ func brandAsset(name, mime string) http.Handler {
 // view: the shared chrome needs the same three fields on every page, and
 // keeping them in separate types means remembering to populate them separately.
 type page struct {
+	WhatsApp  whatsappView
 	Fleet     fleetView
 	Title     string
 	Operator  string
@@ -1124,6 +1125,8 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 		return "stamps", "shell--wide", false
 	case "bookings.html":
 		return "bookings", "shell--wide", false
+	case "whatsapp.html":
+		return "whatsapp", "shell--settings", false
 	case "fleet.html":
 		return "booths", "shell--wide", false
 	case "frames.html":
@@ -1168,6 +1171,11 @@ func (c *Console) render(w http.ResponseWriter, _ *http.Request, status int, nam
 	h.Set("Content-Security-Policy",
 		"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; font-src 'self'; "+
 			"form-action 'self' https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'")
+	if name == "whatsapp.html" && p.WhatsApp.QR != "" {
+		// Only validated raster QR data may be embedded on this page.
+		const policy = "Content-Security-Policy"
+		h.Set(policy, strings.Replace(h.Get(policy), "img-src 'self'", "img-src 'self' data:", 1))
+	}
 	h.Set("Referrer-Policy", "same-origin")
 
 	w.WriteHeader(status)

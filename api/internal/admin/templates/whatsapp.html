@@ -1,0 +1,44 @@
+{{define "whatsapp.html"}}
+{{template "head" .}}
+<header class="page-head"><h1>WhatsApp</h1></header>
+{{template "messages" .}}
+{{$v := .WhatsApp}}
+<section class="card">
+<h2>Sesi WhatsApp</h2>
+{{if not $v.Configured}}
+<p>WhatsApp belum dikonfigurasi. Periksa pengaturan WUZAPI_URL dan WUZAPI_TOKEN di server.</p>
+{{else}}
+{{if $v.Unavailable}}<p class="error">Status layanan tidak dapat diperiksa.</p>
+{{else}}
+<p>Koneksi {{if $v.Connected}}aktif{{else}}terputus{{end}} · {{if $v.LoggedIn}}Sudah masuk{{else}}Belum masuk{{end}}{{if $v.JID}} · JID {{$v.JID}}{{end}}</p>
+{{if not $v.Connected}}
+<form method="post" action="/whatsapp/connect">{{template "fleet-csrf" .}}<button>Mulai sesi</button></form>
+{{else if not $v.LoggedIn}}
+{{if $v.QR}}<p>Pindai kode QR dari menu Perangkat tertaut di WhatsApp.</p>
+<img src="{{$v.QR}}" alt="Kode QR WhatsApp" style="max-width:100%">
+{{else}}<p>Mencoba menyiapkan QR…</p>{{end}}
+<p>Halaman diperbarui setiap 5 detik. Jika sesi berakhir, mulai sesi lagi.</p>
+{{else}}<p class="notice">WhatsApp terhubung.</p>{{end}}
+{{if $v.LoggedIn}}<form method="post" action="/whatsapp/logout">{{template "fleet-csrf" .}}{{template "fleet-password" .}} <button>Keluar</button></form>{{end}}
+{{end}}
+<a href="/whatsapp">Perbarui status</a>
+{{end}}
+</section>
+<section class="card">
+<h2>Pesan pengiriman galeri</h2>
+<form method="post" action="/whatsapp/template">
+{{template "fleet-csrf" .}}
+<label>Isi pesan<textarea style="width:100%" rows="5" name="body" required>{{$v.Body}}</textarea></label>
+<p>Maksimal 1000 karakter. Gunakan <code>{link}</code> untuk tautan galeri.</p>
+{{template "fleet-password" .}} <button>Simpan pesan</button>
+</form>
+</section>
+{{if $v.Configured}}
+<section class="card"><h2>Uji pengiriman</h2>
+<p>Kirim pesan tersimpan dengan tautan contoh.</p>
+<form method="post" action="/whatsapp/test">{{template "fleet-csrf" .}}
+<label>Nomor WhatsApp <input type="tel" name="phone" required></label> <button>Kirim pesan uji</button>
+</form></section>
+{{end}}
+{{template "foot" .}}
+{{end}}
