@@ -13,7 +13,9 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -194,11 +196,11 @@ func run(addr, dsn, otpDelivery, adminPhones, bookingOrigins string, bookingWind
 	// the same way, for the same reason.
 	//
 	// Native enrollment works independently of the legacy secret.
-	releaseKey, err := releases.PublicKey(os.Getenv("BOOTH_RELEASE_PUBKEY"))
+	releaseKey, err := boothPublicKey(os.Getenv("BOOTH_RELEASE_PUBKEY"))
 	if err != nil {
 		return fmt.Errorf("BOOTH_RELEASE_PUBKEY: %w", err)
 	}
-	vendorKey, err := releases.PublicKey(os.Getenv("BOOTH_VENDOR_PUBKEY"))
+	vendorKey, err := boothPublicKey(os.Getenv("BOOTH_VENDOR_PUBKEY"))
 	if err != nil {
 		return fmt.Errorf("BOOTH_VENDOR_PUBKEY: %w", err)
 	}
@@ -450,4 +452,16 @@ type logSender struct{ log *slog.Logger }
 func (s logSender) Send(_ context.Context, e164, code string) error {
 	s.log.Warn("OTP delivery is not configured; code written to log", "phone", e164, "code", code)
 	return nil
+}
+
+func boothPublicKey(value string) (*ecdsa.PublicKey, error) {
+	value = strings.TrimSpace(value)
+	if value != "" && !strings.HasPrefix(value, "-----BEGIN") {
+		raw, err := base64.StdEncoding.DecodeString(value)
+		if err != nil || len(raw) == 0 {
+			return nil, errors.New("expected PEM or base64-encoded PEM")
+		}
+		value = string(raw)
+	}
+	return releases.PublicKey(value)
 }
