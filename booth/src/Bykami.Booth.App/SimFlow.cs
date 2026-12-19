@@ -33,6 +33,9 @@ internal sealed class SimFlow : IAsyncDisposable
     public bool CanPrint => session != null && store.Allowance(session) > Printed;
     public bool Ready => Provider != null && Camera != null && Printer != null;
 
+    public bool Available => Ready && Camera!.Health.State == HealthState.Ok &&
+        Printer!.Health.State == HealthState.Ok && store.Remaining >= Offer.PrintCopies;
+
     private SimFlow(string config, bool dev, DeviceSettings settings, ICamera? camera)
     {
         ConfigRoot = config;
@@ -125,18 +128,30 @@ internal sealed class SimFlow : IAsyncDisposable
 
     public async Task Buy(bool extra = false)
     {
-        if (!Ready) throw new InvalidOperationException();
+        if (!Available || !extra && (Settings.Closed || Settings.Maintenance)) throw new InvalidOperationException();
         if (!extra)
         {
             session = store.Start("sim", Offer, Provider);
             Printed = 0;
         }
-        Charge = await store.CreateAsync(session!, extra ? ExtraPrice : Offer.PriceIdr, Provider!, extra);
+        try { Charge = await store.CreateAsync(session!, extra ? ExtraPrice : Offer.PriceIdr, Provider!, extra); }
+        catch
+        {
+            if (!extra) Finish();
+            throw;
+        }
     }
 
     public const int ExtraPrice = 15000;
     public void Settle() => Provider!.Resolve(Charge!.ExternalId, ChargeState.Settled);
     public Task<Payment> Poll() => store.RefreshAsync(Charge!.Id, Provider!);
+
+    public async Task CancelCharge()
+    {
+        await Provider!.CancelAsync(Charge!.ExternalId, stop.Token);
+        await Poll();
+        if (!Charge.Reprint) Finish();
+    }
 
     public void Audit(string action) => File.AppendAllText(Path.Combine(ConfigRoot, "operator.log"),
         $"{DateTimeOffset.UtcNow:u} {action}\n");
@@ -162,6 +177,7 @@ internal sealed class SimFlow : IAsyncDisposable
         });
         request = new(path, Layout.FourR, 1, cut);
         if (test) Audit("test print");
+        else if (Settings.LogLevel == "Debug") Audit("print submitted");
         await Send(test);
     }
 
@@ -195,6 +211,7 @@ internal sealed class SimFlow : IAsyncDisposable
         }
         catch
         {
+            if (test && ticket != null) await Printer!.CancelAsync(ticket, default);
             if (Job != null) store.Fail(Job, "sim");
             Job = null;
             throw;
@@ -206,13 +223,11 @@ internal sealed class SimFlow : IAsyncDisposable
         await Printer!.CancelAsync(ticket!, default);
         store.Fail(Job!, "cancelled");
         Job = null;
-        if (retry)
-        {
-            Settings.Stall = false;
-            Settings.Save(ConfigRoot);
-            await BindPrinter();
-            await Send(false);
-        }
+        Audit(retry ? "retry" : "cancel");
+        Settings.Stall = false;
+        Settings.Save(ConfigRoot);
+        await BindPrinter();
+        if (retry) await Send(false);
     }
 
     public async Task<string> CaptureAsync(CancellationToken ct)

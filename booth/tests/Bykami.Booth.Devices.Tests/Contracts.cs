@@ -138,6 +138,27 @@ public sealed class HostContract : Contract
     }
 
     [Fact]
+    public async Task CancelAndPreflight()
+    {
+        await using var flow = await App.SimFlow.OpenAsync(Root, true);
+        await flow.Buy();
+        await flow.CancelCharge();
+        Assert.Null(flow.Db.Live);
+        Assert.Equal(ChargeState.Failed, (await flow.Poll()).State);
+        flow.Db.Adjust(-Core.Store.RollSheets, "test");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => flow.Buy());
+        flow.Db.LoadRoll();
+        var camera = Assert.IsAssignableFrom<ISimCamera>(flow.Camera);
+        camera.Disconnect(true);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => flow.Buy());
+        Assert.Null(flow.Db.Live);
+        camera.Disconnect(false);
+        await flow.Print(Imaging.Template.Builtin().First(), [], "asli", false, true);
+        Assert.Equal(Core.Store.RollSheets - 1, flow.Db.Remaining);
+        Assert.Contains("test print", File.ReadAllText(Path.Combine(Root, "operator.log")));
+    }
+
+    [Fact]
     public async Task TwoSessionsUseIngestAndDerive()
     {
         await using var flow = await App.SimFlow.OpenAsync(Root, true);

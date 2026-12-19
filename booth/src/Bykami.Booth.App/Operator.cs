@@ -116,7 +116,7 @@ public partial class BoothWindow
         var panel = new StackPanel();
         Add(Scroll(panel, 1210));
         void Item(UIElement item) => panel.Children.Add(item);
-        void Save() { Settings.Save(flow.ConfigRoot); OperatorPanel(); }
+        void Save() { Settings.Save(flow.ConfigRoot); flow.Audit("settings"); OperatorPanel(); }
         void Media(int change, string reason) { flow.Db.Adjust(change, reason); OperatorPanel(); }
         Item(Btn(Settings.Closed ? "Buka kembali" : "Tutup sementara", () => { Settings.Closed = !Settings.Closed; Save(); }));
         Item(Btn("Muat rol · +700", () => { flow.Db.LoadRoll(); OperatorPanel(); }));
@@ -126,7 +126,7 @@ public partial class BoothWindow
             await flow.Print(frame, [], "asli", false, true);
             OperatorPanel();
             Notice.Text = "Cetak uji selesai.";
-        }), false, flow.Printer != null && flow.Job == null && flow.Db.Remaining > 0));
+        }), false, flow.Printer != null && flow.Job == null && flow.Db.Remaining > 0 && flow.Db.Live == null && !Settings.Stall));
         if (flow.Job != null)
         {
             void Resolve(bool retry) => Run(async () => { await flow.ResolveJob(retry); OperatorPanel(); });

@@ -38,7 +38,8 @@ public partial class BoothWindow : Window
     byte[] pixels = [];
     int Need => frame.Cells.Length;
     DeviceSettings Settings => flow.Settings;
-    Step Home => Settings.Maintenance ? Step.Maintenance : Settings.Closed ? Step.Closed : Step.Attract;
+    Step Home => Settings.Closed ? Step.Closed :
+        Settings.Maintenance || flow.Dev && !flow.Available ? Step.Maintenance : Step.Attract;
     bool Healthy => flow.Camera?.Health.State == HealthState.Ok;
 
     internal BoothWindow(SimFlow flow)
@@ -155,7 +156,7 @@ public partial class BoothWindow : Window
                 Add(new Image { Source = Decode(PngByteQRCodeHelper.GetQRCode(flow.Charge.Qr!, QRCodeGenerator.ECCLevel.M, 10)), Height = 480 });
                 clock = Add(Label(""));
                 Add(Btn("Simulasikan pembayaran", () => { flow.Settle(); settled = true; }, true));
-                Add(Btn("Batal", () => { if (!settled) CancelPay(); }));
+                Add(Btn("Batal", () => { if (!settled) Run(CancelPay); }));
                 break;
             case Step.Session:
                 Heading("Single Session", $"{p.DurationMinutes} menit di depan kamera · maksimal {p.TakeLimit}x take · 1 cetak");
@@ -190,17 +191,21 @@ public partial class BoothWindow : Window
                 Add(Btn("Selesai", () => ShowStep(Home)));
                 break;
             case Step.Closed: Heading("Booth tutup sementara"); break;
-            case Step.Maintenance: Heading("Sebentar, booth sedang diperbarui…"); break;
+            case Step.Maintenance:
+                Heading(Settings.Maintenance ? "Sebentar, booth sedang diperbarui…" :
+                    !Healthy ? "Kamera terputus. Panggil petugas." :
+                    flow.Db.Remaining < p.PrintCopies ? "Kertas habis. Panggil petugas." : "Printer tidak tersedia. Panggil petugas.");
+                break;
             case Step.Operator: OperatorPanel(); break;
         }
     }
 
     void Start() => Run(async () => { await flow.Buy(); ShowStep(Step.Pay); });
     void ShowFrame(Template t) { frame = t; ShowStep(Step.Frame); }
-    void CancelPay()
+    async Task CancelPay()
     {
-        if (flow.Charge!.Reprint) ShowStep(Step.Review);
-        else { flow.Finish(); ShowStep(Home); }
+        await flow.CancelCharge();
+        ShowStep(flow.Charge!.Reprint ? Step.Review : Home);
     }
     void Hand(string text) => Add(Label(text, 102, "Red")).FontFamily = (FontFamily)FindResource("HandFont");
     void Sprig() => Add(new System.Windows.Shapes.Path
@@ -256,7 +261,7 @@ public partial class BoothWindow : Window
         else if (ui.Screen == Step.Pay)
         {
             clock.Text = "Berlaku " + TimeLeft(Math.Max(0, flow.Charge!.Expires - DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
-            if (timeout && !settled) { CancelPay(); return; }
+            if (timeout && !settled) { Run(CancelPay); return; }
             if ((poll += elapsed) < Kiosk.PollMs) return;
             poll = 0;
             Run(async () =>
@@ -269,7 +274,7 @@ public partial class BoothWindow : Window
                 }
                 else if (charge.State != ChargeState.Pending)
                 {
-                    CancelPay();
+                    await CancelPay();
                     Notice.Text = "Waktu pembayaran habis. Silakan mulai lagi.";
                 }
             });
