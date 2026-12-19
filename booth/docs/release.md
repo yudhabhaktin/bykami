@@ -16,6 +16,7 @@ Scope: Stage 6c-1a (signer tool `booth/tools/Bykami.Booth.Sign`, manifest produc
 | `bykami-booth-<v>-win-x64.zip` | `app/` (App, self-contained win-x64, ReadyToRun), `supervisor/` (Supervisor, self-contained win-x64, ReadyToRun), `launcher/` (Launcher, Native AOT) |
 | `bykami-booth-<v>.manifest.json` | Signed manifest JSON (below) |
 | `bykami-booth-<v>.manifest.sig` | Standard base64 text of the 64-byte IEEE-P1363 ECDSA P-256 signature |
+| `bykami-booth-<v>-installer.zip` | The `booth/installer/` bundle for this tag (install-booth.ps1 + helpers, README, kiosk XML); unauthenticated copy served to logged-in admins via `admin.bykami.id` |
 
 The API release poller (`api/internal/releases`) consumes exactly these three asset names and the `booth-v*` tag.
 

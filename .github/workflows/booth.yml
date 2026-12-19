@@ -217,6 +217,40 @@ jobs:
             Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Package installer bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = $env:V
+          $zip = Join-Path $PWD "bykami-booth-$v-installer.zip"
+          if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+          Add-Type -AssemblyName System.IO.Compression
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $dir = Join-Path $PWD 'booth/installer'
+          $entries = [System.Collections.Generic.SortedDictionary[string,string]]::new([System.StringComparer]::Ordinal)
+          foreach ($file in Get-ChildItem -LiteralPath $dir -File -Recurse) {
+            $entry = [System.IO.Path]::GetRelativePath($dir, $file.FullName).Replace('\', '/')
+            $entries.Add($entry, $file.FullName)
+          }
+          if ($entries.Count -eq 0) { throw 'No installer files to package' }
+          $timestamp = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+          $stream = [System.IO.File]::Open($zip, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite)
+          try {
+            $archive = [System.IO.Compression.ZipArchive]::new($stream, [System.IO.Compression.ZipArchiveMode]::Create, $false)
+            try {
+              foreach ($item in $entries.GetEnumerator()) {
+                $entry = $archive.CreateEntry($item.Key, [System.IO.Compression.CompressionLevel]::Optimal)
+                $entry.LastWriteTime = $timestamp
+                $target = $entry.Open()
+                try {
+                  $source = [System.IO.File]::OpenRead($item.Value)
+                  try { $source.CopyTo($target) } finally { $source.Dispose() }
+                } finally { $target.Dispose() }
+              }
+            } finally { $archive.Dispose() }
+          } finally { $stream.Dispose() }
+          Write-Host "Packaged $zip ($((Get-Item -LiteralPath $zip).Length) bytes)"
+
       - name: Publish GitHub release
         shell: pwsh
         env:
@@ -228,6 +262,7 @@ jobs:
             "bykami-booth-$v-win-x64.zip" `
             "bykami-booth-$v.manifest.json" `
             "bykami-booth-$v.manifest.sig" `
+            "bykami-booth-$v-installer.zip" `
             --repo "$env:GITHUB_REPOSITORY" `
             --target "$env:GITHUB_SHA" `
             --title "booth-v$v" `
