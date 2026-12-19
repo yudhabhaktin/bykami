@@ -45,12 +45,11 @@ const groups: { id: string; title: string; icon: GroupIcon; ids: string[] }[] = 
 ];
 
 const specIcons = { Durasi: "clock", Cetak: "printer" } as const;
-
-const byId = new Map(vertical.offerings.map((o) => [o.id, o]));
+const byOfferingId = new Map(vertical.offerings.map((o) => [o.id, o]));
 
 const rowsFor = (ids: string[]) =>
   ids.flatMap((id) => {
-    const o = byId.get(id);
+    const o = byOfferingId.get(id);
     if (!o) return [];
     const priceNum = valueOf(o.priceIDR);
     const price = priceNum === undefined ? undefined : idr.format(priceNum);
@@ -71,8 +70,8 @@ const rowsFor = (ids: string[]) =>
   });
 ---
 
-<section id="harga" class="booth-packages">
-  <svg class="bp-reel" viewBox="0 0 420 150" aria-hidden="true" focusable="false">
+<section id="harga" class="packages">
+  <svg class="bg-reel" viewBox="0 0 420 150" aria-hidden="true" focusable="false">
     <rect x="1" y="1" width="418" height="148" rx="9" />
     <g>
       <rect x="22" y="30" width="84" height="90" rx="3" /><rect x="118" y="30" width="84" height="90" rx="3" /><rect x="214" y="30" width="84" height="90" rx="3" /><rect x="310" y="30" width="84" height="90" rx="3" />
@@ -85,151 +84,83 @@ const rowsFor = (ids: string[]) =>
 
   <h2>Paket photobooth</h2>
 
+  <div class="tabs" aria-label="Jenis paket">
+    {groups.map((g) => (
+      <a id={`tab-${g.id}`} href={`#${g.id}`}><Icon name={g.icon} size={18} />{g.title}</a>
+    ))}
+  </div>
+
   {groups.map((g) => {
     const rows = rowsFor(g.ids);
-    return (
-      rows.length > 0 && (
-        <section class="pkg-group" aria-labelledby={`pkg-${g.id}`}>
-          <h3 id={`pkg-${g.id}`}><Icon name={g.icon} size={20} />{g.title}</h3>
-          <ul>
-            {rows.map((r) => (
-              <li data-offering={r.id}>
-                <strong>{r.name}</strong>
-                {r.blurb && <p class="muted">{r.blurb}</p>}
-                <div class="offer">
-                  {r.price ? <div class="rate">{r.price}</div> : <div class="rate-ask">Harga spesial</div>}
-                  {r.waHref && (
-                    <a class="inquire" href={r.waHref} rel="noopener" aria-label={`Tanya paket ${r.name} via WhatsApp`}>
-                      <Icon name="message-circle" size={16} />Tanya paket
-                    </a>
-                  )}
-                </div>
-                {r.specs.length > 0 && (
-                  <dl>
-                    {r.specs.map((s) => (
-                      <Fragment>
-                        <dt><Icon name={specIcons[s.label as keyof typeof specIcons]} size={15} />{s.label}</dt>
-                        <dd>{s.value}</dd>
-                      </Fragment>
-                    ))}
-                  </dl>
+    return rows.length > 0 && (
+      <section data-group id={g.id}>
+        <h3>{g.title}</h3>
+        <ul>
+          {rows.map((r) => (
+            <li data-offering={r.id}>
+              <strong>{r.name}</strong>
+              {r.blurb && <p>{r.blurb}</p>}
+              <div class="offer">
+                <div class="rate">{r.price ?? "Harga spesial"}</div>
+                {r.waHref && (
+                  <a class="book" href={r.waHref} rel="noopener" aria-label={`Tanya paket ${r.name} via WhatsApp`}>
+                    Tanya paket
+                  </a>
                 )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )
+              </div>
+              {r.specs.length > 0 && (
+                <dl>
+                  {r.specs.map((s) => (
+                    <Fragment>
+                      <dt><Icon name={specIcons[s.label as keyof typeof specIcons]} size={15} />{s.label}</dt>
+                      <dd>{s.value}</dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
     );
   })}
 </section>
 
-<style>
-  #harga { position: relative; isolation: isolate; }
-
-  .bp-reel {
-    position: absolute;
-    z-index: -1;
-    top: -28px;
-    right: 0;
-    width: 360px;
-    max-width: 42%;
-    height: auto;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    color: var(--text);
-    opacity: .16;
-    pointer-events: none;
+<script>
+  const list = document.querySelector<HTMLElement>("#harga .tabs")!;
+  const tabs = Array.from(list.querySelectorAll("a"));
+  const panels = tabs.map(tab => document.querySelector<HTMLElement>(tab.hash)!);
+  function select(index: number) {
+    tabs.forEach((tab, i) => {
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      panels[i]!.hidden = i !== index;
+    });
   }
-
-  .bp-reel * { vector-effect: non-scaling-stroke; }
-
-  .pkg-group { margin-top: 32px; }
-
-  .pkg-group h3 {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 12px;
-    font-size: 22px;
-    font-weight: 600;
-    letter-spacing: -.02em;
-  }
-
-  .pkg-group h3 :global(.ic) { color: var(--accent); flex: none; }
-
-  ul {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-    gap: 16px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  li {
-    display: flex;
-    flex-direction: column;
-    padding: 20px;
-    background: white;
-    border-top: 1px solid var(--line);
-  }
-
-  strong { font-size: 18px; }
-
-  p { margin: 6px 0 20px; font-size: 15px; }
-
-  .offer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px 14px;
-    margin-top: auto;
-  }
-
-  .rate {
-    font-size: 26px;
-    font-weight: 600;
-    letter-spacing: -.04em;
-    color: var(--text);
-  }
-
-  .rate-ask { font-size: 18px; font-weight: 600; }
-
-  .inquire {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    color: var(--accent);
-    font-size: 14px;
-    font-weight: 600;
-    text-decoration: none;
-    transition: color 160ms cubic-bezier(.2, 0, 0, 1);
-  }
-
-  .inquire :global(.ic) { flex: none; }
-  .inquire:hover, .inquire:focus-visible { text-decoration: underline; text-underline-offset: 4px; }
-
-  dl {
-    display: grid;
-    grid-template-columns: auto auto;
-    row-gap: 4px;
-    margin: 0;
-    padding-top: 12px;
-    margin-top: 12px;
-    border-top: 1px solid var(--line);
-    font-size: 15px;
-  }
-
-  dt { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
-  dt :global(.ic) { color: var(--accent); opacity: .9; flex: none; }
-  dd { margin: 0; text-align: right; }
-
-  @media (max-width: 760px) {
-    .bp-reel { display: none; }
-  }
-</style>
+  list.setAttribute("role", "tablist");
+  tabs.forEach((tab, i) => {
+    const panel = panels[i]!;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+    panel.tabIndex = 0;
+    tab.addEventListener("click", event => {
+      event.preventDefault();
+      select(i);
+    });
+    tab.addEventListener("keydown", event => {
+      const keys: Record<string, number> = {
+        ArrowRight: (i + 1) % tabs.length,
+        ArrowLeft: (i + tabs.length - 1) % tabs.length,
+        Home: 0, End: tabs.length - 1, " ": i, Enter: i,
+      };
+      const next = keys[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      select(next);
+      tabs[next]!.focus();
+    });
+  });
+  select(Math.max(0, tabs.findIndex(tab => tab.hash === location.hash)));
+</script>

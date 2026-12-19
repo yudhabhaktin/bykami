@@ -1,5 +1,5 @@
 ---
-import { instagramUrl, tiktokUrl, valueOf, verticals, type Vertical } from "@bykami/content";
+import { instagramUrl, tiktokUrl, verticals, type Vertical } from "@bykami/content";
 import Mark from "./Mark.astro";
 import Icon from "./Icon.astro";
 
@@ -11,8 +11,11 @@ const { vertical } = Astro.props;
 const others = verticals.filter((v) => v.id !== vertical.id);
 const parent = others.find((v) => v.hostname === "bykami.id");
 const rest = others.filter((v) => v !== parent);
-const instagram = vertical.social?.instagram ? valueOf(vertical.social.instagram) : undefined;
-const tiktok = vertical.social?.tiktok ? valueOf(vertical.social.tiktok) : undefined;
+const ig = vertical.social?.instagram;
+const tt = vertical.social?.tiktok;
+/* Only owner-confirmed profiles are presented as official site social links. */
+const instagram = ig && ig.status === "verified" ? ig.value : undefined;
+const tiktok = tt && tt.status === "verified" ? tt.value : undefined;
 ---
 
 <header class="site-header">
