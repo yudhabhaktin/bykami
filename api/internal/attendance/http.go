@@ -555,9 +555,9 @@ func (s *Service) adminDashboard(w http.ResponseWriter, r *http.Request, _ User)
 	s.writeJSON(w, http.StatusOK, d)
 }
 
-func filterFromQuery(r *http.Request) logFilter {
+func filterFromQuery(r *http.Request) LogFilter {
 	q := r.URL.Query()
-	f := logFilter{
+	f := LogFilter{
 		DateFrom: strings.TrimSpace(q.Get("date_from")),
 		DateTo:   strings.TrimSpace(q.Get("date_to")),
 		OutletID: strings.TrimSpace(q.Get("outlet_id")),

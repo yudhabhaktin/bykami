@@ -237,7 +237,7 @@ func csvText(s string) string {
 
 // ExportCSV streams the filtered attendance log as Excel-friendly UTF-8 CSV
 // (with a BOM). It never includes storage paths, hashes, tokens or user agents.
-func (s *Service) ExportCSV(ctx context.Context, f logFilter, w io.Writer) error {
+func (s *Service) ExportCSV(ctx context.Context, f LogFilter, w io.Writer) error {
 	bw := bufio.NewWriter(w)
 	if _, err := bw.WriteString("\ufeff"); err != nil {
 		return err

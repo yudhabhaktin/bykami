@@ -1,0 +1,98 @@
+{{define "attendance.html"}}
+{{template "head" .}}
+{{template "absensi-subnav" .}}
+<header class="page-head">
+  <h1>Kehadiran</h1>
+  <p class="page-lede">Log absensi staf, foto, dan ekspor CSV. Hanya baca.</p>
+</header>
+{{template "messages" .}}
+
+<section class="attendance-section" aria-labelledby="attendance-today-heading">
+  <div class="section-head"><h2 id="attendance-today-heading">Hari ini</h2></div>
+  {{if .AttendanceToday.Outlets}}
+  <div class="attendance-today">
+    {{range .AttendanceToday.Outlets}}
+    <article class="card attendance-today-card">
+      <h3>{{.Name}} <span class="small muted">{{.Code}}</span></h3>
+      <p class="small muted">{{.AttendanceDate}} · {{if .PastGrace}}Lewat toleransi{{else}}Masih dalam toleransi{{end}}</p>
+      <div class="attendance-today-stats">
+        <span class="state on">Tepat waktu {{.PresentOnTime}}</span>
+        <span class="state warn">Terlambat {{.Late}}</span>
+        <span class="state off">Belum absen {{.NotCheckedIn}}</span>
+        <span class="state off">Total staf {{.TotalAssigned}}</span>
+      </div>
+      {{if .Missing}}
+      <p class="small muted">Belum absen setelah toleransi:</p>
+      <ul class="attendance-missing">
+        {{range .Missing}}<li>{{if .FullName}}{{.FullName}}{{else}}{{.Email}}{{end}} <span class="small muted">{{.Email}}</span></li>{{end}}
+      </ul>
+      {{end}}
+    </article>
+    {{end}}
+  </div>
+  {{else}}
+  <p class="card small muted">Belum ada outlet aktif untuk hari ini.</p>
+  {{end}}
+</section>
+
+<form class="card attendance-filter" method="get" action="/attendance" aria-label="Filter kehadiran">
+  <div class="attendance-filter-grid">
+    <label>Tanggal
+      <input type="date" name="date" value="{{.AttendanceDate}}">
+    </label>
+    <label>Outlet
+      <select name="outlet">
+        <option value="">Semua outlet</option>
+        {{range .Outlets}}<option value="{{.ID}}"{{if eq .ID $.AttendanceOutlet}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+    </label>
+    <label>Staf
+      <select name="user">
+        <option value="">Semua staf</option>
+        {{range .AttendanceUsers}}<option value="{{.ID}}"{{if eq .ID $.AttendanceUser}} selected{{end}}>{{if .FullName}}{{.FullName}}{{else}}{{.Email}}{{end}}</option>{{end}}
+      </select>
+    </label>
+  </div>
+  <div class="attendance-filter-actions">
+    <button type="submit">Terapkan</button>
+    <a class="button secondary" href="/attendance">Reset</a>
+    <a class="button secondary" href="{{.AttendanceExportURL}}">Ekspor CSV</a>
+  </div>
+</form>
+
+{{if not .Error}}
+<p class="small muted">Menampilkan {{len .AttendanceLogs}} dari {{.AttendanceTotal}} catatan.</p>
+{{end}}
+
+<div class="scroll-x record-wrap">
+<table class="data-table data-table--records">
+  <thead><tr><th>Tanggal</th><th>Staf</th><th>Outlet</th><th>Shift</th><th>Waktu (lokal)</th><th>Status</th><th>Telat</th><th>Jarak / akurasi</th><th>Tanda</th><th>Foto</th></tr></thead>
+  <tbody>
+  {{range .AttendanceLogs}}
+    <tr>
+      <td data-label="Tanggal">{{.AttendanceDate}}</td>
+      <td class="cell-primary" data-label="Staf">{{if .StaffName}}{{.StaffName}}{{else}}{{.Email}}{{end}}{{if .EmployeeCode}} <span class="small muted">{{.EmployeeCode}}</span>{{end}}</td>
+      <td data-label="Outlet">{{.OutletName}} <span class="small muted">{{.OutletCode}}</span></td>
+      <td data-label="Shift">{{if .ShiftLabel}}{{.ShiftLabel}}{{else}}—{{end}}</td>
+      <td data-label="Waktu (lokal)">{{.LocalTimeDisplay}}</td>
+      <td data-label="Status">{{if eq .CheckType "CHECK_OUT"}}<span class="state off">Check-out</span>{{else if .IsLate}}<span class="state warn">Terlambat</span>{{else}}<span class="state on">Tepat waktu</span>{{end}}</td>
+      <td data-label="Telat">{{if .IsLate}}{{.LateMinutes}} mnt{{else}}—{{end}}</td>
+      <td data-label="Jarak / akurasi">{{printf "%.1f" .DistanceMeters}} m / ±{{printf "%.1f" .GPSAccuracyMeters}} m</td>
+      <td data-label="Tanda">{{if .HasFlags}}{{range .Flags}}<span class="state warn">{{.}}</span> {{end}}{{else}}—{{end}}</td>
+      <td data-label="Foto">{{if eq .PhotoStatus "AVAILABLE"}}<a class="attendance-photo-link" href="/attendance/{{.ID}}/photo">Lihat foto</a>{{else}}<span class="state off">Kedaluwarsa</span>{{end}}</td>
+    </tr>
+  {{else}}
+    <tr><td colspan="10">Tidak ada data kehadiran untuk filter ini.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+
+{{if or .AttendanceHasPrev .AttendanceHasNext}}
+<div class="attendance-filter-actions">
+  {{if .AttendanceHasPrev}}<a class="button secondary" href="{{.AttendancePrevURL}}">Sebelumnya</a>{{end}}
+  {{if .AttendanceHasNext}}<a class="button secondary" href="{{.AttendanceNextURL}}">Berikutnya</a>{{end}}
+</div>
+{{end}}
+{{template "foot" .}}
+{{end}}

@@ -451,6 +451,22 @@ func (s *Service) GetPhoto(ctx context.Context, requester User, logID string) ([
 	if requester.ID != rec.UserID && !requester.IsAdmin() {
 		return nil, "", errForbidden
 	}
+	return s.readPhoto(ctx, rec)
+}
+
+// GetPhotoForAdmin streams a stored photo for the manager-only console. The
+// console checks the manager session before calling; this method only enforces
+// the photo lifecycle rules (tombstone, expiry, backend) and never accepts a
+// storage key from the caller.
+func (s *Service) GetPhotoForAdmin(ctx context.Context, logID string) ([]byte, string, error) {
+	rec, err := s.logByID(ctx, logID)
+	if err != nil {
+		return nil, "", err
+	}
+	return s.readPhoto(ctx, rec)
+}
+
+func (s *Service) readPhoto(ctx context.Context, rec logRecord) ([]byte, string, error) {
 	if rec.PhotoStatus == PhotoDeleted || rec.PhotoStorageKey == "" {
 		return nil, "", errPhotoExpired
 	}
@@ -463,6 +479,9 @@ func (s *Service) GetPhoto(ctx context.Context, requester User, logID string) ([
 	// (or let cleanup purge) a key against a backend that does not own it.
 	if rec.PhotoStorage != "" && rec.PhotoStorage != s.storageDriver {
 		return nil, "", apiErr(404, "PHOTO_NOT_FOUND", "The photo is stored on a different storage backend than the one configured now.")
+	}
+	if s.store == nil {
+		return nil, "", errPhotoExpired
 	}
 	data, err := s.store.Get(ctx, rec.PhotoStorageKey)
 	if errors.Is(err, ErrNotFound) {

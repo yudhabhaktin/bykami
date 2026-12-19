@@ -1,0 +1,22 @@
+{{define "attendance-photo.html"}}
+{{template "head" .}}
+{{template "absensi-subnav" .}}
+<header class="page-head">
+  <h1>Foto Kehadiran</h1>
+  <p class="page-lede">Foto absensi hanya tersedia selama 7 hari.</p>
+</header>
+{{template "messages" .}}
+<div class="card outlet-panel">
+  {{with .AttendancePhoto}}
+  <div class="attendance-photo-meta">
+    <span class="small muted">Staf</span>
+    <strong>{{if .StaffName}}{{.StaffName}}{{else}}{{.Email}}{{end}}{{if .EmployeeCode}} ({{.EmployeeCode}}){{end}}</strong>
+    <span class="small muted">Waktu</span>
+    <span>{{.LocalTimeDisplay}} · {{.OutletName}}</span>
+    {{if $.AttendancePhotoExpiry}}<span class="small muted">Batas retensi</span><span>{{$.AttendancePhotoExpiry}}</span>{{end}}
+  </div>
+  {{end}}
+  <p><a class="button secondary" href="{{.AttendanceBackURL}}">Kembali ke Kehadiran</a></p>
+</div>
+{{template "foot" .}}
+{{end}}
