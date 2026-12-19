@@ -5,6 +5,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Bykami.Booth.Devices.Windows/*.cs" Link="Windows/%(Filename)%(Extension)" />
     <Compile Include="../../src/Bykami.Booth.App/SimFlow.cs" Link="SimFlow.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
