@@ -18,6 +18,15 @@ public sealed class Catalog(IEnumerable<Package> packages)
         p.Validate();
         return p.Id;
     });
+    public static Catalog Embedded()
+    {
+        using var stream = typeof(Catalog).Assembly.GetManifestResourceStream("catalog/packages.json")!;
+        return new(System.Text.Json.JsonSerializer.Deserialize<Package[]>(stream, new System.Text.Json.JsonSerializerOptions
+        {
+            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower
+        })!);
+    }
+
     public Package Only => items.Values.Single();
     public Package Get(string id) => items[id];
 }

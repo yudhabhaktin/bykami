@@ -1,0 +1,109 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+  <Color x:Key="Ink">#1a1a1a</Color>
+  <SolidColorBrush x:Key="InkBrush" Color="{StaticResource Ink}"/>
+  <Color x:Key="Cream">#f6efe3</Color>
+  <SolidColorBrush x:Key="CreamBrush" Color="{StaticResource Cream}"/>
+  <Color x:Key="Red">#be3a31</Color>
+  <SolidColorBrush x:Key="RedBrush" Color="{StaticResource Red}"/>
+  <Color x:Key="Green">#1e7a55</Color>
+  <SolidColorBrush x:Key="GreenBrush" Color="{StaticResource Green}"/>
+  <Color x:Key="Pink">#f3c9c3</Color>
+  <SolidColorBrush x:Key="PinkBrush" Color="{StaticResource Pink}"/>
+  <Color x:Key="Yellow">#e7b23f</Color>
+  <SolidColorBrush x:Key="YellowBrush" Color="{StaticResource Yellow}"/>
+  <Color x:Key="Surface">#fffcf7</Color>
+  <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource Surface}"/>
+  <Color x:Key="Muted">#6b6257</Color>
+  <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource Muted}"/>
+  <Color x:Key="Accent2">#dcebe1</Color>
+  <SolidColorBrush x:Key="Accent2Brush" Color="{StaticResource Accent2}"/>
+  <Thickness x:Key="Stroke">2</Thickness>
+  <Thickness x:Key="StrokeThick">3</Thickness>
+  <CornerRadius x:Key="RadiusXs">8</CornerRadius>
+  <CornerRadius x:Key="RadiusSm">12</CornerRadius>
+  <CornerRadius x:Key="RadiusMd">16</CornerRadius>
+  <CornerRadius x:Key="RadiusLg">24</CornerRadius>
+  <CornerRadius x:Key="RadiusXl">32</CornerRadius>
+  <CornerRadius x:Key="RadiusBtn">20</CornerRadius>
+  <CornerRadius x:Key="RadiusImg">18</CornerRadius>
+  <sys:Double x:Key="S1">4</sys:Double>
+  <Thickness x:Key="PadS1">4</Thickness>
+  <sys:Double x:Key="S2">8</sys:Double>
+  <Thickness x:Key="PadS2">8</Thickness>
+  <sys:Double x:Key="S3">12</sys:Double>
+  <Thickness x:Key="PadS3">12</Thickness>
+  <sys:Double x:Key="S4">16</sys:Double>
+  <Thickness x:Key="PadS4">16</Thickness>
+  <sys:Double x:Key="S5">24</sys:Double>
+  <Thickness x:Key="PadS5">24</Thickness>
+  <sys:Double x:Key="S6">32</sys:Double>
+  <Thickness x:Key="PadS6">32</Thickness>
+  <sys:Double x:Key="S7">48</sys:Double>
+  <Thickness x:Key="PadS7">48</Thickness>
+  <sys:Double x:Key="S8">64</sys:Double>
+  <Thickness x:Key="PadS8">64</Thickness>
+  <sys:Double x:Key="Tap">64</sys:Double>
+  <sys:Double x:Key="ShadowOffset">4</sys:Double>
+  <sys:Double x:Key="ShadowOffsetLg">6</sys:Double>
+  <KeySpline x:Key="EaseOut">0.22,1 0.36,1</KeySpline>
+  <FontFamily x:Key="UiFont">Pretendard, Plus Jakarta Sans, Manrope, Inter, Segoe UI</FontFamily>
+  <FontFamily x:Key="HandFont">Segoe Script</FontFamily>
+  <Style x:Key="TextDisplay" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="40"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="TextAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="TextHeading" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="28"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="TextAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="TextBody" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="18"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+    <Setter Property="TextAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="TextCaption" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+    <Setter Property="TextAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="ButtonPrimary" TargetType="Button">
+    <Setter Property="MinWidth" Value="{StaticResource Tap}"/>
+    <Setter Property="MinHeight" Value="{StaticResource Tap}"/>
+    <Setter Property="Foreground" Value="{StaticResource CreamBrush}"/>
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+    <Setter Property="FontSize" Value="18"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border x:Name="HardShadow" Background="{StaticResource InkBrush}" CornerRadius="{StaticResource RadiusBtn}">
+              <Border.RenderTransform><TranslateTransform X="4" Y="4"/></Border.RenderTransform>
+            </Border>
+            <Border x:Name="Face" Background="{StaticResource RedBrush}" BorderBrush="{StaticResource InkBrush}"
+                    BorderThickness="{StaticResource Stroke}" CornerRadius="{StaticResource RadiusBtn}" Padding="24,12">
+
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Face" Property="RenderTransform">
+                <Setter.Value><TranslateTransform X="4" Y="4"/></Setter.Value>
+              </Setter>
+              <Setter TargetName="HardShadow" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Face" Property="Background" Value="{StaticResource SurfaceBrush}"/>
+              <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+              <Setter TargetName="HardShadow" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

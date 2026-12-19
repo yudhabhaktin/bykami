@@ -94,3 +94,15 @@ public sealed class PrinterContract : Contract
         Assert.Equal(PrintState.Gone, (await printer.PollAsync(ticket with { JobId = 99 }, Token)).State);
     }
 }
+
+public sealed class HostContract : Contract
+{
+    [Fact]
+    public async Task TwoSessionsUseIngestAndDerive()
+    {
+        await using var flow = await App.SimFlow.OpenAsync(Root);
+        await flow.SelfTestAsync();
+        await flow.SelfTestAsync();
+        Assert.Empty(Directory.GetFiles(Path.Combine(Root, "hot")));
+    }
+}

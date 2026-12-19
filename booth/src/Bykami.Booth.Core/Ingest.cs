@@ -6,6 +6,7 @@ public sealed class Ingest(Store db, string root, string? hotFolder = null)
     private readonly Dictionary<string, (long Size, DateTimeOffset Since)> seen = new();
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(500);
     public event Action<Exception>? Error;
+    public event Action<string, Photo>? Landed;
     public async Task RunAsync(CancellationToken ct)
     {
         Recover();
@@ -85,7 +86,10 @@ public sealed class Ingest(Store db, string root, string? hotFolder = null)
             path = Path.Combine(root, dir, $"{captured}-{hash[..12]}{file.Extension}");
             File.Move(file.FullName, path);
         }
-        return db.Record(new(session, hash, Path.GetRelativePath(root, path).Replace('\\', '/'), size, width, height, captured));
+        var photo = new Photo(session, hash, Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/'), size, width, height, captured);
+        if (!db.Record(photo)) return false;
+        if (!recovering) Landed?.Invoke(file.Name, photo);
+        return true;
     }
 
     // Read the JPEG frame header only. Skip EXIF and other length-prefixed segments.
