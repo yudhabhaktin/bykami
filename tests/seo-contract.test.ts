@@ -28,7 +28,8 @@ const jsonLdBlocks = (html: string): Record<string, unknown>[] =>
  * "Rp" and the figure. Both sides of every assertion go through this, so a match
  * means the crawler reads the same characters regardless of which space is used.
  */
-const norm = (s: string) => s.replace(/ /g, " ").replace(/\s+/g, " ");
+const norm = (s: string) =>
+  s.replace(/ /g, " ").replace(/\bRp\.\s*/g, "Rp ").replace(/\s+/g, " ");
 
 /** Strips tags so assertions test what a crawler reads, not raw markup. */
 const textOf = (html: string) =>

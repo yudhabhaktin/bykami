@@ -7,11 +7,10 @@ const { vertical } = Astro.props;
 const whatsapp = vertical.nap && valueOf(vertical.nap.whatsapp);
 
 // Match shared PriceList formatting and fallback descriptions.
-const idr = new Intl.NumberFormat("id-ID", {
-  style: "currency",
-  currency: "IDR",
-  maximumFractionDigits: 0,
-});
+const idr = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
+function rupiah(n: number): string {
+  return "Rp. " + idr.format(n);
+}
 
 function roleFor(max: number): string {
   if (max <= 1) return "Untuk sendiri";
@@ -47,8 +46,12 @@ const rows = vertical.offerings
       line: o.serviceLine,
       name: o.name,
       blurb,
-      price: price === undefined ? null : idr.format(price),
+      price: price === undefined ? null : rupiah(price),
       specs,
+      shortName: o.serviceLine === "photobox" ? o.name.replace(/^Photobox\s+/i, "") : o.name,
+      duration,
+      headMin: heads?.min,
+      headMax: heads?.max,
     };
   });
 
@@ -84,25 +87,37 @@ const specIcons = { Durasi: "clock", Kapasitas: "users", Cetak: "printer" } as c
       {(g.id === "self-photo" ? ["Basic", "Motif"] : [""]).map(kind => (
         <Fragment>
           {kind && <h4>{kind}</h4>}
+          {g.id === "photobox" && <p class="package-note">Harga photobox berlaku per orang.</p>}
           <ul>
             {rows.filter(r => g.lines.includes(r.line ?? "") &&
               (!kind || r.id.startsWith("motif-") === (kind === "Motif"))).map(r => (
-              <li data-offering={r.id}>
-                <strong>{r.name}</strong>
-                <p>{r.blurb}</p>
-                {g.id === "outdoor" ? (
-                  <a class="quote" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Halo, boleh tanya harga " + r.name + "?")}`}><Icon name="message-circle" size={16} />Tanya harga via WhatsApp</a>
+              <li data-offering={r.id} class={r.line === "photobox" ? "photobox-card" : undefined}>
+                <strong>{r.line === "photobox" && <span class="sr-only">Photobox </span>}{r.shortName}</strong>
+                {r.line === "photobox" ? (
+                  <Fragment>
+                    <p class="photobox-price">{r.price}</p>
+                    <p class="photobox-spec">{r.duration} menit {r.headMin}-{r.headMax} orang</p>
+                    <p class="photobox-desc">{r.blurb}</p>
+                    <a class="book photobox-book" href="/booking">Pilih jadwal</a>
+                  </Fragment>
                 ) : (
-                  <div class="offer">
-                    <div class="rate">{r.price}<small>
-                      {g.id === "photobox" || r.id === "pas-foto" ? " per orang" : g.id === "pas-foto" ? " per 2 orang" : ""}
-                    </small></div>
-                    <a class="book" href="/booking">Pilih jadwal</a>
-                  </div>
+                  <Fragment>
+                    <p>{r.blurb}</p>
+                    {g.id === "outdoor" ? (
+                      <a class="quote" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Halo, boleh tanya harga " + r.name + "?")}`}><Icon name="message-circle" size={16} />Tanya harga via WhatsApp</a>
+                    ) : (
+                      <div class="offer">
+                        <div class="rate">{r.price}<small>
+                          {g.id === "photobox" || r.id === "pas-foto" ? " per orang" : g.id === "pas-foto" ? " per 2 orang" : ""}
+                        </small></div>
+                        <a class="book" href="/booking">Pilih jadwal</a>
+                      </div>
+                    )}
+                    {!!r.specs.length && <dl>{r.specs.map(s => (
+                      <Fragment><dt><Icon name={specIcons[s.label as keyof typeof specIcons]} size={15} />{s.label}</dt><dd>{s.value}</dd></Fragment>
+                    ))}</dl>}
+                  </Fragment>
                 )}
-                {!!r.specs.length && <dl>{r.specs.map(s => (
-                  <Fragment><dt><Icon name={specIcons[s.label as keyof typeof specIcons]} size={15} />{s.label}</dt><dd>{s.value}</dd></Fragment>
-                ))}</dl>}
               </li>
             ))}
           </ul>

@@ -400,6 +400,20 @@ body:has(.marketing-home) :focus-visible {
   transition: background-color 160ms cubic-bezier(.2, 0, 0, 1), transform 80ms cubic-bezier(.2, 0, 0, 1);
 }
 
+.marketing-home .packages .photobox-card .photobox-price {
+  margin: 4px 0 2px;
+  color: var(--text);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums;
+}
+.marketing-home .packages .photobox-card .photobox-spec,
+.marketing-home .packages .photobox-card .photobox-desc { margin: 2px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.marketing-home .packages .photobox-card .photobox-book { align-self: flex-start; margin-top: 16px; }
+.marketing-home .packages .package-note { margin: -6px 0 14px; color: var(--muted); font-size: 14px; }
+
 .marketing-home .packages .book:hover { background: var(--accent-hover); }
 .marketing-home .packages .book:active { transform: translateY(1px); }
 .marketing-home .packages small { font-size: 14px; letter-spacing: normal; font-weight: 400; }
@@ -453,4 +467,16 @@ body:has(.marketing-home) :focus-visible {
 @media (max-width: 450px) {
   .marketing-home .actions { font-size: 14px; gap: 12px; letter-spacing: -.04em; }
   .marketing-home .actions a:first-child { padding-inline: 16px; }
+}
+
+.marketing-home .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

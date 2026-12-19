@@ -23,6 +23,21 @@ type Event struct {
 	EndsAt      time.Time
 }
 
+// EventState is what the owner's calendar says about one mirrored event.
+type EventState struct {
+	Status   string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
+// EventReader is optional on Calendar. A provider that can read one event by id
+// (Google can) lets the worker notice that the owner deleted or dragged a
+// mirrored booking event; a provider that cannot (the availability-only fakes)
+// keeps its old behavior.
+type EventReader interface {
+	GetEvent(ctx context.Context, calendarID, eventID string) (EventState, error)
+}
+
 // Calendar is the owner's calendar, as much of it as booking needs.
 //
 // An interface, and one owning its own types, for the reason identity.Sender is:
@@ -48,10 +63,10 @@ type Principal interface {
 }
 
 const (
-	// DefaultInterval is how often the owner's calendar is re-read. A slot the
-	// owner blocks by hand is offered for up to this long afterwards, which is why
-	// it is minutes and not hours — and why Book re-checks before writing.
-	DefaultInterval = 5 * time.Minute
+	// DefaultInterval is how often the owner's calendar is re-read. One minute
+	// keeps a hand-blocked slot or a deletion visible promptly, while booking and
+	// cancellation writes are nudged immediately instead of waiting for this tick.
+	DefaultInterval = time.Minute
 	// How many bookings to mirror per pass. Bounded so a backlog cannot turn one
 	// tick into hundreds of API calls on a 2 vCPU box.
 	mirrorLimit = 25
@@ -71,6 +86,12 @@ type Worker struct {
 	// location is put on every event, so the owner's calendar entry is something
 	// they can navigate from.
 	location string
+
+	// nudge wakes Run for a booking or mapping that just committed. Capacity one:
+	// several changes in one burst coalesce into one extra pass.
+	nudge chan struct{}
+	// sem serializes passes between the Run goroutine and a console SyncNow.
+	sem chan struct{}
 }
 
 // NewWorker returns nil when there is no calendar to talk to.
@@ -85,7 +106,11 @@ func NewWorker(d *Desk, cal Calendar, log *slog.Logger, interval time.Duration, 
 	if interval <= 0 {
 		interval = DefaultInterval
 	}
-	return &Worker{desk: d, cal: cal, log: log, interval: interval, location: location}
+	return &Worker{
+		desk: d, cal: cal, log: log, interval: interval, location: location,
+		nudge: make(chan struct{}, 1),
+		sem:   make(chan struct{}, 1),
+	}
 }
 
 // ServiceAccount is the address the studio's calendars must be shared with, or
@@ -113,6 +138,49 @@ func (w *Worker) SyncNow(ctx context.Context, within time.Duration) error {
 	return w.Sync(ctx)
 }
 
+// Nudge asks the run loop for an immediate pass. Non-blocking so an HTTP
+// handler never waits on the calendar worker; several nudges during one pass
+// collapse into one follow-up pass.
+func (w *Worker) Nudge() {
+	if w == nil || w.nudge == nil {
+		return
+	}
+	select {
+	case w.nudge <- struct{}{}:
+	default:
+	}
+}
+
+// VerifyCalendar proves the service account can both read and write a calendar
+// before the console saves it as a room's mapping. It runs a FreeBusy read and
+// inserts then deletes a harmless far-future probe event; a shared-with-writer
+// calendar passes, an unshared one fails at the first step.
+func (w *Worker) VerifyCalendar(ctx context.Context, calendarID string) error {
+	if w == nil || w.cal == nil {
+		return errors.New("booking: no calendar configured")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	now := time.Now().UTC().Truncate(time.Second)
+	if _, err := w.cal.FreeBusy(ctx, calendarID, now, now.Add(time.Minute)); err != nil {
+		return fmt.Errorf("baca kalender: %w", err)
+	}
+	probeAt := now.AddDate(1, 0, 0)
+	id, err := w.cal.Insert(ctx, calendarID, Event{
+		Summary:     "[by KAMI] Verifikasi akses kalender",
+		Description: "Event sementara dari konsol by KAMI; boleh dihapus.",
+		StartsAt:    probeAt,
+		EndsAt:      probeAt.Add(5 * time.Minute),
+	})
+	if err != nil {
+		return fmt.Errorf("tulis kalender: %w", err)
+	}
+	if err := w.cal.Delete(ctx, calendarID, id); err != nil {
+		return fmt.Errorf("hapus event verifikasi: %w", err)
+	}
+	return nil
+}
+
 // Run syncs until the context is cancelled.
 func (w *Worker) Run(ctx context.Context) {
 	// Once at startup, so a box that has just come up is not serving a stale
@@ -127,6 +195,10 @@ func (w *Worker) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-w.nudge:
+			if err := w.Sync(ctx); err != nil {
+				w.log.Warn("booking: calendar sync", "err", err)
+			}
 		case <-t.C:
 			if err := w.Sync(ctx); err != nil {
 				w.log.Warn("booking: calendar sync", "err", err)
@@ -143,10 +215,30 @@ func (w *Worker) Run(ctx context.Context) {
 // An error comes back only when the database itself could not be read, which is
 // not a condition retrying helps.
 func (w *Worker) Sync(ctx context.Context) error {
+	if w.sem != nil {
+		select {
+		case w.sem <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		defer func() { <-w.sem }()
+	}
+	return w.syncPass(ctx)
+}
+
+func (w *Worker) syncPass(ctx context.Context) error {
 	resources, err := w.desk.CalendarResources(ctx)
 	if err != nil {
 		return err
 	}
+
+	// Write our changes to Google before reading busy ranges back. A cancelled
+	// booking's event is deleted first so the FreeBusy poll below no longer sees
+	// it, and a new booking's event is inserted first so the cached ranges match
+	// what the room calendar actually holds. The earlier order left a cancelled
+	// booking blocking its slot until the next minute's poll.
+	w.withdraw(ctx)
+	w.mirror(ctx)
 
 	now := w.desk.now().UTC()
 	// An hour behind, so a session running right now still reads as busy.
@@ -173,8 +265,7 @@ func (w *Worker) Sync(ctx context.Context) error {
 		}
 	}
 
-	w.mirror(ctx)
-	w.withdraw(ctx)
+	w.reconcileAdminChanges(ctx)
 	return nil
 }
 
@@ -217,11 +308,22 @@ func (w *Worker) mirror(ctx context.Context) {
 			w.log.Warn("booking: write calendar", "booking", b.ID, "err", err)
 			continue
 		}
-		if err := w.desk.AttachEvent(ctx, b.ID, id); err != nil {
+		if err := w.desk.AttachEvent(ctx, b.ID, resource.GoogleCalendarID, id); err != nil {
 			// Losing the id after the event was created means the next pass writes
 			// a duplicate. Logged at error because that is an operator-visible mess
-			// in the calendar they work from.
+			// in the calendar they work from. The old event stays in place because
+			// the database still points at it.
 			w.log.Error("booking: attach event", "booking", b.ID, "event", id, "err", err)
+			continue
+		}
+		// A room re-pointed to a dedicated calendar leaves its old event on the
+		// old calendar. The new event is recorded first, then the old copy is
+		// removed; a missing old event is fine.
+		if b.GCalEventID != "" && b.GCalCalendarID != "" && b.GCalCalendarID != resource.GoogleCalendarID {
+			if err := w.cal.Delete(ctx, b.GCalCalendarID, b.GCalEventID); err != nil && !errors.Is(err, ErrEventGone) {
+				w.log.Warn("booking: remove event from old calendar", "booking", b.ID,
+					"calendar", b.GCalCalendarID, "err", err)
+			}
 		}
 	}
 }
@@ -240,7 +342,11 @@ func (w *Worker) withdraw(ctx context.Context) {
 			w.log.Error("booking: withdraw", "booking", b.ID, "err", err)
 			continue
 		}
-		err = w.cal.Delete(ctx, resource.GoogleCalendarID, b.GCalEventID)
+		calendarID := b.GCalCalendarID
+		if calendarID == "" {
+			calendarID = resource.GoogleCalendarID
+		}
+		err = w.cal.Delete(ctx, calendarID, b.GCalEventID)
 		if err != nil && !errors.Is(err, ErrEventGone) {
 			w.log.Warn("booking: delete event", "booking", b.ID, "err", err)
 			continue
@@ -249,6 +355,76 @@ func (w *Worker) withdraw(ctx context.Context) {
 		// state this was trying to reach.
 		if err := w.desk.ForgetEvent(ctx, b.ID); err != nil {
 			w.log.Error("booking: forget event", "booking", b.ID, "err", err)
+		}
+	}
+}
+
+// reconcileAdminChanges follows the owner's Google Calendar edits for mirrored
+// customer bookings: the admin works from Google, so deleting a booking event
+// there cancels the booking and frees the slot, and moving it reschedules the
+// booking as long as the new time fits the booking grid and the room.
+//
+// Only events created by this app are inspected — they are identified by the
+// stored gcal_event_id. FreeBusy still carries manual blocks; their deletion
+// needs no reconciliation because ReplaceBusy already replaces the cache.
+func (w *Worker) reconcileAdminChanges(ctx context.Context) {
+	reader, ok := w.cal.(EventReader)
+	if !ok {
+		return
+	}
+	bookings, err := w.desk.UpcomingMirrored(ctx, mirrorLimit)
+	if err != nil {
+		w.log.Error("booking: read upcoming mirrored", "err", err)
+		return
+	}
+
+	for _, b := range bookings {
+		resource, err := w.desk.Resource(ctx, b.ResourceID)
+		if err != nil {
+			w.log.Error("booking: reconcile", "booking", b.ID, "err", err)
+			continue
+		}
+		if resource.GoogleCalendarID == "" {
+			continue
+		}
+		// A pending mapping move is handled by mirror above; only look at events
+		// that are already on the room's current calendar.
+		if b.GCalCalendarID != "" && b.GCalCalendarID != resource.GoogleCalendarID {
+			continue
+		}
+		calendarID := b.GCalCalendarID
+		if calendarID == "" {
+			calendarID = resource.GoogleCalendarID
+		}
+
+		state, err := reader.GetEvent(ctx, calendarID, b.GCalEventID)
+		if errors.Is(err, ErrEventGone) || (err == nil && strings.EqualFold(state.Status, "cancelled")) {
+			if _, cerr := w.desk.CancelFromGoogle(ctx, b.ID); cerr != nil {
+				w.log.Error("booking: cancel after google deletion", "booking", b.ID, "err", cerr)
+			} else {
+				w.log.Info("booking: booking event deleted in google; booking cancelled",
+					"booking", b.ID, "resource", b.ResourceID)
+			}
+			continue
+		}
+		if err != nil {
+			w.log.Warn("booking: read calendar event", "booking", b.ID, "err", err)
+			continue
+		}
+		if state.StartsAt.IsZero() {
+			continue
+		}
+		if state.StartsAt.UTC().Truncate(time.Second).Equal(b.StartsAt.UTC().Truncate(time.Second)) {
+			continue
+		}
+		if _, rerr := w.desk.RescheduleFromGoogle(ctx, b.ID, state.StartsAt); rerr != nil {
+			w.log.Warn("booking: reschedule from google failed", "booking", b.ID,
+				"from", b.StartsAt.In(WIB).Format("2006-01-02 15:04"),
+				"to", state.StartsAt.In(WIB).Format("2006-01-02 15:04"), "err", rerr)
+		} else {
+			w.log.Info("booking: booking event moved in google; booking rescheduled",
+				"booking", b.ID, "resource", b.ResourceID,
+				"to", state.StartsAt.In(WIB).Format("2006-01-02 15:04"))
 		}
 	}
 }

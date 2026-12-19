@@ -285,7 +285,8 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
   var flow = document.querySelector("[data-flow]");
   if (!flow) return;
 
-  var idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
+  var idr = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
+  function rupiah(n) { return "Rp. " + idr.format(n); }
 
   // The heading above each block of packages, keyed by the block rather than by
   // the service_line the API sends — the two stopped being the same thing when
@@ -419,8 +420,10 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
   }
 
   // "20 menit · 5–6 orang", or on a pas foto "1 orang · Maks. 10x take".
-  function spec(s) {
+  // Photobox cards use the simpler four-line copy: "10 menit 1-5 orang".
+  function spec(s, photobox) {
     var max = headcountMax(s);
+    if (photobox) return s.duration_minutes + " menit " + s.headcount_min + "-" + max + " orang";
     var heads = s.headcount_min === max
       ? max + " orang"
       : s.headcount_min + "–" + max + " orang";
@@ -565,7 +568,7 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     var total = s.price_idr * (s.price_per_person ? heads : 1);
     setSummary("package", s.name);
     setSummary("spec", spec(s));
-    setSummary("total", idr.format(total) + (s.price_per_person ? " · " + heads + " orang" : ""));
+    setSummary("total", rupiah(total) + (s.price_per_person ? " · " + heads + " orang" : ""));
     setSummary("when", state.slot ? formatSlot(state.slot) : "Pilih tanggal dan jam.");
   }
 
@@ -606,6 +609,12 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
       h.className = "group-title";
       h.textContent = GROUPS[group] || group;
       host.appendChild(h);
+      if (group === "photobox") {
+        var note = document.createElement("p");
+        note.className = "group-note muted";
+        note.textContent = "Harga photobox berlaku per orang.";
+        host.appendChild(note);
+      }
 
       // Under the heading rather than on the cards, and instead of them: at 88px
       // a thumbnail shows that a wall is patterned and not what the pattern is,
@@ -620,13 +629,13 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
         var b = document.createElement("button");
         b.type = "button";
         b.className = "card pick";
+        var photobox = group === "photobox";
         b.innerHTML =
           thumb(s.id) +
           '<span class="pick-body">' +
           '<span class="pick-name">' + esc(s.name) + "</span>" +
-          '<span class="pick-price tabular">' + idr.format(s.price_idr) +
-          (s.price_per_person ? '<span class="muted"> / orang</span>' : "") + "</span>" +
-          '<span class="pick-spec muted ui tabular">' + spec(s) + "</span>" +
+          '<span class="pick-price tabular">' + rupiah(s.price_idr) + "</span>" +
+          '<span class="pick-spec muted ui tabular">' + spec(s, photobox) + "</span>" +
           (s.description ? '<span class="pick-desc muted">' + esc(s.description) + "</span>" : "") +
           "</span>";
         b.addEventListener("click", function () { chooseService(s); });
@@ -1628,6 +1637,7 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
   }
 
   .booking-home :global([data-flow] .group-title:first-child) { margin-top: 2px; }
+  .booking-home :global([data-flow] .group-note) { margin: -6px 0 14px; font-size: 14px; line-height: 1.4; }
 
   .booking-home :global([data-flow] .picks) {
     display: grid;

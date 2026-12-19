@@ -264,13 +264,22 @@ app_google_oauth_client_secret: "…"
 ```
 
 With both the service-account key and the OAuth client configured, *Pengaturan*
-enables **Hubungkan Google**. Sign in as the account that owns the calendars,
-pick each room's calendar, and finish; repeat for the other Google account. The
-consent is online-only: it writes the same “Make changes to events” share the
-manual step makes and the token is discarded. Nothing refreshable is stored, so
-ongoing sync is still the service-account key from step 1. If either credential
-is missing the button stays visible but disabled, with a checklist saying which
-one is absent.
+enables **Hubungkan Google**. Sign in as the studio account, then press
+**Buat & hubungkan semua ruangan** on the next screen: the console creates one
+dedicated secondary calendar per room managed by that account (for example
+“by KAMI — Photobox Y2K”), shares it with the service account as *Make changes
+to events*, checks the service account can read and write it, and stores the
+mapping. Finish, then repeat with the booth account for its rooms. Existing
+rooms still mapped to a primary calendar show **perlu migrasi**; remapping them
+moves upcoming app-created bookings to the new calendars and removes their old
+app-owned events. New calendars start empty, so manual blocks and holidays have
+to be added again there. A dropdown can still attach an existing owned secondary
+calendar; primary calendars and calendars owned by another account are hidden.
+
+The consent is online-only: the token is discarded when the session finishes.
+Nothing refreshable is stored, so ongoing sync is still the service-account key
+from step 1. If either credential is missing the button stays visible but
+disabled, with a checklist saying which one is absent.
 
 **2. Share each calendar with the service account.** In Google Calendar, per
 calendar: settings → *Share with specific people* → add the service account's

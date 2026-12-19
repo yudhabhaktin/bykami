@@ -219,6 +219,26 @@ func (c *Connect) Share(ctx context.Context, token, calendarID, grantee string) 
 	return err
 }
 
+// CreateCalendar makes a secondary calendar owned by the signed-in account. Used
+// once per bookable room by the console so an owner never has to discover that
+// Google Calendar's "primary" cannot be split into rooms by hand.
+func (c *Connect) CreateCalendar(ctx context.Context, token, summary, timeZone string) (string, error) {
+	body := map[string]any{"summary": summary}
+	if timeZone != "" {
+		body["timeZone"] = timeZone
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := c.call(ctx, token, http.MethodPost, "/calendars", body, &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", errors.New("gcal: calendar was created without an id")
+	}
+	return out.ID, nil
+}
+
 func (c *Connect) call(ctx context.Context, token, method, path string, body, out any) error {
 	var payload io.Reader
 	if body != nil {

@@ -99,6 +99,7 @@ func bookingSeed(ctx context.Context, db *sql.DB) error {
 		{"photobox-y2k", "Photobox Y2K"},
 		{"photobox-vintage", "Photobox Vintage"},
 		{"photobox-maroon", "Photobox Maroon"},
+		{"photobox-lighting", "Photobox LIGHTING"},
 		{"self-photo", "Self photo"},
 		// Not "luar studio" any more: the studio session below sits here too.
 		{"photographer", "Fotografer"},
@@ -115,6 +116,9 @@ func bookingSeed(ctx context.Context, db *sql.DB) error {
 			duration: 10, buffer: 20, min: 1, max: 5},
 		{id: "photobox-maroon", resource: "photobox-maroon", name: "Maroon", line: "photobox",
 			description: "2 strip print 2R tiap orang", price: 25_000, perPerson: true,
+			duration: 10, buffer: 20, min: 1, max: 5},
+		{id: "photobox-lighting", resource: "photobox-lighting", name: "LIGHTING", line: "photobox",
+			description: "2 strip print 2R tiap orang", price: 30_000, perPerson: true,
 			duration: 10, buffer: 20, min: 1, max: 5},
 
 		// Self photo, plain backdrop.

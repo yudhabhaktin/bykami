@@ -226,6 +226,8 @@ func (c *Console) Handler() http.Handler {
 	mux.HandleFunc("GET /settings/google/callback", c.googleCallback)
 	mux.HandleFunc("GET /settings/google", c.staffOnly(c.googleMap))
 	mux.HandleFunc("POST /settings/google/connect", c.staffOnly(c.googleConnect))
+	mux.HandleFunc("POST /settings/google/auto", c.staffOnly(c.googleAuto))
+	mux.HandleFunc("POST /settings/google/auto-all", c.staffOnly(c.googleAutoAll))
 	mux.HandleFunc("POST /settings/google/finish", c.staffOnly(c.googleFinish))
 
 	mux.HandleFunc("GET /frames", c.staffOnly(c.frameIndex))
@@ -389,8 +391,9 @@ type page struct {
 	// in as, so a page that is about to hand a calendar to a service account can
 	// say whose calendars it is showing — the whole flow is run twice, once per
 	// account, and the two look identical otherwise.
-	GoogleAccount   string
-	GoogleCalendars []googleCalendarRow
+	GoogleAccount    string
+	GoogleCalendars  []googleCalendarRow
+	GoogleHasManaged bool
 
 	// Operator management
 	Operators    []adminauth.Credential
@@ -426,12 +429,23 @@ type googleCalendarRow struct {
 // counts as stale, and putting either in the template would put a policy where
 // nobody can test it.
 type calendarRow struct {
-	Resource string
-	Name     string
-	Calendar string
-	Synced   string
-	Stale    bool
-	Error    string
+	Resource      string
+	Name          string
+	Calendar      string
+	GoogleAccount string
+	// ManagedHere is true when the signed-in Google account (or an unclaimed
+	// room) may be acted on this mapping screen.
+	ManagedHere bool
+	// Legacy is true when the room still points at its account's primary
+	// calendar; that mapping must be migrated before the room is isolated.
+	Legacy bool
+	// State is one of belum, migrasi, verifikasi, terhubung, bermasalah and
+	// StateLabel is the Indonesian text the badge shows.
+	State      string
+	StateLabel string
+	Synced     string
+	Stale      bool
+	Error      string
 }
 
 func (c *Console) index(w http.ResponseWriter, r *http.Request) {

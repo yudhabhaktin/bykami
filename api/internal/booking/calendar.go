@@ -27,7 +27,7 @@ type Sync struct {
 // polls from this; the console reads it to show what is connected.
 func (d *Desk) Resources(ctx context.Context) ([]Resource, error) {
 	rows, err := d.db.QueryContext(ctx,
-		`SELECT id, name, google_calendar_id FROM booking_resources
+		`SELECT id, name, google_calendar_id, google_account FROM booking_resources
 		 WHERE active = 1 ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("booking: resources: %w", err)
@@ -37,7 +37,7 @@ func (d *Desk) Resources(ctx context.Context) ([]Resource, error) {
 	out := make([]Resource, 0, 8)
 	for rows.Next() {
 		var r Resource
-		if err := rows.Scan(&r.ID, &r.Name, &r.GoogleCalendarID); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.GoogleCalendarID, &r.GoogleAccount); err != nil {
 			return nil, fmt.Errorf("booking: resources: %w", err)
 		}
 		out = append(out, r)
@@ -53,7 +53,7 @@ func (d *Desk) Resources(ctx context.Context) ([]Resource, error) {
 // health table and Google mapping all share this boundary.
 func (d *Desk) CalendarResources(ctx context.Context) ([]Resource, error) {
 	rows, err := d.db.QueryContext(ctx,
-		`SELECT r.id, r.name, r.google_calendar_id FROM booking_resources r
+		`SELECT r.id, r.name, r.google_calendar_id, r.google_account FROM booking_resources r
 		 WHERE r.active = 1
 		   AND EXISTS (
 		     SELECT 1 FROM booking_services s
@@ -68,7 +68,7 @@ func (d *Desk) CalendarResources(ctx context.Context) ([]Resource, error) {
 	out := make([]Resource, 0, 8)
 	for rows.Next() {
 		var r Resource
-		if err := rows.Scan(&r.ID, &r.Name, &r.GoogleCalendarID); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.GoogleCalendarID, &r.GoogleAccount); err != nil {
 			return nil, fmt.Errorf("booking: calendar resources: %w", err)
 		}
 		out = append(out, r)
@@ -202,10 +202,16 @@ func (d *Desk) SyncState(ctx context.Context) ([]Sync, error) {
 // retrying it forever is a worker that never drains.
 func (d *Desk) Unmirrored(ctx context.Context, limit int) ([]Booking, error) {
 	rows, err := d.db.QueryContext(ctx,
-		selectBooking+` WHERE status = 'confirmed'
-		   AND gcal_event_id IS NULL
-		   AND starts_at > ?
-		 ORDER BY starts_at LIMIT ?`,
+		selectBooking+` WHERE b.status = 'confirmed'
+		   AND b.starts_at > ?
+		   AND (
+		     b.gcal_event_id IS NULL OR b.gcal_event_id = ''
+		     OR (COALESCE((SELECT r.google_calendar_id FROM booking_resources r WHERE r.id = b.resource_id), '') <> ''
+		         AND b.gcal_calendar_id <> ''
+		         AND b.gcal_calendar_id <> COALESCE(
+		           (SELECT r.google_calendar_id FROM booking_resources r WHERE r.id = b.resource_id), ''))
+		   )
+		 ORDER BY b.starts_at LIMIT ?`,
 		d.now().UTC().Unix(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("booking: unmirrored: %w", err)
@@ -223,13 +229,41 @@ func (d *Desk) Unmirrored(ctx context.Context, limit int) ([]Booking, error) {
 	return out, rows.Err()
 }
 
-// AttachEvent records that a booking now exists in the owner's calendar.
-func (d *Desk) AttachEvent(ctx context.Context, bookingID, eventID string) error {
+// AttachEvent records that a booking now exists in the owner's calendar, and
+// on which calendar. The calendar id is what makes a later room re-pointing and
+// cancellation safe.
+func (d *Desk) AttachEvent(ctx context.Context, bookingID, calendarID, eventID string) error {
 	if _, err := d.db.ExecContext(ctx,
-		`UPDATE bookings SET gcal_event_id = ? WHERE id = ?`, eventID, bookingID); err != nil {
+		`UPDATE bookings SET gcal_event_id = ?, gcal_calendar_id = ? WHERE id = ?`,
+		eventID, calendarID, bookingID); err != nil {
 		return fmt.Errorf("booking: attach event: %w", err)
 	}
 	return nil
+}
+
+// UpcomingMirrored lists confirmed future bookings that carry a calendar event,
+// for the worker's reconciliation of admin-side deletions and moves.
+func (d *Desk) UpcomingMirrored(ctx context.Context, limit int) ([]Booking, error) {
+	rows, err := d.db.QueryContext(ctx,
+		selectBooking+` WHERE b.status = 'confirmed'
+		   AND b.gcal_event_id IS NOT NULL AND b.gcal_event_id <> ''
+		   AND b.starts_at > ?
+		 ORDER BY b.starts_at LIMIT ?`,
+		d.now().UTC().Unix(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("booking: upcoming mirrored: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]Booking, 0, limit)
+	for rows.Next() {
+		b, err := scanBooking(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }
 
 // Cancelled lists bookings that were cancelled but whose calendar event is still
@@ -259,23 +293,39 @@ func (d *Desk) Cancelled(ctx context.Context, limit int) ([]Booking, error) {
 // ForgetEvent drops the link to a calendar event that no longer exists.
 func (d *Desk) ForgetEvent(ctx context.Context, bookingID string) error {
 	if _, err := d.db.ExecContext(ctx,
-		`UPDATE bookings SET gcal_event_id = NULL WHERE id = ?`, bookingID); err != nil {
+		`UPDATE bookings SET gcal_event_id = NULL, gcal_calendar_id = '' WHERE id = ?`, bookingID); err != nil {
 		return fmt.Errorf("booking: forget event: %w", err)
 	}
 	return nil
 }
 
-// SetCalendar points a resource at a Google Calendar, or at nothing.
+// SetCalendar points a resource at a Google Calendar, or at nothing, without
+// changing which Google account manages the room. It is the manual settings-page
+// path; the connect flow uses SetGoogleCalendar, which also claims ownership.
 //
-// The empty string detaches, which stops the sync without discarding the ranges
-// already cached — a resource whose calendar is being re-pointed keeps offering
-// the availability it knows about in the meantime.
+// The id is only shape-checked here. Whether it exists and whether it has been
+// shared with the service account are questions only Google can answer, and it
+// answers them on the next poll — which is why the console has a button that
+// runs one and shows what came back, rather than pretending to validate here.
 //
-// The id is only shape-checked. Whether it exists and whether it has been shared
-// with the service account are questions only Google can answer, and it answers
-// them on the next poll — which is why the console has a button that runs one and
-// shows what came back, rather than pretending to validate here.
+// Two active rooms may never share a calendar id: their events would block each
+// other's free/busy and one room's booking would take the other off sale.
 func (d *Desk) SetCalendar(ctx context.Context, resourceID, calendarID string) error {
+	return d.setCalendar(ctx, resourceID, calendarID, "")
+}
+
+// SetGoogleCalendar binds a room to a calendar from the console's Google connect
+// flow and records the signed-in account as its manager. A room already claimed
+// by another Google account is refused rather than silently reassigned.
+func (d *Desk) SetGoogleCalendar(ctx context.Context, resourceID, calendarID, account string) error {
+	account = strings.TrimSpace(account)
+	if calendarID != "" && account == "" {
+		return fmt.Errorf("booking: set google calendar: account is required")
+	}
+	return d.setCalendar(ctx, resourceID, calendarID, account)
+}
+
+func (d *Desk) setCalendar(ctx context.Context, resourceID, calendarID, account string) error {
 	calendarID = strings.TrimSpace(calendarID)
 
 	ok, err := d.IsCalendarResource(ctx, resourceID)
@@ -295,32 +345,78 @@ func (d *Desk) SetCalendar(ctx context.Context, resourceID, calendarID string) e
 			"e.g. abc123@group.calendar.google.com", ErrBadCalendarID, calendarID)
 	}
 
-	res, err := d.db.ExecContext(ctx,
-		`UPDATE booking_resources SET google_calendar_id = ? WHERE id = ?`,
-		calendarID, resourceID)
+	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("booking: set calendar: %w", err)
+		return fmt.Errorf("booking: begin: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("booking: set calendar: %w", err)
+	defer tx.Rollback()
+
+	var currentAccount, currentCalendar string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT google_account, google_calendar_id FROM booking_resources WHERE id = ?`, resourceID,
+	).Scan(&currentAccount, &currentCalendar); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("booking: no resource %q", resourceID)
+		}
+		return fmt.Errorf("booking: read resource: %w", err)
 	}
-	if n == 0 {
-		return fmt.Errorf("booking: no resource %q", resourceID)
+
+	if account != "" {
+		if currentAccount != "" && !strings.EqualFold(currentAccount, account) {
+			return fmt.Errorf("%w: %s belongs to %s", ErrCalendarAccount, resourceID, currentAccount)
+		}
+		// Do not let this request steal a room another in-flight flow has just
+		// claimed: the read above and this update are in one transaction.
+	}
+	if calendarID != "" {
+		var other string
+		err := tx.QueryRowContext(ctx,
+			`SELECT id FROM booking_resources WHERE google_calendar_id = ? AND id <> ? LIMIT 1`,
+			calendarID, resourceID).Scan(&other)
+		if err == nil {
+			return fmt.Errorf("%w: %s is already used by %s", ErrCalendarInUse, calendarID, other)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("booking: check calendar owner: %w", err)
+		}
+	}
+
+	if account != "" {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE booking_resources SET google_calendar_id = ?, google_account = ? WHERE id = ?`,
+			calendarID, account, resourceID); err != nil {
+			return fmt.Errorf("booking: set calendar: %w", err)
+		}
+	} else {
+		res, err := tx.ExecContext(ctx,
+			`UPDATE booking_resources SET google_calendar_id = ? WHERE id = ?`,
+			calendarID, resourceID)
+		if err != nil {
+			return fmt.Errorf("booking: set calendar: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return fmt.Errorf("booking: set calendar: %w", err)
+		} else if n == 0 {
+			return fmt.Errorf("booking: no resource %q", resourceID)
+		}
 	}
 
 	// The cached ranges belong to the old calendar and say nothing about the new
 	// one. Left in place they would block times the new calendar has free, and a
 	// detached resource would stay blocked by a calendar nobody is reading — so
 	// the sync row is reset and the next poll repopulates from scratch.
-	if _, err := d.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM booking_calendar_busy WHERE resource_id = ?`, resourceID); err != nil {
 		return fmt.Errorf("booking: clear busy: %w", err)
 	}
-	if _, err := d.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM booking_calendar_sync WHERE resource_id = ?`, resourceID); err != nil {
 		return fmt.Errorf("booking: clear sync: %w", err)
 	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("booking: commit: %w", err)
+	}
+	d.notifyChange()
 	return nil
 }
 
@@ -328,8 +424,8 @@ func (d *Desk) SetCalendar(ctx context.Context, resourceID, calendarID string) e
 func (d *Desk) Resource(ctx context.Context, id string) (Resource, error) {
 	var r Resource
 	err := d.db.QueryRowContext(ctx,
-		`SELECT id, name, google_calendar_id FROM booking_resources WHERE id = ?`, id,
-	).Scan(&r.ID, &r.Name, &r.GoogleCalendarID)
+		`SELECT id, name, google_calendar_id, google_account FROM booking_resources WHERE id = ?`, id,
+	).Scan(&r.ID, &r.Name, &r.GoogleCalendarID, &r.GoogleAccount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Resource{}, fmt.Errorf("booking: no resource %q", id)
 	}

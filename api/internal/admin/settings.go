@@ -69,8 +69,14 @@ func (c *Console) settings(w http.ResponseWriter, r *http.Request, op string) {
 
 	connected := 0
 	for _, res := range resources {
-		row := calendarRow{Resource: res.ID, Name: res.Name, Calendar: res.GoogleCalendarID}
-		if res.GoogleCalendarID != "" {
+		row := calendarRow{
+			Resource: res.ID, Name: res.Name, Calendar: res.GoogleCalendarID,
+			GoogleAccount: res.GoogleAccount, Legacy: legacyCalendar(res),
+		}
+		// A legacy primary mapping is not a ready room: two rooms sharing one
+		// primary block each other. Only dedicated calendars count toward the
+		// readiness checklist.
+		if res.GoogleCalendarID != "" && !row.Legacy {
 			connected++
 		}
 		if s, ok := synced[res.ID]; ok {
@@ -107,6 +113,9 @@ func (c *Console) settingsCalendar(w http.ResponseWriter, r *http.Request, op st
 		return
 	case errors.Is(err, booking.ErrNotCalendarResource):
 		c.backToSettings(w, r, "Ruang ini tidak memakai Google Calendar (tanpa slot online).")
+		return
+	case errors.Is(err, booking.ErrCalendarInUse):
+		c.backToSettings(w, r, "Kalender itu sudah dipakai ruang lain. Pakai kalender yang berbeda.")
 		return
 	default:
 		c.log.Error("admin: set calendar", "operator", op, "resource", resource, "err", err)

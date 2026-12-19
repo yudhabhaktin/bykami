@@ -1,13 +1,17 @@
 package admin
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/bhaktiyudha/bykami/api/internal/booking"
 	"github.com/bhaktiyudha/bykami/api/internal/gcal"
 )
 
@@ -256,8 +260,54 @@ func primaryAddress(cals []gcal.Calendar) string {
 	return ""
 }
 
+// legacyCalendar reports whether a room still points at its Google account's
+// primary calendar. Those mappings worked before the console created dedicated
+// calendars but cannot isolate a room: every room on the same primary blocks
+// every other one.
+func legacyCalendar(res booking.Resource) bool {
+	return res.GoogleCalendarID != "" && res.GoogleAccount != "" &&
+		strings.EqualFold(res.GoogleCalendarID, res.GoogleAccount)
+}
+
+// calendarState turns the stored mapping and sync row into the one badge the
+// mapping screen shows. "terhubung" is deliberately reserved for a dedicated
+// calendar that has actually synced recently; a stored primary id is a mapping
+// that needs migrating, and a fresh mapping is only waiting for verification.
+func calendarState(res booking.Resource, synced map[string]booking.Sync) (string, string) {
+	if res.GoogleCalendarID == "" {
+		return "belum", "belum terhubung"
+	}
+	if legacyCalendar(res) {
+		return "migrasi", "perlu migrasi"
+	}
+	s, ok := synced[res.ID]
+	if !ok {
+		return "verifikasi", "menunggu verifikasi"
+	}
+	if s.Error != "" {
+		return "bermasalah", "sinkron bermasalah"
+	}
+	if s.FetchedAt.IsZero() {
+		return "verifikasi", "menunggu verifikasi"
+	}
+	if time.Since(s.FetchedAt) > 10*time.Minute {
+		return "bermasalah", "sinkron bermasalah"
+	}
+	return "terhubung", "terhubung"
+}
+
+// dedicatedCalendarName is the exact summary the console gives a calendar it
+// creates. Retrying a failed share finds the calendar by this name instead of
+// creating a second one in the owner's Google Calendar.
+func dedicatedCalendarName(resourceName string) string {
+	return "by KAMI — " + resourceName
+}
+
 // googleMap is the mapping screen: this account's calendars against the studio's
-// resources.
+// resources. Primary calendars and calendars shared to (not owned by) this
+// account are hidden: the mapping flow can only use a dedicated calendar the
+// account owns, and showing an unusable option is how rooms ended up on
+// (utama) in the first place.
 func (c *Console) googleMap(w http.ResponseWriter, r *http.Request, op string) {
 	g, key, ok := c.liveGrant(r)
 	if !ok {
@@ -279,6 +329,14 @@ func (c *Console) googleMap(w http.ResponseWriter, r *http.Request, op string) {
 		c.backToSettings(w, r, "Gagal memuat daftar ruang.")
 		return
 	}
+	state, err := c.booking.SyncState(r.Context())
+	if err != nil {
+		c.log.Error("admin: sync state", "err", err)
+	}
+	synced := make(map[string]booking.Sync, len(state))
+	for _, s := range state {
+		synced[s.ResourceID] = s
+	}
 
 	_, canManage, _, _, _ := c.operator(r)
 	p := page{
@@ -296,26 +354,36 @@ func (c *Console) googleMap(w http.ResponseWriter, r *http.Request, op string) {
 		p.Error = msg
 	}
 	for _, cal := range cals {
+		if !cal.Owned || cal.Primary {
+			continue
+		}
 		p.GoogleCalendars = append(p.GoogleCalendars, googleCalendarRow{
 			ID: cal.ID, Name: cal.Name, Primary: cal.Primary, Owned: cal.Owned,
 		})
 	}
 	for _, res := range resources {
-		p.Calendars = append(p.Calendars, calendarRow{
+		row := calendarRow{
 			Resource: res.ID, Name: res.Name, Calendar: res.GoogleCalendarID,
-		})
+			GoogleAccount: res.GoogleAccount, Legacy: legacyCalendar(res),
+		}
+		row.State, row.StateLabel = calendarState(res, synced)
+		row.ManagedHere = res.GoogleAccount == "" || strings.EqualFold(res.GoogleAccount, g.account)
+		if row.ManagedHere {
+			p.GoogleHasManaged = true
+		}
+		p.Calendars = append(p.Calendars, row)
 	}
 
 	c.render(w, r, http.StatusOK, "google-map.html", p)
 }
 
-// googleConnect grants the service account access to one calendar and points one
-// resource at it.
+// googleConnect shares an existing owned calendar with the service account,
+// confirms the service account can read and write it, and points one room at it.
 //
-// The order matters. The share is made first, because pointing a resource at a
-// calendar the service account cannot read produces a booth that looks connected
-// and syncs nothing — the exact failure this whole flow exists to remove. If the
-// share fails, nothing is written.
+// The order matters. The share and verification happen first, because pointing
+// a resource at a calendar the service account cannot use produces a booth that
+// looks connected and syncs nothing — the exact failure this whole flow exists
+// to remove. If either fails, nothing is written.
 func (c *Console) googleConnect(w http.ResponseWriter, r *http.Request, op string) {
 	if !validCSRF(r) {
 		http.Error(w, "bad or missing CSRF token", http.StatusForbidden)
@@ -344,6 +412,43 @@ func (c *Console) googleConnect(w http.ResponseWriter, r *http.Request, op strin
 		return
 	}
 
+	res, err := c.booking.Resource(r.Context(), resource)
+	if err != nil {
+		c.log.Error("admin: read resource", "operator", op, "resource", resource, "err", err)
+		c.backToGoogle(w, r, "Gagal memeriksa ruang.")
+		return
+	}
+	if res.GoogleAccount != "" && !strings.EqualFold(res.GoogleAccount, g.account) {
+		c.backToGoogle(w, r, fmt.Sprintf("Ruang ini dikelola akun Google lain (%s).", res.GoogleAccount))
+		return
+	}
+
+	// Enforce the same rule the screen enforces: this account must own the
+	// chosen calendar, and it cannot be the primary calendar.
+	cals, err := c.connect.Calendars(r.Context(), g.token)
+	if err != nil {
+		c.log.Error("admin: google calendar list", "operator", op, "err", err)
+		c.backToGoogle(w, r, "Gagal membaca daftar kalender dari Google.")
+		return
+	}
+	var chosen *gcal.Calendar
+	for i := range cals {
+		if cals[i].ID == calendarID {
+			chosen = &cals[i]
+			break
+		}
+	}
+	if chosen == nil || !chosen.Owned {
+		c.backToGoogle(w, r, "Akun ini tidak memiliki kalender itu, jadi tidak bisa membagikannya. "+
+			"Masuk dengan akun pemilik kalender tersebut.")
+		return
+	}
+	if chosen.Primary {
+		c.backToGoogle(w, r, "Kalender utama tidak bisa dipakai untuk ruang. "+
+			"Buat kalender khusus atau pilih kalender yang sudah ada.")
+		return
+	}
+
 	err = c.connect.Share(r.Context(), g.token, calendarID, c.calendar.ServiceAccount())
 	switch {
 	case err == nil:
@@ -358,9 +463,23 @@ func (c *Console) googleConnect(w http.ResponseWriter, r *http.Request, op strin
 		return
 	}
 
-	if err := c.booking.SetCalendar(r.Context(), resource, calendarID); err != nil {
-		c.log.Error("admin: set calendar", "operator", op, "resource", resource, "err", err)
-		c.backToGoogle(w, r, "Kalender sudah dibagikan, tapi gagal disimpan. Coba lagi.")
+	if err := c.calendar.VerifyCalendar(r.Context(), calendarID); err != nil {
+		c.log.Error("admin: google verify", "operator", op, "resource", resource,
+			"calendar", calendarID, "err", err)
+		c.backToGoogle(w, r, "Gagal memverifikasi akses service account ke kalender itu.")
+		return
+	}
+
+	if err := c.booking.SetGoogleCalendar(r.Context(), resource, calendarID, g.account); err != nil {
+		switch {
+		case errors.Is(err, booking.ErrCalendarInUse):
+			c.backToGoogle(w, r, "Kalender itu sudah dipakai ruang lain. Pilih kalender yang berbeda.")
+		case errors.Is(err, booking.ErrCalendarAccount):
+			c.backToGoogle(w, r, "Ruang ini dikelola akun Google lain.")
+		default:
+			c.log.Error("admin: set calendar", "operator", op, "resource", resource, "err", err)
+			c.backToGoogle(w, r, "Kalender sudah dibagikan, tapi gagal disimpan. Coba lagi.")
+		}
 		return
 	}
 
@@ -368,6 +487,188 @@ func (c *Console) googleConnect(w http.ResponseWriter, r *http.Request, op strin
 		"resource", resource, "calendar", calendarID, "account", g.account)
 	c.redirect(w, r, "/settings/google?ok="+urlQueryEscape(
 		"Kalender terhubung untuk "+resource+"."))
+}
+
+// autoConnectCalendar creates (or reuses) one dedicated calendar for a room,
+// shares it with the service account, optionally verifies it, and saves the
+// mapping with the signed-in account as owner. Reuse by exact name makes a retry
+// after a failed share idempotent rather than leaving a trail of calendars.
+func (c *Console) autoConnectCalendar(ctx context.Context, g grant, res booking.Resource, verify bool) (string, string, bool, error) {
+	if res.GoogleAccount != "" && !strings.EqualFold(res.GoogleAccount, g.account) {
+		return "", "", false, fmt.Errorf("Ruang ini dikelola akun Google lain (%s).", res.GoogleAccount)
+	}
+	account := res.GoogleAccount
+	if account == "" {
+		account = g.account
+	}
+	if account == "" {
+		return "", "", false, errors.New("Alamat akun Google tidak dikenali. Mulai lagi dari Pengaturan.")
+	}
+
+	cals, err := c.connect.Calendars(ctx, g.token)
+	if err != nil {
+		c.log.Error("admin: google auto calendar list", "resource", res.ID, "err", err)
+		return "", "", false, errors.New("Gagal membaca daftar kalender dari Google.")
+	}
+
+	summary := dedicatedCalendarName(res.Name)
+	candidate := ""
+	if res.GoogleCalendarID != "" && !legacyCalendar(res) {
+		for _, cal := range cals {
+			if cal.ID == res.GoogleCalendarID && cal.Owned && !cal.Primary {
+				candidate = cal.ID
+				break
+			}
+		}
+	}
+	if candidate == "" {
+		// Find an orphaned calendar left by a previous failed share, but never
+		// reuse one already mapped to a different room.
+		used := map[string]bool{}
+		if resources, err := c.booking.CalendarResources(ctx); err == nil {
+			for _, r := range resources {
+				if r.ID != res.ID && r.GoogleCalendarID != "" {
+					used[r.GoogleCalendarID] = true
+				}
+			}
+		}
+		for _, cal := range cals {
+			if cal.Owned && !cal.Primary && cal.Name == summary && !used[cal.ID] {
+				candidate = cal.ID
+				break
+			}
+		}
+	}
+	created := false
+	if candidate == "" {
+		id, err := c.connect.CreateCalendar(ctx, g.token, summary, "Asia/Jakarta")
+		if err != nil {
+			c.log.Error("admin: google create calendar", "resource", res.ID, "name", summary, "err", err)
+			return "", summary, false, errors.New("Gagal membuat kalender khusus di Google.")
+		}
+		candidate = id
+		created = true
+	}
+
+	if err := c.connect.Share(ctx, g.token, candidate, c.calendar.ServiceAccount()); err != nil {
+		c.log.Error("admin: google auto share", "resource", res.ID, "calendar", candidate, "err", err)
+		if errors.Is(err, gcal.ErrNotOwned) {
+			return "", summary, created, fmt.Errorf("Akun ini tidak memiliki kalender %q.", summary)
+		}
+		return "", summary, created, fmt.Errorf("Gagal membagikan kalender %q ke service account.", summary)
+	}
+	if verify {
+		if err := c.calendar.VerifyCalendar(ctx, candidate); err != nil {
+			c.log.Error("admin: google auto verify", "resource", res.ID, "calendar", candidate, "err", err)
+			return "", summary, created, fmt.Errorf("Gagal memverifikasi akses ke kalender %q. Coba lagi.", summary)
+		}
+	}
+	if err := c.booking.SetGoogleCalendar(ctx, res.ID, candidate, account); err != nil {
+		switch {
+		case errors.Is(err, booking.ErrCalendarInUse):
+			return "", summary, created, errors.New("Kalender itu sudah dipakai ruang lain. Pilih kalender yang berbeda.")
+		case errors.Is(err, booking.ErrCalendarAccount):
+			return "", summary, created, fmt.Errorf("Ruang ini dikelola akun Google lain (%s).", res.GoogleAccount)
+		default:
+			c.log.Error("admin: google auto save", "resource", res.ID, "calendar", candidate, "err", err)
+			return "", summary, created, fmt.Errorf("Kalender %q gagal disimpan ke ruang. Coba lagi.", summary)
+		}
+	}
+	return candidate, summary, created, nil
+}
+
+func (c *Console) googleAuto(w http.ResponseWriter, r *http.Request, op string) {
+	if !validCSRF(r) {
+		http.Error(w, "bad or missing CSRF token", http.StatusForbidden)
+		return
+	}
+	g, _, ok := c.liveGrant(r)
+	if !ok {
+		c.backToSettings(w, r, "Sesi hubung Google sudah berakhir. Tekan “Hubungkan Google” lagi.")
+		return
+	}
+	resource := r.FormValue("resource")
+	if resource == "" {
+		c.backToGoogle(w, r, "Ruang belum dipilih.")
+		return
+	}
+	res, err := c.booking.Resource(r.Context(), resource)
+	if err != nil {
+		c.backToGoogle(w, r, "Gagal memeriksa ruang.")
+		return
+	}
+	eligible, err := c.booking.IsCalendarResource(r.Context(), resource)
+	if err != nil || !eligible {
+		c.backToGoogle(w, r, "Ruang ini tidak memakai Google Calendar (tanpa slot online).")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
+	defer cancel()
+	id, summary, created, err := c.autoConnectCalendar(ctx, g, res, true)
+	if err != nil {
+		c.log.Warn("admin: google auto connect failed", "operator", op, "resource", resource, "err", err)
+		c.backToGoogle(w, r, err.Error())
+		return
+	}
+	c.log.Info("admin: calendar auto-connected through google", "operator", op,
+		"resource", resource, "calendar", id, "created", created, "account", g.account)
+	msg := fmt.Sprintf("Kalender %q terhubung untuk %s.", summary, res.Name)
+	if created {
+		msg = fmt.Sprintf("Kalender khusus %q dibuat dan terhubung untuk %s.", summary, res.Name)
+	}
+	c.redirect(w, r, "/settings/google?ok="+urlQueryEscape(msg))
+}
+
+func (c *Console) googleAutoAll(w http.ResponseWriter, r *http.Request, op string) {
+	if !validCSRF(r) {
+		http.Error(w, "bad or missing CSRF token", http.StatusForbidden)
+		return
+	}
+	g, _, ok := c.liveGrant(r)
+	if !ok {
+		c.backToSettings(w, r, "Sesi hubung Google sudah berakhir. Tekan “Hubungkan Google” lagi.")
+		return
+	}
+	resources, err := c.booking.CalendarResources(r.Context())
+	if err != nil {
+		c.log.Error("admin: google auto-all resources", "operator", op, "err", err)
+		c.backToGoogle(w, r, "Gagal memuat daftar ruang.")
+		return
+	}
+
+	var done, failed []string
+	for _, res := range resources {
+		if res.GoogleAccount != "" && !strings.EqualFold(res.GoogleAccount, g.account) {
+			continue
+		}
+		// No temporary event probe here: five rooms in one request stay well
+		// inside the server write timeout, and the worker nudge verifies the new
+		// mappings by actually syncing them.
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		id, summary, created, err := c.autoConnectCalendar(ctx, g, res, false)
+		cancel()
+		if err != nil {
+			c.log.Warn("admin: google auto-all failed", "operator", op, "resource", res.ID, "err", err)
+			failed = append(failed, res.Name+": "+err.Error())
+			continue
+		}
+		c.log.Info("admin: calendar auto-connected through google", "operator", op,
+			"resource", res.ID, "calendar", id, "created", created, "account", g.account)
+		_ = summary
+		done = append(done, res.Name)
+	}
+	switch {
+	case len(done) == 0 && len(failed) == 0:
+		c.backToGoogle(w, r, "Tidak ada ruang yang dikelola akun Google ini.")
+	case len(failed) == 0:
+		c.redirect(w, r, "/settings/google?ok="+urlQueryEscape(fmt.Sprintf(
+			"%d ruang sudah dibuat dan dihubungkan untuk akun ini.", len(done))))
+	case len(done) == 0:
+		c.backToGoogle(w, r, strings.Join(failed, " "))
+	default:
+		c.redirect(w, r, "/settings/google?ok="+urlQueryEscape(fmt.Sprintf(
+			"%d ruang terhubung; sebagian gagal: %s", len(done), strings.Join(failed, " "))))
+	}
 }
 
 // googleFinish drops the consent early, for an operator who has finished mapping

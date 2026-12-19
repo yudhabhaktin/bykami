@@ -68,6 +68,11 @@ type google struct {
 	tokenRefuses bool
 	lastEvent    map[string]any
 	deleteStatus int
+
+	eventStatus string
+	eventStart  time.Time
+	eventEnd    time.Time
+	eventCode   int
 }
 
 func newGoogle(t *testing.T) *google {
@@ -173,6 +178,26 @@ func newGoogle(t *testing.T) *google {
 		status := g.deleteStatus
 		g.mu.Unlock()
 		w.WriteHeader(status)
+	})
+
+	mux.HandleFunc("GET /calendars/{id}/events/{event}", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer tok_live" {
+			t.Errorf("Authorization = %q, want the minted token", got)
+		}
+		g.mu.Lock()
+		code, status := g.eventCode, g.eventStatus
+		start, end := g.eventStart, g.eventEnd
+		g.mu.Unlock()
+		if code != 0 {
+			w.WriteHeader(code)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"status": status,
+			"start":  map[string]string{"dateTime": start.Format(time.RFC3339)},
+			"end":    map[string]string{"dateTime": end.Format(time.RFC3339)},
+		})
 	})
 
 	g.srv = httptest.NewServer(mux)
@@ -426,6 +451,48 @@ func TestDeletingAnEventThatIsAlreadyGoneIsDone(t *testing.T) {
 			// trying to reach. Treating it as a failure retries it forever.
 			if tc.want != nil && !errors.Is(err, tc.want) {
 				t.Errorf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestGetEventReadsAMovedEvent(t *testing.T) {
+	g := newGoogle(t)
+	moved := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	g.mu.Lock()
+	g.eventStatus = "confirmed"
+	g.eventStart = moved
+	g.eventEnd = moved.Add(30 * time.Minute)
+	g.mu.Unlock()
+
+	st, err := g.client(t).GetEvent(context.Background(), "studio@group.calendar.google.com", "evt_1")
+	if err != nil {
+		t.Fatalf("get event: %v", err)
+	}
+	if st.Status != "confirmed" || !st.StartsAt.Equal(moved) {
+		t.Errorf("event = %+v, want confirmed at %s", st, moved)
+	}
+}
+
+func TestGetEventTreatsDeletedAndCancelledEventsAsGone(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		code   int
+		status string
+	}{
+		{"deleted (404)", http.StatusNotFound, ""},
+		{"gone (410)", http.StatusGone, ""},
+		{"cancelled status", 0, "cancelled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGoogle(t)
+			g.mu.Lock()
+			g.eventCode = tc.code
+			g.eventStatus = tc.status
+			g.mu.Unlock()
+			_, err := g.client(t).GetEvent(context.Background(), "cal", "evt_1")
+			if !errors.Is(err, ErrGone) {
+				t.Errorf("err = %v, want ErrGone", err)
 			}
 		})
 	}

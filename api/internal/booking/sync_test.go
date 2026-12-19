@@ -27,6 +27,8 @@ type fakeCalendar struct {
 	freeBusyErr error
 	insertErr   error
 	deleteErr   error
+	freeBusyN   int
+	delN        int
 	// brokenCalendar fails freeBusy for one calendar id only, which is what an
 	// unshared calendar looks like next to two working ones.
 	brokenCalendar string
@@ -40,6 +42,7 @@ type insertedEvent struct {
 func (f *fakeCalendar) FreeBusy(_ context.Context, calendarID string, _, _ time.Time) ([]Busy, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.freeBusyN++
 	if f.brokenCalendar != "" && calendarID == f.brokenCalendar {
 		return nil, errors.New("notFound — check it is shared")
 	}
@@ -65,8 +68,21 @@ func (f *fakeCalendar) Delete(_ context.Context, _, eventID string) error {
 	if f.deleteErr != nil {
 		return f.deleteErr
 	}
+	f.delN++
 	f.deleted = append(f.deleted, eventID)
 	return nil
+}
+
+func (f *fakeCalendar) freeBusyCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.freeBusyN
+}
+
+func (f *fakeCalendar) deleteCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.delN
 }
 
 func (f *fakeCalendar) events() []insertedEvent {

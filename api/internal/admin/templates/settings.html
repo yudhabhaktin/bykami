@@ -22,9 +22,9 @@
     </div>
     {{if .GoogleConnect}}
       <p class="small muted flush">
-        Masuk dengan akun pemilik kalender, lalu pilih kalender untuk tiap ruang.
-        Pakai kalender terpisah untuk tiap ruang yang bisa dibooking bersamaan.
-        Tidak ada token yang disimpan.
+        Masuk dengan akun pemilik kalender, lalu buat atau pilih kalender khusus
+        untuk tiap ruang. Konsol membuat kalender terpisah, membagikannya ke service
+        account, dan memeriksa aksesnya. Tidak ada token yang disimpan.
       </p>
     {{else}}
       <p class="small muted flush">
@@ -62,7 +62,7 @@
           tambahkan <span class="tabular">{{.ServiceAccount | email}}</span> dengan izin
           <strong>“Make changes to events”</strong>. Salin Calendar ID dari
           Setelan kalender → Integrasikan kalender, lalu tempel di kolom ID ruang.
-          Y2K dan Self photo ada di akun studio; Vintage dan Maroon di akun booth.
+          Y2K, Self photo, dan LIGHTING ada di akun studio; Vintage dan Maroon di akun booth.
         </p>
       </details>
     {{else}}
@@ -108,7 +108,9 @@
               </form>
             </td>
             <td class="small cell-status" data-label="Status">
-              {{if .Error}}
+              {{if .Legacy}}
+                <span class="state warn">perlu migrasi</span>
+              {{else if .Error}}
                 <span class="state danger">gagal</span>
               {{else if not .Calendar}}
                 <span class="state off">belum terhubung</span>
@@ -137,7 +139,7 @@
       </form>
     </div>
     <p class="small muted">
-      Menjalankan satu putaran sinkronisasi sekarang, tanpa menunggu lima menit.
+      Menjalankan satu putaran sinkronisasi sekarang, tanpa menunggu satu menit.
       Kalau sebuah kalender belum dibagikan, alasannya akan muncul di kolom Status.
     </p>
   {{end}}
