@@ -90,7 +90,7 @@ u.full_name, u.employee_code, u.email, o.name, o.code, o.timezone`
 
 const logFrom = ` FROM attendance_logs l
 	JOIN attendance_users u ON u.id = l.user_id
-	JOIN attendance_outlets o ON o.id = l.outlet_id`
+	JOIN outlets o ON o.id = l.outlet_id`
 
 func scanLog(r scanner) (logRecord, error) {
 	var (

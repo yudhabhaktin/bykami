@@ -405,7 +405,7 @@ func syncOutletLegacyShift(ctx context.Context, tx *sql.Tx, outletID string) err
 		closeAfter = 720
 	}
 	_, err = tx.ExecContext(ctx, `
-		UPDATE attendance_outlets
+		UPDATE outlets
 		   SET shift_start_time = ?, grace_minutes = ?, checkin_close_after_minutes = ?, updated_at = ?
 		 WHERE id = ?`, startTime, grace, closeAfter, time.Now().UTC().Unix(), outletID)
 	return err
