@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { api, errMessage, type ListResponse, type Outlet } from "../../api";
+
+// MapLibre is ~1 MB and only used on this admin page, so keep it out of the
+// bundle staff phones download on start; it loads when this form mounts.
+const LocationMap = lazy(() =>
+  import("../../components/LocationMap").then((m) => ({ default: m.LocationMap })),
+);
 
 interface FormState {
   code: string;
@@ -67,6 +73,7 @@ export function AdminOutlets() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [rowBusy, setRowBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -83,20 +90,25 @@ export function AdminOutlets() {
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
-  const useMyLocation = () => {
-    if (!("geolocation" in navigator)) {
-      setError("Peramban ini tidak mendukung Geolocation.");
-      return;
+  // One-tap activation from the list: a direct PATCH of is_active, so turning
+  // an outlet on or off never depends on editing the whole form and hitting
+  // save with the checkbox in the right state.
+  const toggleActive = async (o: Outlet) => {
+    setRowBusy(o.id);
+    setError(null);
+    setSaved(null);
+    try {
+      const next = await api<Outlet>(`/api/v1/admin/outlets/${o.id}`, {
+        method: "PATCH",
+        json: { is_active: !o.is_active },
+      });
+      setSaved(`Outlet ${next.code} ${next.is_active ? "diaktifkan." : "dinonaktifkan."}`);
+      await load();
+    } catch (e) {
+      setError(errMessage(e));
+    } finally {
+      setRowBusy(null);
     }
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        set("latitude", p.coords.latitude.toFixed(7));
-        set("longitude", p.coords.longitude.toFixed(7));
-        setError(null);
-      },
-      (e) => setError(`Gagal mengambil lokasi: ${e.message}`),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    );
   };
 
   const save = async () => {
@@ -118,7 +130,9 @@ export function AdminOutlets() {
         checkin_open_before_minutes: numberField(form.openBefore, "Buka sebelum"),
         checkin_close_after_minutes: numberField(form.closeAfter, "Tutup setelah"),
         require_checkout: form.requireCheckout,
-        is_active: form.isActive,
+        // New outlets are always active; activation afterwards is the row
+        // toggle (the edit form checkbox stays as a secondary control).
+        is_active: editingId ? form.isActive : true,
       };
       if (editingId) {
         await api<Outlet>(`/api/v1/admin/outlets/${editingId}`, { method: "PATCH", json: payload });
@@ -181,9 +195,17 @@ export function AdminOutlets() {
             <input inputMode="decimal" value={form.longitude} onChange={(e) => set("longitude", e.target.value)} />
           </label>
           <div className="span-2">
-            <button type="button" className="btn ghost small-btn" onClick={useMyLocation}>
-              Gunakan lokasi saya sekarang
-            </button>
+            <Suspense fallback={<p className="hint small">Memuat peta…</p>}>
+              <LocationMap
+                latitude={form.latitude}
+                longitude={form.longitude}
+                onPick={(lat, lng) => {
+                  set("latitude", lat.toFixed(7));
+                  set("longitude", lng.toFixed(7));
+                  setError(null);
+                }}
+              />
+            </Suspense>
           </div>
           <label>
             Radius (m)
@@ -226,10 +248,14 @@ export function AdminOutlets() {
               />
               Wajib absen keluar
             </label>
-            <label className="check">
-              <input type="checkbox" checked={form.isActive} onChange={(e) => set("isActive", e.target.checked)} />
-              Outlet aktif
-            </label>
+            {editingId ? (
+              <label className="check">
+                <input type="checkbox" checked={form.isActive} onChange={(e) => set("isActive", e.target.checked)} />
+                Outlet aktif
+              </label>
+            ) : (
+              <span className="muted small">Outlet baru langsung aktif setelah disimpan.</span>
+            )}
           </div>
         </div>
         <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
@@ -268,7 +294,15 @@ export function AdminOutlets() {
                 <span>
                   <span className={`badge ${o.is_active ? "ok" : "muted"}`}>{o.is_active ? "Aktif" : "Nonaktif"}</span>
                 </span>
-                <span>
+                <span className="row gap row-actions">
+                  <button
+                    type="button"
+                    className={`btn small-btn ${o.is_active ? "ghost" : "primary"}`}
+                    onClick={() => void toggleActive(o)}
+                    disabled={rowBusy === o.id}
+                  >
+                    {rowBusy === o.id ? "…" : o.is_active ? "Nonaktifkan" : "Aktifkan"}
+                  </button>
                   <button
                     type="button"
                     className="btn ghost small-btn"

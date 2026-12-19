@@ -9,6 +9,7 @@ export interface User {
   role: "STAFF" | "ADMIN";
   status: "PENDING" | "ACTIVE" | "DISABLED";
   outlet_ids: string[];
+  has_attendance?: boolean;
   created_at?: string;
   updated_at?: string;
 }

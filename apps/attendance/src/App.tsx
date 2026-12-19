@@ -8,10 +8,12 @@ import { AdminAttendance } from "./pages/admin/Attendance";
 import { AdminOutlets } from "./pages/admin/Outlets";
 import { AdminUsers } from "./pages/admin/Users";
 import { AdminSystem } from "./pages/admin/System";
+import { SettingsPage } from "./pages/Settings";
 
 const STAFF_LINKS = [
   { path: "/", label: "Absen" },
   { path: "/history", label: "Riwayat" },
+  { path: "/settings", label: "Pengaturan" },
 ];
 
 const ADMIN_LINKS = [
@@ -20,6 +22,7 @@ const ADMIN_LINKS = [
   { path: "/admin/outlets", label: "Outlet" },
   { path: "/admin/users", label: "Staf" },
   { path: "/admin/system", label: "Sistem" },
+  { path: "/settings", label: "Pengaturan" },
 ];
 
 export default function App() {
@@ -91,6 +94,8 @@ export default function App() {
     page = isAdmin ? <AdminUsers /> : <Forbidden />;
   } else if (path === "/admin/system") {
     page = isAdmin ? <AdminSystem /> : <Forbidden />;
+  } else if (path === "/settings") {
+    page = <SettingsPage user={me} />;
   } else {
     page = (
       <section className="card">
