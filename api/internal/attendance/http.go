@@ -884,7 +884,7 @@ func (s *Service) uiHandler() http.Handler {
 			return
 		}
 		switch name {
-		case "index.html", "sw.js", "manifest.webmanifest", "favicon.ico", "icon.svg", "apple-touch-icon.png", "pwa-192.png", "pwa-512.png", "maskable-512.png":
+		case "index.html", "sw.js", "sw-force-reload.js", "manifest.webmanifest", "favicon.ico", "icon.svg", "apple-touch-icon.png", "pwa-192.png", "pwa-512.png", "maskable-512.png":
 			w.Header().Set("Cache-Control", "no-cache")
 		default:
 			w.Header().Set("Cache-Control", "public, max-age=3600")

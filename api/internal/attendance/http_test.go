@@ -1372,6 +1372,7 @@ func TestPWAShellAndIconsAreNoCache(t *testing.T) {
 	e := newTestEnv(t, nil)
 	for _, path := range []string{
 		"/sw.js",
+		"/sw-force-reload.js",
 		"/favicon.ico",
 		"/icon.svg",
 		"/apple-touch-icon.png",

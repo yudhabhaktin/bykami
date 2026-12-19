@@ -46,6 +46,17 @@ export function registerAttendanceServiceWorker(): void {
     reloadWhenSafe();
   });
 
+  // The service worker pings before forcing a navigation on upgrade. Pages
+  // running this code acknowledge it and use reloadWhenSafe instead, so a
+  // camera capture or focused form is never interrupted; legacy pages that
+  // predate this module cannot acknowledge and are navigated by the worker.
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    const port = event.ports?.[0];
+    if (port && (event.data as { type?: string } | null)?.type === "bykami-sw-update-available") {
+      port.postMessage({ type: "bykami-sw-update-ack" });
+    }
+  });
+
   const register = (): void => {
     navigator.serviceWorker
       .register("/sw.js", { scope: "/", updateViaCache: "none" })
