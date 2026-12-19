@@ -199,6 +199,36 @@ func TestTheConsoleMarksTheCurrentSection(t *testing.T) {
 	}
 }
 
+func TestBrandFaviconAndTouchIconAreServed(t *testing.T) {
+	f := newFixture(t)
+	for _, tc := range []struct{ path, mime string }{
+		{"/favicon.ico", "image/x-icon"},
+		{"/apple-touch-icon.png", "image/png"},
+		{"/icon.svg", "image/svg+xml"},
+	} {
+		w := f.get(t, tc.path, "")
+		if w.Code != http.StatusOK {
+			t.Errorf("%s = %d, want 200", tc.path, w.Code)
+		}
+		if ct := w.Header().Get("Content-Type"); ct != tc.mime {
+			t.Errorf("%s Content-Type = %q, want %q", tc.path, ct, tc.mime)
+		}
+		if w.Body.Len() < 100 {
+			t.Errorf("%s body too small (%d bytes)", tc.path, w.Body.Len())
+		}
+	}
+	body := f.get(t, "/", "").Body.String()
+	for _, want := range []string{
+		`<link rel="icon" href="/favicon.ico" sizes="32x32">`,
+		`<link rel="icon" href="/icon.svg" type="image/svg+xml">`,
+		`<link rel="apple-touch-icon" href="/apple-touch-icon.png">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("login page head missing %s", want)
+		}
+	}
+}
+
 func TestRootServesTheLoginPage(t *testing.T) {
 	f := newFixture(t)
 	w := f.get(t, "/", "")

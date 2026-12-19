@@ -6,7 +6,7 @@ import { copyFile, writeFile } from "node:fs/promises";
  * first by name when a page has no link tag for it, and the manifest is the
  * only thing that decides what an installed shortcut is called.
  */
-const ASSETS = ["icon.svg", "apple-touch-icon.png", "icon-512.png"];
+const ASSETS = ["favicon.ico", "icon.svg", "apple-touch-icon.png", "icon-512.png"];
 
 /**
  * One name for every property, including Dimsamcong. The four hostnames are one

@@ -81,7 +81,7 @@ var templateFS embed.FS
 // OFL.txt travels with it because the SIL Open Font License requires the licence
 // to accompany the font wherever it goes; it is not served, only carried.
 //
-//go:embed logo.png icon.svg geist-latin.woff2
+//go:embed logo.png icon.svg favicon.ico apple-touch-icon.png geist-latin.woff2
 var brandFS embed.FS
 
 // sessionCookie is host-only and therefore prefixed __Host-, which browsers
@@ -278,11 +278,13 @@ func (c *Console) Handler() http.Handler {
 	mux.HandleFunc("POST /password/set", c.staffOnly(c.passwordSet))
 
 	// Not behind staffOnly: the login page wears the same chrome as the rest of
-	// the console, so the logo and the typeface have to load for someone who has
-	// not signed in. None of the three says anything a stranger could not read
+	// the console, so the logo, icons and typeface have to load for someone who
+	// has not signed in. None of these says anything a stranger could not read
 	// off the marketing site anyway — they are the same files it serves.
 	mux.Handle("GET /logo.png", brandAsset("logo.png", "image/png"))
+	mux.Handle("GET /favicon.ico", brandAsset("favicon.ico", "image/x-icon"))
 	mux.Handle("GET /icon.svg", brandAsset("icon.svg", "image/svg+xml"))
+	mux.Handle("GET /apple-touch-icon.png", brandAsset("apple-touch-icon.png", "image/png"))
 	mux.Handle("GET /geist.woff2", brandAsset("geist-latin.woff2", "font/woff2"))
 	return mux
 }
