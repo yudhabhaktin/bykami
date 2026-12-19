@@ -98,40 +98,57 @@ public sealed class Template
         canvas.DrawImage(image, src, cell, ImagingFiles.Cubic, paint);
     }
 
-    public SKBitmap Render(IReadOnlyList<string> photos, string filter, int longEdge = 0)
+    public SKBitmap Render(IReadOnlyList<string> photos, string filter, int longEdge = 0) =>
+        RenderCore(photos, filter, longEdge, false, true);
+
+    internal SKBitmap RenderCore(IReadOnlyList<string> photos, string filter, int longEdge, bool fallback, bool overlay)
     {
         if (photos.Count != Cells.Length) throw new ArgumentException("Wrong photo count");
         var size = SheetSize(Layout);
-        double scale = longEdge <= 0 ? 1 : Math.Min(1, (double)longEdge / Math.Max(size.Width, size.Height));
-        int Scaled(int n) => (int)(n * scale);
-        var sheet = new SKBitmap(Scaled(size.Width), Scaled(size.Height));
+        double scale = Scale(longEdge);
+        var sheet = new SKBitmap((int)(size.Width * scale), (int)(size.Height * scale));
         try
         {
             using var canvas = new SKCanvas(sheet);
-            void Art(string kind, SKBlendMode blend)
-            {
-                using var stream = Asset(kind);
-                using var image = SKImage.FromEncodedData(stream) ?? throw new InvalidDataException(kind);
-                using var paint = new SKPaint { BlendMode = blend };
-                canvas.DrawImage(image, SKRect.Create(sheet.Width, sheet.Height), ImagingFiles.Cubic, paint);
-            }
             canvas.Clear(SKColors.White);
-            if (!string.IsNullOrEmpty(Background)) Art("background", SKBlendMode.Src);
-            using var matrix = Filter(filter);
-            using var paint = new SKPaint { ColorFilter = matrix, BlendMode = SKBlendMode.Src };
-            for (int i = 0; i < Cells.Length; i++)
-            {
-                var c = Cells[i];
-                using var photo = ImagingFiles.Read(photos[i]);
-                DrawCover(canvas, SKRectI.Create(Scaled(c.X), Scaled(c.Y), Scaled(c.W), Scaled(c.H)), photo, paint);
-            }
-            if (!string.IsNullOrEmpty(Overlay)) Art("overlay", SKBlendMode.SrcOver);
+            if (!string.IsNullOrEmpty(Background)) Art(canvas, "background", SKBlendMode.Src);
+            DrawCells(canvas, photos, filter, scale, fallback);
+            if (overlay && !string.IsNullOrEmpty(Overlay)) Art(canvas, "overlay", SKBlendMode.SrcOver);
             return sheet;
         }
         catch
         {
             sheet.Dispose();
             throw;
+        }
+    }
+
+    internal double Scale(int edge)
+    {
+        var size = SheetSize(Layout);
+        return edge <= 0 ? 1 : Math.Min(1, (double)edge / Math.Max(size.Width, size.Height));
+    }
+
+    internal void Art(SKCanvas canvas, string kind, SKBlendMode blend)
+    {
+        using var stream = Asset(kind);
+        using var image = SKImage.FromEncodedData(stream) ?? throw new InvalidDataException(kind);
+        using var paint = new SKPaint { BlendMode = blend };
+        canvas.DrawImage(image, canvas.DeviceClipBounds, ImagingFiles.Cubic, paint);
+    }
+
+    internal void DrawCells(SKCanvas canvas, IReadOnlyList<string> photos, string filter, double scale, bool fallback)
+    {
+        int Scaled(int n) => (int)(n * scale);
+        using var matrix = Filter(filter);
+        using var paint = new SKPaint { ColorFilter = matrix, BlendMode = SKBlendMode.Src };
+        for (int i = 0; i < Cells.Length; i++)
+        {
+            var c = Cells[i];
+            if (fallback && string.IsNullOrEmpty(photos[i])) continue;
+            using var photo = fallback ? Gif.TryRead(photos[i]) : ImagingFiles.Read(photos[i]);
+            if (photo == null) continue;
+            DrawCover(canvas, SKRectI.Create(Scaled(c.X), Scaled(c.Y), Scaled(c.W), Scaled(c.H)), photo, paint);
         }
     }
 
