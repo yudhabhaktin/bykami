@@ -883,9 +883,10 @@ func (s *Service) uiHandler() http.Handler {
 			files.ServeHTTP(w, r2)
 			return
 		}
-		if name == "index.html" || name == "sw.js" || name == "manifest.webmanifest" {
+		switch name {
+		case "index.html", "sw.js", "sw-force-reload.js", "manifest.webmanifest", "favicon.ico", "icon.svg", "apple-touch-icon.png", "pwa-192.png", "pwa-512.png", "maskable-512.png":
 			w.Header().Set("Cache-Control", "no-cache")
-		} else {
+		default:
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 		}
 		// Go's MIME table has no entry for .webmanifest, so the file server would

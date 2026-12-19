@@ -69,7 +69,7 @@ export function AdminSystem() {
       <section className="card flush">
         <h2 className="pad">Riwayat Pembersihan</h2>
         <div className="table-wrap">
-          <div className="table system-table">
+          <div className="table system-table records-table">
             <div className="tr th">
               <span>Mulai (UTC)</span>
               <span>Jenis</span>
@@ -81,13 +81,13 @@ export function AdminSystem() {
             </div>
             {runs.map((r) => (
               <div className="tr" key={r.id}>
-                <span>{r.started_at}</span>
-                <span>{r.trigger_type}</span>
-                <span>{r.dry_run ? "Dry run" : "Hapus"}</span>
-                <span>{r.scanned_count}</span>
-                <span>{r.deleted_count}</span>
-                <span>{r.failed_count}</span>
-                <span>{r.duration_ms} ms</span>
+                <span data-label="Mulai (UTC)" className="cell-primary">{r.started_at}</span>
+                <span data-label="Jenis">{r.trigger_type}</span>
+                <span data-label="Mode">{r.dry_run ? "Dry run" : "Hapus"}</span>
+                <span data-label="Diperiksa">{r.scanned_count}</span>
+                <span data-label="Dihapus">{r.deleted_count}</span>
+                <span data-label="Gagal">{r.failed_count}</span>
+                <span data-label="Durasi">{r.duration_ms} ms</span>
               </div>
             ))}
           </div>
@@ -98,7 +98,7 @@ export function AdminSystem() {
       <section className="card flush">
         <h2 className="pad">Antrean Notifikasi</h2>
         <div className="table-wrap">
-          <div className="table system-table">
+          <div className="table system-table system-table--outbox records-table">
             <div className="tr th">
               <span>Saluran</span>
               <span>Status</span>
@@ -108,15 +108,15 @@ export function AdminSystem() {
             </div>
             {outbox.map((o) => (
               <div className="tr" key={o.id}>
-                <span>{o.channel}</span>
-                <span>
+                <span data-label="Saluran" className="cell-primary">{o.channel}</span>
+                <span data-label="Status">
                   <span className={`badge ${o.status === "SENT" ? "ok" : o.status === "FAILED" ? "bad" : "warn"}`}>
                     {o.status}
                   </span>
                 </span>
-                <span>{o.attempt_count}</span>
-                <span>{o.next_retry_at}</span>
-                <span className="small">{o.last_error || "—"}</span>
+                <span data-label="Percobaan">{o.attempt_count}</span>
+                <span data-label="Coba lagi">{o.next_retry_at}</span>
+                <span data-label="Error terakhir" className="small">{o.last_error || "—"}</span>
               </div>
             ))}
           </div>

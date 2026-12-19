@@ -154,7 +154,7 @@ export function AdminAttendance() {
 
       <section className="card flush">
         <div className="table-wrap">
-          <div className="table">
+          <div className="table records-table">
             <div className="tr th">
               <span>Tanggal</span>
               <span>Staf</span>
@@ -169,24 +169,24 @@ export function AdminAttendance() {
             </div>
             {items.map((it) => (
               <div className="tr" key={it.id}>
-                <span>{it.attendance_date}</span>
-                <span>
+                <span data-label="Tanggal">{it.attendance_date}</span>
+                <span data-label="Staf" className="cell-primary">
                   {it.staff_name || it.email}
                   <small className="muted"> {it.employee_code}</small>
                 </span>
-                <span>{it.outlet_name}</span>
-                <span>{it.shift_label || "—"}</span>
-                <span>{it.local_time_display}</span>
-                <span>
+                <span data-label="Outlet">{it.outlet_name}</span>
+                <span data-label="Shift">{it.shift_label || "—"}</span>
+                <span data-label="Waktu (lokal)">{it.local_time_display}</span>
+                <span data-label="Status">
                   <span className={`badge ${it.check_type === "CHECK_OUT" ? "muted" : it.is_late ? "warn" : "ok"}`}>
                     {it.check_type === "CHECK_OUT" ? "CHECK-OUT" : it.is_late ? "TERLAMBAT" : "TEPAT"}
                   </span>
                 </span>
-                <span>{it.late_minutes || "—"}</span>
-                <span>
+                <span data-label="Telat">{it.late_minutes || "—"}</span>
+                <span data-label="Jarak / akurasi">
                   {it.distance_meters.toFixed(1)} m / ±{it.gps_accuracy_meters.toFixed(1)} m
                 </span>
-                <span>
+                <span data-label="Tanda">
                   {it.has_flags
                     ? it.suspicious_flags.map((f) => (
                         <span className="badge warn" key={f} title={f}>
@@ -195,7 +195,7 @@ export function AdminAttendance() {
                       ))
                     : "—"}
                 </span>
-                <span>
+                <span className="cell-actions">
                   {it.photo_status === "AVAILABLE" ? (
                     <button type="button" className="btn ghost small-btn" onClick={() => setPhotoItem(it)}>
                       Lihat

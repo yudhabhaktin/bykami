@@ -36,14 +36,17 @@ export default defineConfig({
     keepEmbedMarker(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["favicon.svg"],
+      // Registration + update/reload handling lives in src/pwa.ts so a new
+      // release is picked up on launch/resume without a hard refresh.
+      injectRegister: false,
+      includeAssets: ["icon.svg"],
       manifest: {
         name: "Absensi Photobox byKAMI",
         short_name: "Absensi",
         description: "Absensi outlet photobox: GPS + foto langsung (PAP)",
         lang: "id",
-        theme_color: "#14110f",
-        background_color: "#ffffff",
+        theme_color: "#FFFFFF",
+        background_color: "#FAF8F4",
         display: "standalone",
         orientation: "portrait",
         start_url: "/",
@@ -55,11 +58,18 @@ export default defineConfig({
         ],
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
+        // Bump ?v= when sw-force-reload.js changes so /sw.js bytes change too
+        // (the imported script alone is not part of the generated worker).
+        importScripts: ["/sw-force-reload.js?v=1"],
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
         // MapLibre (~1.6 MB with its worker) is only fetched on the admin
         // Outlet page and its tiles need network anyway; keep it out of the
         // install-time precache so staff phones don't download it up front.
-        globIgnores: ["assets/LocationMap-*", "assets/maplibre-gl-worker-*"],
+        // sw-force-reload.js is imported by the worker itself, not precached.
+        globIgnores: ["assets/LocationMap-*", "assets/maplibre-gl-worker-*", "sw-force-reload.js"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/healthz/],
         runtimeCaching: [

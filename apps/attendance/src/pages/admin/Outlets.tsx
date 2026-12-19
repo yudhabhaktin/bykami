@@ -598,7 +598,7 @@ export function AdminOutlets() {
 
       <section className="card flush">
         <div className="table-wrap">
-          <div className="table outlets-table">
+          <div className="table outlets-table records-table">
             <div className="tr th">
               <span>Kode</span>
               <span>Nama</span>
@@ -610,26 +610,26 @@ export function AdminOutlets() {
             </div>
             {outlets.map((o) => (
               <div className="tr" key={o.id}>
-                <span>{o.code}</span>
-                <span>
+                <span data-label="Kode">{o.code}</span>
+                <span data-label="Nama" className="cell-primary">
                   {o.name}
                   <small className="muted"> {o.timezone}</small>
                 </span>
-                <span>
+                <span data-label="Koordinat">
                   {o.latitude.toFixed(5)}, {o.longitude.toFixed(5)}
                 </span>
-                <span>
+                <span data-label="Radius / akurasi">
                   {o.radius_meters} m / ±{o.max_accuracy_meters} m
                 </span>
-                <span>
+                <span data-label="Shift">
                   {(o.shifts ?? []).length === 0
                     ? "Belum ada shift"
                     : (o.shifts ?? []).map((s) => `${s.name} ${s.start_time}–${s.end_time}`).join(" · ")}
                 </span>
-                <span>
+                <span data-label="Status">
                   <span className={`badge ${o.is_active ? "ok" : "muted"}`}>{o.is_active ? "Aktif" : "Nonaktif"}</span>
                 </span>
-                <span className="row gap row-actions">
+                <span className="row gap row-actions cell-actions">
                   <button
                     type="button"
                     className={`btn small-btn ${o.is_active ? "ghost" : "primary"}`}
