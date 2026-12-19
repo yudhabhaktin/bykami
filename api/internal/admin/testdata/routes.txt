@@ -99,6 +99,7 @@ POST /operators/disable 403 403:role 403:role 303:/
 POST /operators/reset 403 403:role 403:role 303:/
 GET /operators/reauth 200 200 303:/bookings 303:/
 POST /operators/reauth 403 403 403:role 303:/
+GET /fleet-confirm 403 403 303:/bookings 303:/
 GET /operators/add 200 403 303:/bookings 303:/
 GET /operators/manage 200 403 303:/bookings 303:/
 GET /operators/unmanage 200 403 303:/bookings 303:/

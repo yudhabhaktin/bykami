@@ -52,6 +52,28 @@ func (c *Console) fleetRoutes(m routeRegistrar) {
 	m.HandleFunc("POST /booth-settings", c.staffOnly(c.fleetWrite))
 }
 
+// fleetConfirm renders the fleet confirmation form after a Google
+// re-authentication. The grant was minted by the OAuth callback and is only
+// read here; the action itself runs from the confirm form's POST, never a GET.
+func (c *Console) fleetConfirm(w http.ResponseWriter, r *http.Request, op string) {
+	tok := r.URL.Query().Get("reauth")
+	g, ok := c.peekFleetGoogle(tok, sessionDigest(r))
+	if !ok {
+		http.Error(w, "Konfirmasi kedaluwarsa.", 403)
+		return
+	}
+	cred, ok := c.current(r)
+	if !ok || !cred.CanManage {
+		http.Error(w, "Konfirmasi manajer diperlukan.", 403)
+		return
+	}
+	c.render(w, r, 200, "fleet.html", page{
+		Operator: op, Title: "Konfirmasi", CSRF: csrfToken(r), CanManage: true,
+		ReauthTarget: g.path, ReauthToken: tok, ConfirmAction: g.label,
+		Fleet: fleetView{Mode: "confirm", Scope: g.scope, ScopeID: g.scopeID, Body: g.body},
+	})
+}
+
 func (c *Console) fleetError(w http.ResponseWriter, err error) {
 	var ae *attendance.APIError
 	switch {
@@ -102,6 +124,22 @@ func (c *Console) confirmed(w http.ResponseWriter, r *http.Request, op, action s
 		http.Error(w, "Konfirmasi kedaluwarsa.", 403)
 		return false
 	}
+	// A manager signed in with Google has no console password. The form's
+	// Google button posts the same action with method=google; the round trip
+	// proves the linked Google account again and returns to a confirm page.
+	if r.PostFormValue("method") == "google" {
+		cred, ok := c.current(r)
+		if !ok || !cred.CanManage {
+			http.Error(w, "Konfirmasi manajer diperlukan.", 403)
+			return false
+		}
+		if cred.GoogleSub == "" || !c.configured() {
+			http.Error(w, "Akun ini tidak tertaut ke Google.", 403)
+			return false
+		}
+		c.startAuth(w, r, authState{purpose: "fleet", session: sessionDigest(r), binding: binding, label: action, path: r.URL.Path, scope: scope, scopeID: id, body: body})
+		return false
+	}
 	ip := callerIP(r)
 	locked, err := c.auth.IsLockedOut(r.Context(), ip)
 	if err != nil {
@@ -111,10 +149,14 @@ func (c *Console) confirmed(w http.ResponseWriter, r *http.Request, op, action s
 		http.Error(w, "Terlalu banyak percobaan kata sandi. Coba lagi dalam 15 menit.", 403)
 		return false
 	}
-	cred, err := c.auth.VerifyByLabel(r.Context(), op, r.PostFormValue("password"))
-	if err != nil || !cred.CanManage {
+	verified, err := c.auth.VerifyByLabel(r.Context(), op, r.PostFormValue("password"))
+	if err != nil || !verified.CanManage {
 		if recordErr := c.auth.RecordAttempt(r.Context(), ip); recordErr != nil {
 			c.log.Error("admin: record attempt", "err", recordErr)
+		}
+		if cred, ok := c.current(r); ok && !cred.PasswordEnabled && cred.GoogleSub != "" {
+			http.Error(w, "Konfirmasi dengan Google diperlukan.", 403)
+			return false
 		}
 		http.Error(w, "Konfirmasi kata sandi diperlukan.", 403)
 		return false

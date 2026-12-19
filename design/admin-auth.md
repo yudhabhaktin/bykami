@@ -51,6 +51,9 @@ already has a manager.
 
 Every operator-management action requires fresh confirmation from a manager.
 The interstitial accepts the manager’s own password or linked Google account.
+The same holds for fleet confirmations (booth, WhatsApp, catalog, vendor):
+a Google-only manager presses "Konfirmasi dengan Google" and the OAuth round
+trip returns to a GET confirm page whose CSRF-protected POST runs the action.
 The resulting single-use grant binds the session, action and target label for
 120 seconds. Only the CSRF-protected confirmation POST changes anything.
 
