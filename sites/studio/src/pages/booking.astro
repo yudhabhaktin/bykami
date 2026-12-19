@@ -102,17 +102,53 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
               <p class="times-legend muted ui" data-times-legend>
                 Pilih jam yang tersedia. Jam berwarna abu-abu sudah terpesan. Semua waktu dalam WIB.
               </p>
-              <div class="loading" data-times-loading hidden>Memuat jadwal…</div>
-              <div data-days class="days scroll-x" role="group" aria-label="Pilih tanggal"></div>
-              <p class="error" data-time-error role="status" aria-live="polite" hidden></p>
-              <div data-times class="times" role="group" aria-label="Pilih jam"></div>
-              <p class="muted empty" data-times-full hidden>
-                Semua jam yang ditampilkan sudah terpesan. Pilih tanggal lain untuk melihat jadwal tersedia.
-              </p>
-              <p class="muted empty" data-times-empty hidden>
-                Tidak ada jadwal tersedia pada tanggal ini. Coba pilih tanggal lain.
-              </p>
-              <p class="sr-only" data-times-status role="status" aria-live="polite"></p>
+              <div class="loading" data-times-loading role="status" hidden>Memuat jadwal…</div>
+              <div class="schedule-grid">
+                <section class="calendar" data-days aria-label="Kalender tanggal" aria-busy="false">
+                  <div class="cal-head">
+                    <button type="button" class="cal-nav" data-prev-month aria-label="Bulan sebelumnya">
+                      <Icon name="chevron-left" size={18} />
+                    </button>
+                    <p class="cal-month" data-month-label aria-live="polite"></p>
+                    <button type="button" class="cal-nav" data-next-month aria-label="Bulan berikutnya">
+                      <Icon name="chevron-right" size={18} />
+                    </button>
+                  </div>
+                  <table class="cal-table" aria-label="Pilih tanggal booking">
+                    <thead>
+                      <tr>
+                        <th scope="col" aria-label="Senin">Sen</th>
+                        <th scope="col" aria-label="Selasa">Sel</th>
+                        <th scope="col" aria-label="Rabu">Rab</th>
+                        <th scope="col" aria-label="Kamis">Kam</th>
+                        <th scope="col" aria-label="Jumat">Jum</th>
+                        <th scope="col" aria-label="Sabtu">Sab</th>
+                        <th scope="col" aria-label="Minggu">Min</th>
+                      </tr>
+                    </thead>
+                    <tbody data-cal-body></tbody>
+                  </table>
+                  <p class="cal-legend muted ui" data-cal-legend>
+                    <span class="cal-key"><span class="cal-dot" aria-hidden="true"></span>Tersedia</span>
+                    <span class="cal-key"><span class="cal-dash" aria-hidden="true"></span>Penuh</span>
+                    <span class="cal-key cal-key-muted">Tidak tersedia</span>
+                  </p>
+                  <p class="sr-only" data-cal-status role="status" aria-live="polite"></p>
+                </section>
+
+                <div class="time-panel" aria-busy="false">
+                  <p class="times-title ui">Jam tersedia<span class="times-day muted" data-day-label>Pilih tanggal</span></p>
+                  <p class="error" data-time-error role="status" aria-live="polite" hidden></p>
+                  <div data-times class="times" role="group" aria-label="Pilih jam"></div>
+                  <p class="muted empty" data-times-full hidden>
+                    Semua jam yang ditampilkan sudah terpesan. Pilih tanggal lain untuk melihat jadwal tersedia.
+                  </p>
+                  <p class="muted empty" data-times-empty hidden>
+                    Tidak ada jadwal tersedia pada tanggal ini. Coba pilih tanggal lain.
+                  </p>
+                  <p class="sr-only" data-times-status role="status" aria-live="polite"></p>
+                </div>
+              </div>
               <div class="step-back">
                 <button type="button" class="btn link ui" data-back="service">
                   <Icon name="chevron-left" size={16} />Ganti paket
@@ -293,6 +329,9 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
 
   var DAYS =["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  var MONTH_NAMES = ["Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+  var DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
   // The photograph on each package card, so somebody choosing between two
   // packages can see the room behind the price. The prices and headcounts never
@@ -457,6 +496,10 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
   var order = ["service", "time", "details"];
 
   var state = { service: null, slots: {}, booked: {}, day: null, slot: null, backdrop: null };
+  state.windowFrom = "";
+  state.windowTo = "";
+  state.viewMonth = "";
+  state.renderedMonth = "";
 
   function show(name) {
     for (var k in steps) steps[k].hidden = k !== name;
@@ -723,6 +766,8 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     state.slot = null;
     state.slots = {};
     state.booked = {};
+    state.viewMonth = "";
+    state.renderedMonth = "";
     fillHeadcount(service);
     fillBackdrops(service);
     updateSummary();
@@ -782,15 +827,29 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
   }
 
   function loadAvailability(service) {
-    var days = el("[data-days]");
     var times = el("[data-times]");
-    days.innerHTML = "";
+    var body = el("[data-cal-body]");
+    var loading = el("[data-times-loading]");
     times.innerHTML = "";
+    if (body) body.innerHTML = "";
+    var monthLabel = el("[data-month-label]");
+    if (monthLabel) monthLabel.textContent = "";
+    var prev = el("[data-prev-month]");
+    var next = el("[data-next-month]");
+    if (prev) prev.disabled = true;
+    if (next) next.disabled = true;
     state.slots = {};
     state.booked = {};
+    state.renderedMonth = "";
     el("[data-times-empty]").hidden = true;
     el("[data-times-full]").hidden = true;
-    el("[data-times-loading]").hidden = false;
+    el("[data-times-empty]").textContent =
+      "Tidak ada jadwal tersedia pada tanggal ini. Coba pilih tanggal lain.";
+    el("[data-day-label]").textContent = "Pilih tanggal";
+    loading.hidden = false;
+    el("[data-days]").setAttribute("aria-busy", "true");
+    var panel = el(".time-panel");
+    if (panel) panel.setAttribute("aria-busy", "true");
 
     // One request for the whole window rather than one per day. The window is 31
     // days, the response is cached at the edge for a minute, and it means picking
@@ -798,21 +857,29 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     // by waiting, not by bytes.
     var from = new Date();
     var to = new Date(from.getTime() + 31 * 86400000);
+    state.windowFrom = ymd(from);
+    state.windowTo = ymd(to);
+    if (!state.day) state.viewMonth = state.windowFrom.slice(0, 7);
 
     fetch(apiBase + "/v1/booking/availability?service=" + encodeURIComponent(service.id) +
-      "&from=" + ymd(from) + "&to=" + ymd(to))
+      "&from=" + state.windowFrom + "&to=" + state.windowTo)
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (data) {
-        el("[data-times-loading]").hidden = true;
+        loading.hidden = true;
+        el("[data-days]").setAttribute("aria-busy", "false");
+        if (panel) panel.setAttribute("aria-busy", "false");
         state.slots = groupByDay(data.slots || []);
         state.booked = groupByDay(data.booked || []);
         renderDays();
       })
       .catch(function () {
-        el("[data-times-loading]").hidden = true;
+        loading.hidden = true;
+        el("[data-days]").setAttribute("aria-busy", "false");
+        if (panel) panel.setAttribute("aria-busy", "false");
         el("[data-times-empty]").hidden = false;
         el("[data-times-empty]").textContent =
           "Jadwal belum bisa dimuat. Coba lagi atau chat admin.";
+        el("[data-times-status]").textContent = "Jadwal belum bisa dimuat.";
       });
   }
 
@@ -841,58 +908,288 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     return Object.keys(seen).sort();
   }
 
-  function renderDays() {
-    var host = el("[data-days]");
-    host.innerHTML = "";
-    var days = allDays();
-    el("[data-times-full]").hidden = true;
-    el("[data-times-empty]").hidden = true;
-    if (!days.length) {
-      el("[data-times-empty]").hidden = false;
-      el("[data-times-empty]").textContent =
-        "Belum ada jadwal tersedia untuk paket ini. Coba pilih paket lain.";
-      el("[data-times-status]").textContent = "Tidak ada jadwal tersedia untuk paket ini.";
+  function parseDay(day) {
+    var p = day.split("-");
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+
+  function padDay(n) { return n < 10 ? "0" + n : String(n); }
+
+  function wibToday() {
+    var d = new Date(Date.now() + 7 * 3600000);
+    return d.getUTCFullYear() + "-" + padDay(d.getUTCMonth() + 1) + "-" + padDay(d.getUTCDate());
+  }
+
+  function monthOf(day) { return day.slice(0, 7); }
+  function inWindow(day) {
+    return !!(state.windowFrom && state.windowTo && day >= state.windowFrom && day <= state.windowTo);
+  }
+  function windowHasMonth(ym) {
+    return !!(state.windowFrom && state.windowTo &&
+      ym >= monthOf(state.windowFrom) && ym <= monthOf(state.windowTo));
+  }
+  function monthShift(ym, delta) {
+    var p = ym.split("-");
+    var d = new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1);
+    return d.getFullYear() + "-" + padDay(d.getMonth() + 1);
+  }
+  function monthLabel(ym) {
+    var p = ym.split("-");
+    return MONTH_NAMES[Number(p[1]) - 1] + " " + p[0];
+  }
+  function dayLabelLong(day) {
+    var d = parseDay(day);
+    return DAY_NAMES[d.getDay()] + ", " + d.getDate() + " " + MONTH_NAMES[d.getMonth()];
+  }
+  function windowDays() {
+    var out = [];
+    if (!state.windowFrom || !state.windowTo) return out;
+    var cur = parseDay(state.windowFrom);
+    var end = parseDay(state.windowTo);
+    for (var guard = 0; cur <= end && guard < 40; guard++) {
+      out.push(ymd(cur));
+      cur = new Date(cur.getTime());
+      cur.setDate(cur.getDate() + 1);
+    }
+    return out;
+  }
+  function freeOn(day) { return (state.slots[day] || []).length; }
+  function bookedOn(day) { return (state.booked[day] || []).length; }
+  function firstFreeInMonth(ym) {
+    if (!windowHasMonth(ym)) return null;
+    var list = windowDays();
+    for (var i = 0; i < list.length; i++) {
+      if (monthOf(list[i]) === ym && freeOn(list[i]) > 0) return list[i];
+    }
+    return null;
+  }
+  function firstAvailableDay() {
+    var list = windowDays();
+    for (var i = 0; i < list.length; i++) {
+      if (freeOn(list[i]) > 0) return list[i];
+    }
+    return null;
+  }
+
+  function dayState(day) {
+    var free = freeOn(day);
+    var booked = bookedOn(day);
+    var inside = inWindow(day);
+    return {
+      free: free,
+      booked: booked,
+      inside: inside,
+      today: day === wibToday(),
+      available: inside && free > 0,
+      full: inside && free === 0 && booked > 0,
+      unavailable: inside && free === 0 && booked === 0,
+    };
+  }
+
+  function renderCalendar() {
+    var body = el("[data-cal-body]");
+    var label = el("[data-month-label]");
+    var prev = el("[data-prev-month]");
+    var next = el("[data-next-month]");
+    if (!body || !label) return;
+    var ym = state.viewMonth;
+    if (!ym) {
+      label.textContent = "";
+      body.innerHTML = "";
+      if (prev) prev.disabled = true;
+      if (next) next.disabled = true;
       return;
     }
-    days.forEach(function (day) {
-      var parts = day.split("-");
-      var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-      var free = (state.slots[day] || []).length;
-      var booked = (state.booked[day] || []).length;
-      var full = free === 0 && booked > 0;
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "day" + (full ? " is-full" : "");
-      b.setAttribute("aria-label",
-        DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()] +
-        (full ? ", semua jam terpesan" : ", " + free + " jam tersedia"));
-      b.innerHTML =
-        '<span class="day-name ui">' + DAYS[d.getDay()] + "</span>" +
-        '<span class="day-num tabular">' + d.getDate() + "</span>" +
-        '<span class="day-mon muted ui">' + MONTHS[d.getMonth()] + "</span>";
-      b.addEventListener("click", function () { clearTimeError(); chooseDay(day); });
-      host.appendChild(b);
-    });
-    // Keep the day the visitor was already looking at when it still has a free
-    // time (for example after a 409 reload); otherwise land on the first day
-    // that does have availability.
-    var keep = state.day && days.indexOf(state.day) > -1 && (state.slots[state.day] || []).length > 0
-      ? state.day
+    label.textContent = monthLabel(ym);
+    var prevDisabled = !windowHasMonth(monthShift(ym, -1));
+    var nextDisabled = !windowHasMonth(monthShift(ym, 1));
+    if (prev) {
+      prev.disabled = prevDisabled;
+      prev.setAttribute("aria-label", prevDisabled ? "Bulan sebelumnya" :
+        "Bulan sebelumnya: " + monthLabel(monthShift(ym, -1)));
+    }
+    if (next) {
+      next.disabled = nextDisabled;
+      next.setAttribute("aria-label", nextDisabled ? "Bulan berikutnya" :
+        "Bulan berikutnya: " + monthLabel(monthShift(ym, 1)));
+    }
+    var p = ym.split("-");
+    var year = Number(p[0]);
+    var mon = Number(p[1]) - 1;
+    var first = new Date(year, mon, 1);
+    var daysInMonth = new Date(year, mon + 1, 0).getDate();
+    var offset = (first.getDay() + 6) % 7;
+    var weeks = [];
+    var week = [];
+    var i;
+    for (i = 0; i < offset; i++) week.push('<td class="cal-empty" aria-hidden="true"></td>');
+    for (var d = 1; d <= daysInMonth; d++) {
+      var day = year + "-" + padDay(mon + 1) + "-" + padDay(d);
+      var info = dayState(day);
+      var inner = "";
+      if (info.available || info.full || info.unavailable) {
+        var cls = "cal-day";
+        if (info.today) cls += " is-today";
+        if (day === state.day) cls += " is-selected";
+        if (info.full) cls += " is-full";
+        else if (info.unavailable) cls += " is-unavailable";
+        var name = DAY_NAMES[parseDay(day).getDay()] + ", " + d + " " + MONTH_NAMES[mon] + " " + year;
+        var stateText = info.available ? ", " + info.free + " jam tersedia" :
+          (info.full ? ", semua jam terpesan" : ", tidak tersedia");
+        var marker = info.available
+          ? '<span class="cal-dot" aria-hidden="true"></span>'
+          : (info.full ? '<span class="cal-dash" aria-hidden="true"></span>' : "");
+        var todayAttr = info.today ? ' aria-current="date"' : "";
+        if (info.available) {
+          inner = '<button type="button" class="' + cls + '" data-date="' + day + '" ' +
+            'aria-label="' + esc(name + stateText) + '" aria-pressed="' +
+            (day === state.day ? "true" : "false") + '"' + todayAttr + '>' +
+            '<span class="cal-num tabular">' + d + "</span>" + marker + "</button>";
+        } else {
+          inner = '<button type="button" class="' + cls + '" data-date="' + day + '" disabled ' +
+            'aria-label="' + esc(name + stateText) + '"' + todayAttr + '>' +
+            '<span class="cal-num tabular">' + d + "</span>" + marker + "</button>";
+        }
+      } else if (!info.inside) {
+        inner = '<span class="cal-day is-outside" aria-hidden="true">' +
+          '<span class="cal-num tabular">' + d + "</span></span>";
+      }
+      week.push("<td>" + inner + "</td>");
+      if (week.length === 7) { weeks.push("<tr>" + week.join("") + "</tr>"); week = []; }
+    }
+    if (week.length) {
+      while (week.length < 7) week.push('<td class="cal-empty" aria-hidden="true"></td>');
+      weeks.push("<tr>" + week.join("") + "</tr>");
+    }
+    body.innerHTML = weeks.join("");
+    var buttons = body.querySelectorAll("button.cal-day");
+    for (i = 0; i < buttons.length; i++) {
+      var b = buttons[i];
+      if (!b.disabled) {
+        b.addEventListener("click", function () {
+          clearTimeError();
+          chooseDay(this.getAttribute("data-date"));
+        });
+      }
+    }
+    state.renderedMonth = ym;
+  }
+
+  function markSelectedDay() {
+    var body = el("[data-cal-body]");
+    if (!body) return;
+    var buttons = body.querySelectorAll("button.cal-day[data-date]");
+    for (var i = 0; i < buttons.length; i++) {
+      var b = buttons[i];
+      var on = b.getAttribute("data-date") === state.day;
+      b.classList.toggle("is-selected", on);
+      if (!b.disabled) b.setAttribute("aria-pressed", String(on));
+    }
+  }
+
+  function setDayHeading() {
+    var label = el("[data-day-label]");
+    if (label) label.textContent = state.day ? dayLabelLong(state.day) : "Pilih tanggal";
+  }
+
+  function showNoDay(message) {
+    el("[data-times]").innerHTML = "";
+    el("[data-times-full]").hidden = true;
+    var empty = el("[data-times-empty]");
+    empty.hidden = false;
+    empty.textContent = message;
+    setDayHeading();
+  }
+
+  function renderDays() {
+    var host = el("[data-times]");
+    el("[data-times-full]").hidden = true;
+    el("[data-times-empty]").hidden = true;
+    host.innerHTML = "";
+    var days = allDays();
+
+    if (!days.length) {
+      state.day = null;
+      state.viewMonth = windowHasMonth(state.viewMonth) ? state.viewMonth : monthOf(state.windowFrom || wibToday());
+      renderCalendar();
+      showNoDay("Belum ada jadwal tersedia untuk paket ini. Coba pilih paket lain.");
+      el("[data-times-status]").textContent = "Belum ada jadwal tersedia untuk paket ini.";
+      return;
+    }
+
+    var keep = state.day && inWindow(state.day) && freeOn(state.day) > 0 ? state.day : null;
+    var inViewedMonth = state.viewMonth && windowHasMonth(state.viewMonth)
+      ? firstFreeInMonth(state.viewMonth)
       : null;
-    var firstFree = days.find(function (day) { return (state.slots[day] || []).length > 0; });
-    chooseDay(keep || firstFree || days[0]);
+    var selected = keep || inViewedMonth || firstAvailableDay();
+    if (selected) {
+      state.day = selected;
+      state.viewMonth = monthOf(selected);
+      renderCalendar();
+      setDayHeading();
+      renderTimes();
+      el("[data-times-status]").textContent = dayLabelLong(selected) + ": " +
+        freeOn(selected) + " jam tersedia, " + bookedOn(selected) + " sudah terpesan.";
+      return;
+    }
+
+    state.day = null;
+    var baseMonth = state.viewMonth && windowHasMonth(state.viewMonth)
+      ? state.viewMonth
+      : monthOf(state.windowFrom || days[0]);
+    state.viewMonth = baseMonth;
+    renderCalendar();
+    showNoDay("Belum ada jadwal tersedia di bulan ini. Coba pilih bulan lain.");
+    el("[data-times-status]").textContent = monthLabel(baseMonth) + ": tidak ada jadwal tersedia.";
   }
 
   function chooseDay(day) {
+    if (!day) return;
     state.day = day;
-    var host = el("[data-days]");
-    var buttons = host.querySelectorAll(".day");
-    var days = allDays();
-    for (var i = 0; i < buttons.length; i++) {
-      buttons[i].setAttribute("aria-pressed", String(days[i] === day));
-    }
+    if (state.viewMonth !== monthOf(day)) state.viewMonth = monthOf(day);
+    if (state.renderedMonth !== state.viewMonth) renderCalendar();
+    else markSelectedDay();
+    setDayHeading();
+    el("[data-times-full]").hidden = true;
+    el("[data-times-empty]").hidden = true;
     renderTimes();
+    var status = el("[data-cal-status]");
+    if (status) status.textContent = dayLabelLong(day) + " dipilih.";
   }
+
+  function changeMonth(delta) {
+    var target = monthShift(state.viewMonth, delta);
+    if (!target || !windowHasMonth(target)) return;
+    state.viewMonth = target;
+    var first = firstFreeInMonth(target);
+    clearTimeError();
+    el("[data-times-full]").hidden = true;
+    el("[data-times-empty]").hidden = true;
+    if (first) {
+      state.day = first;
+      renderCalendar();
+      markSelectedDay();
+      setDayHeading();
+      renderTimes();
+      el("[data-times-status]").textContent = dayLabelLong(first) + ": " +
+        freeOn(first) + " jam tersedia, " + bookedOn(first) + " sudah terpesan.";
+    } else {
+      state.day = null;
+      renderCalendar();
+      showNoDay("Belum ada jadwal tersedia di bulan ini. Coba pilih bulan lain.");
+      el("[data-times-status]").textContent = monthLabel(target) + ": tidak ada jadwal tersedia.";
+    }
+    var status = el("[data-cal-status]");
+    if (status) {
+      status.textContent = monthLabel(target) +
+        (first ? ", " + dayLabelLong(first) + " dipilih." : ", tidak ada jadwal tersedia.");
+    }
+  }
+
+  var prevMonthButton = el("[data-prev-month]");
+  var nextMonthButton = el("[data-next-month]");
+  if (prevMonthButton) prevMonthButton.addEventListener("click", function () { changeMonth(-1); });
+  if (nextMonthButton) nextMonthButton.addEventListener("click", function () { changeMonth(1); });
 
   function renderTimes() {
     var host = el("[data-times]");
@@ -938,11 +1235,7 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
       }
       host.appendChild(b);
     });
-    var parts = (state.day || "").split("-");
-    var dayLabel = parts.length === 3
-      ? DAYS[new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])).getDay()] +
-        " " + Number(parts[2]) + " " + MONTHS[Number(parts[1]) - 1]
-      : "";
+    var dayLabel = state.day ? dayLabelLong(state.day) : "";
     el("[data-times-status]").textContent = dayLabel + ": " + free.length +
       " jam tersedia, " + booked.length + " sudah terpesan.";
   }
@@ -1482,57 +1775,205 @@ const mapsUrl = vertical.nap ? valueOf(vertical.nap.mapsUrl) : undefined;
     line-height: 1.5;
   }
 
-  .booking-home :global([data-flow] .days) {
-    display: flex;
-    gap: 8px;
-    margin: 0 0 16px;
-    padding: 2px 2px 8px;
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-    scroll-snap-type: x proximity;
-  }
-
-  .booking-home :global([data-flow] .day) {
+  .booking-home :global([data-flow] .schedule-grid) {
     display: grid;
-    flex: 0 0 auto;
-    gap: 1px;
-    justify-items: center;
-    min-width: 62px;
-    min-height: 72px;
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
-    line-height: 1.1;
-    cursor: pointer;
-    scroll-snap-align: start;
-    transition: border-color 150ms cubic-bezier(.2, 0, 0, 1),
-      background-color 150ms cubic-bezier(.2, 0, 0, 1),
-      color 150ms cubic-bezier(.2, 0, 0, 1),
-      transform 80ms cubic-bezier(.2, 0, 0, 1);
+    gap: 20px;
+    align-items: start;
   }
 
-  .booking-home :global([data-flow] .day:hover) { border-color: var(--accent); }
-  .booking-home :global([data-flow] .day:active) { transform: translateY(1px); }
-  .booking-home :global([data-flow] .day-name),
-  .booking-home :global([data-flow] .day-mon) {
+  .booking-home :global([data-flow] .calendar) {
+    max-width: 392px;
+    min-width: 0;
+  }
+
+  .booking-home :global([data-flow] .cal-head) {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) 48px;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .booking-home :global([data-flow] .cal-nav) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .booking-home :global([data-flow] .cal-nav:hover:not(:disabled)) {
+    border-color: var(--line);
+    background: var(--ground);
+  }
+
+  .booking-home :global([data-flow] .cal-nav:disabled) { color: var(--muted); opacity: 0.45; cursor: default; }
+  .booking-home :global([data-flow] .cal-nav:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .booking-home :global([data-flow] .cal-month) {
+    margin: 7px 0 0;
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .booking-home :global([data-flow] .cal-table) {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .booking-home :global([data-flow] .cal-table th) {
+    padding: 4px 0 8px;
+    border: 0;
+    background: transparent;
     color: var(--muted);
     font-size: 11px;
     font-weight: 600;
-    letter-spacing: .04em;
+    line-height: 16px;
+    letter-spacing: 0.06em;
+    text-align: center;
     text-transform: uppercase;
   }
-  .booking-home :global([data-flow] .day-num) { font-size: 18px; font-weight: 600; }
-  .booking-home :global([data-flow] .day[aria-pressed="true"]) {
-    border-color: var(--text);
-    background: var(--text);
+
+  .booking-home :global([data-flow] .cal-table td) {
+    padding: 2px;
+    border: 0;
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  .booking-home :global([data-flow] .cal-day) {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 44px;
+    height: 44px;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0 auto;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .booking-home :global([data-flow] .cal-day:hover:not(:disabled):not(.is-selected)) {
+    border-color: var(--line);
+    background: var(--surface);
+  }
+
+  .booking-home :global([data-flow] .cal-day:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .booking-home :global([data-flow] .cal-day .cal-dot) {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #24573B;
+  }
+
+  .booking-home :global([data-flow] .cal-day .cal-dash) {
+    width: 8px;
+    height: 1px;
+    background: currentColor;
+  }
+
+  .booking-home :global([data-flow] .cal-day.is-today:not(.is-selected)) {
+    border-color: var(--accent);
+  }
+
+  .booking-home :global([data-flow] .cal-day.is-selected) {
+    border-color: var(--accent);
+    background: var(--accent);
     color: #fff;
   }
-  .booking-home :global([data-flow] .day[aria-pressed="true"] .muted),
-  .booking-home :global([data-flow] .day[aria-pressed="true"] .day-name),
-  .booking-home :global([data-flow] .day[aria-pressed="true"] .day-mon) { color: inherit; }
+
+  .booking-home :global([data-flow] .cal-day.is-selected .cal-dot) { background: #fff; }
+  .booking-home :global([data-flow] .cal-day:disabled) { cursor: default; }
+  .booking-home :global([data-flow] .cal-day.is-full),
+  .booking-home :global([data-flow] .cal-day.is-unavailable) { color: var(--muted); }
+  .booking-home :global([data-flow] .cal-day.is-outside) { color: var(--muted); opacity: 0.45; }
+
+  .booking-home :global([data-flow] .cal-legend) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin: 8px 0 0;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .booking-home :global([data-flow] .cal-key) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .booking-home :global([data-flow] .cal-key .cal-dot) {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #24573B;
+  }
+
+  .booking-home :global([data-flow] .cal-key .cal-dash) { width: 8px; height: 1px; background: var(--muted); }
+
+  .booking-home :global([data-flow] .times-title) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    margin: 0 0 8px 0;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .booking-home :global([data-flow] .times-day) { font-weight: 500; }
+
+  @media (min-width: 1200px) {
+    .booking-home :global([data-flow] .schedule-grid) {
+      grid-template-columns: minmax(0, 392px) minmax(0, 1fr);
+      gap: 24px;
+    }
+
+    .booking-home :global([data-flow] .schedule-grid .times) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
 
   .booking-home :global([data-flow] .times) {
     display: grid;

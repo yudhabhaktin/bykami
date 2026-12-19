@@ -273,7 +273,7 @@ func (c *Console) googleMap(w http.ResponseWriter, r *http.Request, op string) {
 		return
 	}
 
-	resources, err := c.booking.Resources(r.Context())
+	resources, err := c.booking.CalendarResources(r.Context())
 	if err != nil {
 		c.log.Error("admin: list resources", "err", err)
 		c.backToSettings(w, r, "Gagal memuat daftar ruang.")
@@ -333,8 +333,18 @@ func (c *Console) googleConnect(w http.ResponseWriter, r *http.Request, op strin
 		c.backToGoogle(w, r, "Pilih kalender untuk ruang itu dulu.")
 		return
 	}
+	eligible, err := c.booking.IsCalendarResource(r.Context(), resource)
+	if err != nil {
+		c.log.Error("admin: check calendar resource", "operator", op, "resource", resource, "err", err)
+		c.backToGoogle(w, r, "Gagal memeriksa ruang.")
+		return
+	}
+	if !eligible {
+		c.backToGoogle(w, r, "Ruang ini tidak memakai Google Calendar (tanpa slot online).")
+		return
+	}
 
-	err := c.connect.Share(r.Context(), g.token, calendarID, c.calendar.ServiceAccount())
+	err = c.connect.Share(r.Context(), g.token, calendarID, c.calendar.ServiceAccount())
 	switch {
 	case err == nil:
 	case errors.Is(err, gcal.ErrNotOwned):

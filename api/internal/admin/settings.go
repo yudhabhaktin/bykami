@@ -50,7 +50,7 @@ func (c *Console) settings(w http.ResponseWriter, r *http.Request, op string) {
 	p.GoogleOAuth = c.connect != nil
 	p.GoogleConnect = c.connect != nil && c.calendar != nil
 
-	resources, err := c.booking.Resources(r.Context())
+	resources, err := c.booking.CalendarResources(r.Context())
 	if err != nil {
 		c.log.Error("admin: list resources", "err", err)
 		p.Error = "Gagal memuat daftar ruang."
@@ -104,6 +104,9 @@ func (c *Console) settingsCalendar(w http.ResponseWriter, r *http.Request, op st
 		// The real message, not a generic one. "You pasted a name where an id
 		// goes" is the mistake, and saying so is the whole value of the check.
 		c.backToSettings(w, r, err.Error())
+		return
+	case errors.Is(err, booking.ErrNotCalendarResource):
+		c.backToSettings(w, r, "Ruang ini tidak memakai Google Calendar (tanpa slot online).")
 		return
 	default:
 		c.log.Error("admin: set calendar", "operator", op, "resource", resource, "err", err)

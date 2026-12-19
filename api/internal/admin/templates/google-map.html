@@ -13,8 +13,9 @@
 <p class="small muted">
   Menyimpan satu baris membagikan kalender itu ke
   <span class="tabular">{{.ServiceAccount | email}}</span> dengan izin “Make changes to
-  events”, lalu menyimpannya ke ruang tersebut. Ruang yang dikelola akun Google
-  lain dibiarkan saja — ulangi dari Pengaturan dengan akun itu.
+  events”, lalu menyimpannya ke ruang tersebut. Pilih kalender yang berbeda untuk
+  tiap ruang yang bisa dibooking bersamaan. Ruang yang dikelola akun Google lain
+  dibiarkan saja — ulangi dari Pengaturan dengan akun itu.
 </p>
 
 <div class="scroll-x record-wrap">
@@ -46,11 +47,11 @@
               </select>
               <button class="secondary" type="submit">Hubungkan</button>
             </form>
+            {{if .Calendar}}<p class="small muted tabular cell-current">Kalender sekarang: {{.Calendar}}</p>{{end}}
           </td>
-          <td class="small" data-label="Status">
+          <td class="small cell-status" data-label="Status">
             {{if .Calendar}}
-              <span class="state on">terhubung</span><br>
-              <span class="muted tabular">{{.Calendar}}</span>
+              <span class="state on">terhubung</span>
             {{else}}
               <span class="state off">belum terhubung</span>
             {{end}}

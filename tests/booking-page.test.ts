@@ -82,5 +82,28 @@ describe("Studio booking page", () => {
     expect(booking).toContain("/v1/booking/availability?service=");
     expect(booking).toContain('"/v1/booking/services"');
   });
+
+  it.skipIf(!exists)("replaces the horizontal day strip with an accessible month calendar", () => {
+    expect(booking).toContain('data-prev-month');
+    expect(booking).toContain('data-next-month');
+    expect(booking).toContain('data-month-label');
+    expect(booking).toContain('data-cal-body');
+    expect(booking).toContain('class="cal-table"');
+    expect(booking).toContain('data-cal-status');
+    expect(booking).not.toContain('class="days scroll-x"');
+    expect(booking).toContain('aria-label="Kalender tanggal"');
+    expect(booking).toContain('aria-label="Bulan sebelumnya"');
+    expect(booking).toContain('aria-label="Bulan berikutnya"');
+    expect(booking).toContain('data-date=');
+    expect(booking).toContain('aria-pressed');
+    expect(booking).toContain('aria-current="date"');
+    expect(flat).toContain("Tersedia");
+    expect(flat).toContain("Penuh");
+    expect(flat).toContain("Tidak tersedia");
+    expect(booking).toContain("Belum ada jadwal tersedia di bulan ini.");
+    expect(booking).toContain("MONTH_NAMES");
+    expect(booking).toContain("wibToday");
+    expect(booking).not.toContain("class=\"day\"");
+  });
 });
 

@@ -33,7 +33,7 @@
 
 <h2>Daftar operator</h2>
 <div class="scroll-x record-wrap record-wrap--operators">
-  <table class="data-table data-table--operators">
+  <table class="data-table data-table--records data-table--operators">
     <thead>
       <tr>
         <th>Nama</th>
@@ -50,7 +50,7 @@
         <td class="cell-primary" data-label="Nama">{{.Label}}</td>
         <td class="tabular" data-label="Dibuat">{{time .CreatedAt}}</td>
         <td class="tabular" data-label="Terakhir aktif">{{if .LastUsedAt}}{{time .LastUsedAt}}{{else}}—{{end}}</td>
-        <td data-label="Status">{{if .Disabled}}<span class="state off">nonaktif</span>{{else}}<span class="state on">aktif</span>{{end}}</td>
+        <td class="cell-status" data-label="Status">{{if .Disabled}}<span class="state off">nonaktif</span>{{else}}<span class="state on">aktif</span>{{end}}</td>
         <td data-label="Manajer">{{if .CanManage}}ya{{else}}tidak{{end}}</td>
         <td class="cell-actions">
           {{if not .Disabled}}
@@ -80,16 +80,16 @@
               </form>
             {{end}}
             <form class="inline" method="get" action="/operators/reauth">
-              <input type="hidden" name="action" value="disable">
-              <input type="hidden" name="target" value="/operators/disable">
-              <input type="hidden" name="label" value="{{.Label}}">
-              <button class="secondary danger" type="submit">Nonaktifkan</button>
-            </form>
-            <form class="inline" method="get" action="/operators/reauth">
               <input type="hidden" name="action" value="reset">
               <input type="hidden" name="target" value="/operators/reset">
               <input type="hidden" name="label" value="{{.Label}}">
               <button class="secondary" type="submit">Atur ulang</button>
+            </form>
+            <form class="inline" method="get" action="/operators/reauth">
+              <input type="hidden" name="action" value="disable">
+              <input type="hidden" name="target" value="/operators/disable">
+              <input type="hidden" name="label" value="{{.Label}}">
+              <button class="secondary danger" type="submit">Nonaktifkan</button>
             </form>
           {{else}}
             <span class="small faint">dinonaktifkan{{if .DisabledBy}} oleh {{.DisabledBy}}{{end}}</span>

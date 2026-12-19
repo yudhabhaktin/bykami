@@ -283,3 +283,65 @@ func TestSettingsRoutesNeedAnOperatorAndACSRFToken(t *testing.T) {
 		t.Errorf("a tokenless request changed a calendar to %q", got)
 	}
 }
+
+func TestSettingsLeavesChatOnlyResourcesOutOfGoogleCalendar(t *testing.T) {
+	cal := &fakeCalendar{}
+	f := newFixtureCal(t, cal)
+	seedBookingCatalogue(t, f.db)
+
+	if _, err := f.db.Exec(`INSERT INTO booking_resources (id, name, created_at)
+		VALUES ('fotografer', 'Fotografer', unixepoch())`); err != nil {
+		t.Fatalf("seed chat resource: %v", err)
+	}
+	if _, err := f.db.Exec(`INSERT INTO booking_services
+		(id, resource_id, name, service_line, price_idr, duration_minutes,
+		 headcount_min, headcount_max, booking_mode, created_at)
+		VALUES ('foto-chat', 'fotografer', 'Fotografer Studio', 'outdoor-photographer',
+		        0, 60, 1, 30, 'chat', unixepoch())`); err != nil {
+		t.Fatalf("seed chat service: %v", err)
+	}
+	// Connect the two rooms that actually sell online time slots.
+	if _, err := f.db.Exec(`UPDATE booking_resources SET google_calendar_id = ?
+		WHERE id = 'self-photo'`, "self@group.calendar.google.com"); err != nil {
+		t.Fatalf("connect self-photo: %v", err)
+	}
+
+	cookie := f.signIn(t)
+	body := f.get(t, "/settings", cookie).Body.String()
+	if strings.Contains(body, "Fotografer") || strings.Contains(body, `data-label="Ruang">photographer`) {
+		t.Error("chat-only Fotografer is rendered as a calendar room")
+	}
+	if !strings.Contains(body, "sudah terhubung") {
+		t.Error("room calendars stay reported as unfinished while only a chat-only resource is left")
+	}
+
+	csrf := csrfFrom(t, body)
+	w := f.post(t, "/settings/calendar/fotografer",
+		url.Values{"csrf": {csrf}, "calendar_id": {"foto@group.calendar.google.com"}}, cookie)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("post chat-only room = %d, want 303", w.Code)
+	}
+	if loc := w.Header().Get("Location"); !strings.Contains(loc, "tidak+memakai+Google+Calendar") {
+		t.Errorf("Location = %q, want chat-only explanation", loc)
+	}
+	var stored string
+	f.db.QueryRow(`SELECT google_calendar_id FROM booking_resources WHERE id = 'fotografer'`).Scan(&stored)
+	if stored != "" {
+		t.Errorf("chat-only room calendar was stored: %q", stored)
+	}
+}
+
+func TestTheConsoleUsesTheLandingMark(t *testing.T) {
+	f := newFixture(t)
+	cookie := f.signIn(t)
+	body := f.get(t, "/settings", cookie).Body.String()
+	if !strings.Contains(body, `class="brand-mark" src="/icon.svg"`) {
+		t.Error("the console header does not use the landing mark icon.svg")
+	}
+	if strings.Contains(body, "/logo.png") {
+		t.Error("the old logo.png lockup is still rendered in the header")
+	}
+	if !strings.Contains(body, `class="brand-short"`) || !strings.Contains(body, `class="brand-full"`) {
+		t.Error("the brand lockup does not offer the phone and desktop wordmarks")
+	}
+}

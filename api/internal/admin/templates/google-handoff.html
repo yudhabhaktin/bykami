@@ -13,12 +13,15 @@
 <h1>Hubungkan Google</h1>
 {{template "messages" .}}
 
-<div class="card">
+<div class="card auth-card handoff-card">
   {{if .Error}}
-    <p><a href="/settings">Kembali ke Pengaturan</a></p>
+    <p class="small muted">Kembali ke Pengaturan untuk memulai ulang koneksi Google.</p>
+    <div class="actions">
+      <a class="button" href="/settings">Kembali ke Pengaturan</a>
+    </div>
   {{else}}
     <div class="actions">
-      <a href="/settings/google"><strong>Lanjutkan memilih kalender →</strong></a>
+      <a class="button" href="/settings/google">Lanjutkan memilih kalender →</a>
     </div>
     <p class="small muted flush">
       Izin Google ini hanya dipakai sekali, untuk membagikan kalender yang kamu
