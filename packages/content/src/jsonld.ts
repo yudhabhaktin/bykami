@@ -1,4 +1,5 @@
 import {
+  PLATFORM_HOSTS,
   PLATFORM_ROOT,
   instagramUrl,
   tiktokUrl,
@@ -64,6 +65,32 @@ export const organizationLd = (v: Vertical): Ld => {
   const profiles = profileUrls(v);
   if (profiles.length > 0) ld["sameAs"] = profiles;
 
+  /*
+   * The phone is the shared house line, and it only reaches structured data
+   * once that call is verified — an unverified number ringing the wrong shop is
+   * the same liability as an unverified price. `telephone` sits on the
+   * Organization so the root, which has no LocalBusiness node, still says how
+   * to reach a person.
+   */
+  const phone = v.nap ? publishedValueOf(v.nap.whatsapp) : undefined;
+  if (phone) ld["telephone"] = `+${phone}`;
+
+  const areaServed = v.nap?.areaServed ? publishedValueOf(v.nap.areaServed) : undefined;
+  if (areaServed) ld["areaServed"] = areaServed;
+
+  /*
+   * The umbrella says what it contains. A root-only edge up (every vertical's
+   * parentOrganization points here) leaves the hub with no children; this is
+   * the other direction, as @id references so the three nodes stay the single
+   * definitions of themselves.
+   */
+  if (v.id === "root") {
+    ld["subOrganization"] = PLATFORM_HOSTS.map((host) => ({
+      "@type": "Organization",
+      "@id": `https://${host}/#organization`,
+    }));
+  }
+
   return ld;
 };
 
@@ -120,6 +147,18 @@ export const localBusinessLd = (v: Vertical): Ld | null => {
 
   const maps = publishedValueOf(v.nap.mapsUrl);
   if (maps) ld["hasMap"] = maps;
+
+  const geo = v.nap.geo ? publishedValueOf(v.nap.geo) : undefined;
+  if (geo) {
+    ld["geo"] = {
+      "@type": "GeoCoordinates",
+      latitude: geo.latitude,
+      longitude: geo.longitude,
+    };
+  }
+
+  const areaServed = v.nap.areaServed ? publishedValueOf(v.nap.areaServed) : undefined;
+  if (areaServed) ld["areaServed"] = areaServed;
 
   const whatsapp = publishedValueOf(v.nap.whatsapp);
   if (whatsapp) ld["telephone"] = `+${whatsapp}`;

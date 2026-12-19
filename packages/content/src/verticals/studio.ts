@@ -57,11 +57,19 @@ export const studio: Vertical = {
     address: verified(
       {
         streetAddress: "Jalan Yos Sudarso, Jajag Barat (Hotel Surya)",
-        addressLocality: "Jajag, Gambiran",
-        addressRegion: "Banyuwangi, Jawa Timur",
+        addressLocality: "Jajag, Gambiran, Banyuwangi",
+        addressRegion: "Jawa Timur",
+        postalCode: "68486",
         addressCountry: "ID" as const,
       },
-      "owner, 2026-08-09 — confirmed Jajag against the Wringinagung in the TikTok captions",
+      "owner, 2026-08-09 — confirmed Jajag against the Wringinagung in the TikTok captions; 2026-12-19 — `addressRegion` corrected to the province and the 68486 postcode added from the owner-run Google Maps listing",
+    ),
+    // Resolved from the share link the owner supplied (2026-12-19): the pin is
+    // the studio door, -8.4341371 114.1783316. Read off the resolved URL, not
+    // typed from a map glance — the same coordinates the link redirect lands on.
+    geo: verified(
+      { latitude: -8.4341371, longitude: 114.1783316 },
+      "resolved from the owner-supplied Google Maps link, 2026-12-19",
     ),
     // The pin the studio itself sent customers to, off the booking pages'
     // location field. Two pins were configured, one per calendar, and they are

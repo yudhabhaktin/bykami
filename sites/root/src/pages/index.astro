@@ -1,5 +1,13 @@
 ---
-import { byId, instagramUrl, valueOf, verticals } from "@bykami/content";
+import {
+  byId,
+  instagramUrl,
+  openingHoursText,
+  studioCatalog,
+  studioGoogleReviews,
+  valueOf,
+  verticals,
+} from "@bykami/content";
 import BaseLayout from "@bykami/ui/BaseLayout.astro";
 import HeroStrip from "@bykami/ui/HeroStrip.astro";
 import Icon from "@bykami/ui/Icon.astro";
@@ -18,6 +26,46 @@ const others = verticals.filter((v) => v.id !== "root");
 const studio = byId("studio");
 const studioHandle = studio.social?.instagram ? valueOf(studio.social.instagram) : undefined;
 
+/*
+ * The hub's visit block reads studio by KAMI's verified NAP rather than keeping
+ * a second copy of it: the studio has the address, the hours, the maps pin and
+ * the shared WhatsApp line, and the root is not a place that opens or closes.
+ * The root only says where to go.
+ */
+const studioAddress = studio.nap ? valueOf(studio.nap.address) : undefined;
+const studioHours = studio.nap ? valueOf(studio.nap.openingHours) : undefined;
+const studioMaps = studio.nap?.mapsUrl ? valueOf(studio.nap.mapsUrl) : undefined;
+const studioWa = studio.nap?.whatsapp ? valueOf(studio.nap.whatsapp) : undefined;
+const waHref = studioWa
+  ? `https://wa.me/${studioWa}?text=${encodeURIComponent("Halo by KAMI, saya mau tanya paket studio atau photobooth.")}`
+  : undefined;
+const addressLine = studioAddress
+  ? [studioAddress.streetAddress, studioAddress.addressLocality, studioAddress.addressRegion].filter(Boolean).join(", ")
+  : undefined;
+/** +62811377710 → +62 811-377-710, the way the studio's own listing prints it. */
+const waDisplay = studioWa
+  ? `+${studioWa.slice(0, 2)} ${studioWa.slice(2, 5)}-${studioWa.slice(5, 8)}-${studioWa.slice(8)}`
+  : undefined;
+
+const idr = new Intl.NumberFormat("id-ID");
+const cheapestShown = (line: string): number | undefined => {
+  const prices = studioCatalog.services.flatMap((s) =>
+    s.price_display === "shown" && s.service_line === line ? [s.price_idr] : [],
+  );
+  return prices.length ? Math.min(...prices) : undefined;
+};
+const selfPhotoFrom = cheapestShown("self-photo");
+const photoboxFrom = cheapestShown("photobox");
+/* Add-ons (cover frame, creative space) are not a package price — the "mulai" line names a package. */
+const boothPrices = byId("booth").offerings
+  .filter((o) => !o.id.startsWith("addon-"))
+  .map((o) => valueOf(o.priceIDR))
+  .filter((p): p is number => p !== undefined);
+const boothFrom = boothPrices.length ? Math.min(...boothPrices) : undefined;
+
+const ratingText = studioGoogleReviews.rating.toLocaleString("id-ID", { minimumFractionDigits: 1 });
+const reviewCount = studioGoogleReviews.count.toLocaleString("id-ID");
+
 const routes = [
   {
     href: "https://studio.bykami.id/booking",
@@ -33,12 +81,19 @@ const tileIcon: Record<string, "camera" | "video" | "utensils"> = {
   booth: "video",
   dimsamcong: "utensils",
 };
+
+/* The label is what the visitor does next, not the hostname they are sent to. */
+const tileCta: Record<string, string> = {
+  studio: "Lihat paket & booking studio",
+  booth: "Sewa photobooth",
+  dimsamcong: "Lihat Dimsamcong",
+};
 ---
 
 <BaseLayout
   vertical={vertical}
   title="by KAMI — studio foto, photobooth, dan kuliner di Banyuwangi"
-  description="by KAMI menaungi studio by KAMI dan booth by KAMI, serta menjalankan outlet Dimsamcong di Banyuwangi, Jawa Timur."
+  description="Self photo mulai Rp 45.000, photobox mulai Rp 25.000, sewa photobooth mulai Rp 1.000.000. Studio & booth by KAMI di Jajag, Banyuwangi."
 >
   <Fragment slot="header"><SiteHeader vertical={vertical} /></Fragment>
   <div class="wrap marketing-home root-home">
@@ -61,15 +116,22 @@ const tileIcon: Record<string, "camera" | "video" | "utensils"> = {
       </div>
       <div class="hero-art">
         <HeroStrip />
-        <img
-          src="/img/tim-01.jpg"
-          srcset="/img/tim-01-480.jpg 480w, /img/tim-01-900.jpg 900w, /img/tim-01.jpg 1354w"
-          sizes="(max-width: 760px) calc(100vw - 40px), 472px"
-          alt="Sebelas orang tim studio by KAMI berpose di bawah papan kayu bertuliskan Tabuhan Island Banyuwangi, di pantai berpasir putih"
-          width="1354"
-          height="1026"
-          fetchpriority="high"
-        />
+        <picture>
+          <source
+            type="image/webp"
+            srcset="/img/tim-01-480.webp 480w, /img/tim-01-900.webp 900w, /img/tim-01.webp 1354w"
+            sizes="(max-width: 760px) calc(100vw - 40px), 472px"
+          />
+          <img
+            src="/img/tim-01.jpg"
+            srcset="/img/tim-01-480.jpg 480w, /img/tim-01-900.jpg 900w, /img/tim-01.jpg 1354w"
+            sizes="(max-width: 760px) calc(100vw - 40px), 472px"
+            alt="Sebelas orang tim studio by KAMI berpose di bawah papan kayu bertuliskan Tabuhan Island Banyuwangi, di pantai berpasir putih"
+            width="1354"
+            height="1026"
+            fetchpriority="high"
+          />
+        </picture>
       </div>
     </section>
 
@@ -80,8 +142,16 @@ const tileIcon: Record<string, "camera" | "video" | "utensils"> = {
           <li class="directory-card">
             <h3><Icon name={tileIcon[v.id] ?? "store"} size={18} />{v.displayName}</h3>
             <p class="muted">{v.description}</p>
+            {v.id === "studio" && (
+              <p class="card-proof">
+                <a href={studioGoogleReviews.url} target="_blank" rel="noopener noreferrer">
+                  <span class="stars" aria-hidden="true">★★★★★</span>
+                  <span>{ratingText} · {reviewCount} ulasan Google</span>
+                </a>
+              </p>
+            )}
             <a class="card-link" href={`https://${v.hostname}`}>
-              Buka {v.hostname}
+              {tileCta[v.id] ?? `Buka ${v.hostname}`}
               <Icon name="arrow-up-right" size={14} />
             </a>
           </li>
@@ -98,16 +168,23 @@ const tileIcon: Record<string, "camera" | "video" | "utensils"> = {
           <cite class="muted">studio by KAMI, di Instagram</cite>
         </blockquote>
         <figure class="print team-strip">
-          <img
-            src="/img/tim-02.jpg"
-            srcset="/img/tim-02-480.jpg 480w, /img/tim-02-900.jpg 900w, /img/tim-02.jpg 1440w"
-            sizes="(max-width: 760px) calc(100vw - 40px), (max-width: 900px) 411px, (max-width: 1100px) 551px, 615px"
-            alt="Tim studio by KAMI berpegangan tangan membentuk satu barisan panjang di tepi air Pulau Tabuhan"
-            width="1440"
-            height="600"
-            loading="lazy"
-            decoding="async"
-          />
+          <picture>
+            <source
+              type="image/webp"
+              srcset="/img/tim-02-480.webp 480w, /img/tim-02-900.webp 900w, /img/tim-02.webp 1440w"
+              sizes="(max-width: 760px) calc(100vw - 40px), (max-width: 900px) 411px, (max-width: 1100px) 551px, 615px"
+            />
+            <img
+              src="/img/tim-02.jpg"
+              srcset="/img/tim-02-480.jpg 480w, /img/tim-02-900.jpg 900w, /img/tim-02.jpg 1440w"
+              sizes="(max-width: 760px) calc(100vw - 40px), (max-width: 900px) 411px, (max-width: 1100px) 551px, 615px"
+              alt="Tim studio by KAMI berpegangan tangan membentuk satu barisan panjang di tepi air Pulau Tabuhan"
+              width="1440"
+              height="600"
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
         </figure>
         {studioHandle && (
           <p class="team-social">
@@ -117,6 +194,58 @@ const tileIcon: Record<string, "camera" | "video" | "utensils"> = {
               <Icon name="arrow-up-right" size={14} />
             </a>
           </p>
+        )}
+      </div>
+    </section>
+
+    <section id="kunjungi" class="split root-visit">
+      <h2>Kunjungi &amp; harga</h2>
+      <div class="visit">
+        {addressLine && (
+          <p class="visit-line">
+            <span class="visit-ico"><Icon name="map-pin" size={18} /></span>
+            <span class="visit-fact">
+              <span class="visit-label">Lokasi</span>
+              {studioMaps ? (
+                <a class="visit-map" href={studioMaps} target="_blank" rel="noopener noreferrer">
+                  {addressLine} <span class="visit-dir">Petunjuk arah <Icon name="arrow-up-right" size={13} /></span>
+                </a>
+              ) : (
+                addressLine
+              )}
+            </span>
+          </p>
+        )}
+        {studioHours && (
+          <p class="visit-line">
+            <span class="visit-ico"><Icon name="clock" size={18} /></span>
+            <span class="visit-fact">
+              <span class="visit-label">Jam buka</span>
+              {openingHoursText(studioHours)} WIB
+            </span>
+          </p>
+        )}
+        {waHref && (
+          <p class="visit-line">
+            <span class="visit-ico"><Icon name="message-circle" size={18} /></span>
+            <span class="visit-fact">
+              <span class="visit-label">WhatsApp</span>
+              <a class="visit-wa" href={waHref} rel="noopener">{waDisplay}</a>
+            </span>
+          </p>
+        )}
+        {(selfPhotoFrom || photoboxFrom || boothFrom) && (
+          <ul class="visit-prices">
+            {selfPhotoFrom && (
+              <li>Self photo mulai <strong>Rp {idr.format(selfPhotoFrom)}</strong></li>
+            )}
+            {photoboxFrom && (
+              <li>Photobox mulai <strong>Rp {idr.format(photoboxFrom)}</strong> per orang</li>
+            )}
+            {boothFrom && (
+              <li>Sewa photobooth mulai <strong>Rp {idr.format(boothFrom)}</strong></li>
+            )}
+          </ul>
         )}
       </div>
     </section>
@@ -181,6 +310,78 @@ const tileIcon: Record<string, "camera" | "video" | "utensils"> = {
   .card-link:hover { background: var(--accent-hover); }
   .card-link:active { transform: translateY(1px); }
   .card-link :global(.ic) { flex: none; }
+
+  .card-proof { margin: -4px 0 16px; font-size: 13px; }
+  .card-proof a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--muted); text-decoration: none; }
+  .card-proof .stars { color: var(--accent); letter-spacing: 1px; }
+  .card-proof a:hover span:last-child { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
+  /* Three equal routes out of the hero: the first stays accented, the rest are pills too. */
+  .root-home .actions { gap: 12px; }
+  .root-home .actions a {
+    padding-inline: 20px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    text-decoration: none;
+  }
+  .root-home .actions a:first-child { border-color: var(--accent); }
+  .root-home .actions a:not(:first-child):hover { border-color: var(--accent); color: var(--accent); }
+
+  .visit { display: grid; gap: 16px; }
+
+  .visit-line {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.45;
+  }
+
+  .visit-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--accent);
+    background: var(--surface);
+  }
+
+  .visit-fact { display: block; padding-top: 3px; }
+
+  .visit-label {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    line-height: 1.3;
+    text-transform: uppercase;
+  }
+
+  .visit-map { color: var(--text); text-decoration: none; }
+  .visit-map:hover { text-decoration: underline; }
+  .visit-dir { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--accent); font-weight: 600; white-space: nowrap; }
+  .visit-wa { color: var(--accent); font-weight: 600; text-underline-offset: 4px; }
+
+  .visit-prices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    margin: 4px 0 0;
+    padding: 16px 0 0;
+    border-top: 1px solid var(--line);
+    list-style: none;
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .visit-prices strong { color: var(--text); font-weight: 600; }
 
   .team-story { min-width: 0; }
   .team-note { margin: 0 0 18px; font-size: 14px; }

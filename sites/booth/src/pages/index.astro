@@ -77,17 +77,24 @@ const printSizes = "(max-width: 760px) calc(100vw - 40px), (max-width: 1024px) 3
         </ul>
       </div>
       <div class="hero-art booth-art">
-        <img
-          class="booth-hero"
-          src="/img/booth-hero-900.jpg"
-          srcset="/img/booth-hero-360.jpg 360w, /img/booth-hero-600.jpg 600w, /img/booth-hero-900.jpg 900w"
-          sizes="(max-width: 760px) calc(100vw - 40px), 471px"
-          alt="Dua hasil cetak photobooth booth by KAMI: cetakan turnamen padel dan cetakan Hari Batik Nasional SMPN 10 Jember"
-          width="900"
-          height="1125"
-          fetchpriority="high"
-          style="padding:0;background:transparent;box-shadow:none"
-        />
+        <picture>
+          <source
+            type="image/webp"
+            srcset="/img/booth-hero-360.webp 360w, /img/booth-hero-600.webp 600w, /img/booth-hero-900.webp 900w"
+            sizes="(max-width: 760px) calc(100vw - 40px), 471px"
+          />
+          <img
+            class="booth-hero"
+            src="/img/booth-hero-900.jpg"
+            srcset="/img/booth-hero-360.jpg 360w, /img/booth-hero-600.jpg 600w, /img/booth-hero-900.jpg 900w"
+            sizes="(max-width: 760px) calc(100vw - 40px), 471px"
+            alt="Dua hasil cetak photobooth booth by KAMI: cetakan turnamen padel dan cetakan Hari Batik Nasional SMPN 10 Jember"
+            width="900"
+            height="1125"
+            fetchpriority="high"
+            style="padding:0;background:transparent;box-shadow:none"
+          />
+        </picture>
       </div>
     </section>
 
@@ -97,16 +104,23 @@ const printSizes = "(max-width: 760px) calc(100vw - 40px), (max-width: 1024px) 3
         {occasions.map((o) => (
           <li class="event">
             <figure class="print">
-              <img
-                src={o.src}
-                srcset={`${o.src.replace(/\.jpg$/, "-360.jpg")} 360w, ${o.src.replace(/\.jpg$/, "-600.jpg")} 600w, ${o.src} 900w`}
-                sizes={printSizes}
-                alt={o.alt}
-                width="900"
-                height="1125"
-                loading="lazy"
-                decoding="async"
-              />
+              <picture>
+                <source
+                  type="image/webp"
+                  srcset={`${o.src.replace(/\.jpg$/, "-360.webp")} 360w, ${o.src.replace(/\.jpg$/, "-600.webp")} 600w, ${o.src.replace(/\.jpg$/, ".webp")} 900w`}
+                  sizes={printSizes}
+                />
+                <img
+                  src={o.src}
+                  srcset={`${o.src.replace(/\.jpg$/, "-360.jpg")} 360w, ${o.src.replace(/\.jpg$/, "-600.jpg")} 600w, ${o.src} 900w`}
+                  sizes={printSizes}
+                  alt={o.alt}
+                  width="900"
+                  height="1125"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </picture>
             </figure>
             <p class="event-line">
               <Icon name={o.icon} size={17} />

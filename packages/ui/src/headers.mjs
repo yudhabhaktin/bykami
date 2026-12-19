@@ -26,20 +26,32 @@ export const pagesHeaders = (verticalId) => ({
       const indexable =
         process.env.BYKAMI_INDEXABLE === "true" && byId(verticalId).indexable;
 
-      const lines = indexable
-        ? [
-            "/*",
-            "  X-Content-Type-Options: nosniff",
-            "  Referrer-Policy: strict-origin-when-cross-origin",
-            "",
-          ]
-        : [
-            "/*",
-            "  X-Robots-Tag: noindex, nofollow",
-            "  X-Content-Type-Options: nosniff",
-            "  Referrer-Policy: strict-origin-when-cross-origin",
-            "",
-          ];
+      /*
+       * Cache policy. Vite puts every content-hashed asset under `/_astro/` —
+       * the font is the one this site ships — so those can be cached for a year
+       * and never revalidated. They were arriving with `max-age=14400`, four
+       * hours, which sent every repeat visitor back to the origin for a file
+       * whose name already changes when its bytes do. Images under `/img/` are
+       * not hashed, so they take a month, not immutable.
+       *
+       * HSTS is the one security header Pages cannot add itself; a year covers
+       * the four hostnames and the tunnel/API subdomains on the same origin
+       * family without preloading (preload is a one-way door).
+       */
+      const lines = [
+        "/*",
+        ...(indexable ? [] : ["  X-Robots-Tag: noindex, nofollow"]),
+        "  X-Content-Type-Options: nosniff",
+        "  Referrer-Policy: strict-origin-when-cross-origin",
+        "  Strict-Transport-Security: max-age=31536000",
+        "",
+        "/_astro/*",
+        "  Cache-Control: public, max-age=31536000, immutable",
+        "",
+        "/img/*",
+        "  Cache-Control: public, max-age=2592000",
+        "",
+      ];
 
       await writeFile(new URL("_headers", dir), lines.join("\n"), "utf8");
       logger.info(indexable ? "_headers written (indexable)" : "_headers written (noindex)");

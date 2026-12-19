@@ -78,11 +78,11 @@ export const dimsamcong: Vertical = {
     address: verified(
       {
         streetAddress: "Jalan Yos Sudarso, Jajag Barat (Hotel Surya)",
-        addressLocality: "Jajag, Gambiran",
-        addressRegion: "Banyuwangi, Jawa Timur",
+        addressLocality: "Jajag, Gambiran, Banyuwangi",
+        addressRegion: "Jawa Timur",
         addressCountry: "ID" as const,
       },
-      "owner, 2026-08-09 — same premises as studio by KAMI",
+      "owner, 2026-08-09 — same premises as studio by KAMI; 2026-12-19 — `addressRegion` corrected to the province (the postcode is still unprinted for this outlet)",
     ),
     mapsUrl: blocked("No Google Maps link."),
     openingHours: blocked(

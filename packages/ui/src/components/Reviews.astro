@@ -1,0 +1,125 @@
+---
+import type { GoogleReviewSummary } from "@bykami/content";
+import Icon from "./Icon.astro";
+
+/**
+ * Real Google reviews, quoted verbatim, with the listing linked.
+ *
+ * No `aggregateRating` markup: these reviews live on Google, and marking up
+ * Google's numbers as this site's own rating is against Google's policy. The
+ * rating and count are shown as content, which is what the Houston study
+ * (2026) found working on AI-cited homepages — reviews and testimonials sat on
+ * the page, not in a schema block.
+ */
+interface Props {
+  reviews: GoogleReviewSummary;
+  heading?: string;
+}
+
+const { reviews, heading = "Ulasan pelanggan" } = Astro.props;
+
+const rating = reviews.rating.toLocaleString("id-ID", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const count = reviews.count.toLocaleString("id-ID");
+---
+
+<section id="ulasan" class="split reviews">
+  <h2>{heading}</h2>
+  <div class="reviews-body">
+    <p class="reviews-summary">
+      <span class="stars" aria-hidden="true">★★★★★</span>
+      <span class="reviews-score"><strong>{rating}</strong> dari {count} ulasan di Google</span>
+    </p>
+    <ul class="review-list">
+      {reviews.quotes.map((q) => (
+        <li>
+          <p class="review-quote">{q.text}</p>
+          <cite>{q.author} · Google, {q.when}</cite>
+        </li>
+      ))}
+    </ul>
+    <p class="reviews-source">
+      <a href={reviews.url} target="_blank" rel="noopener noreferrer">
+        Baca semua ulasan di Google Maps
+        <Icon name="arrow-up-right" size={14} />
+      </a>
+    </p>
+  </div>
+</section>
+
+<style>
+  .reviews-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+    margin: 0 0 22px;
+  }
+
+  .stars {
+    color: var(--accent);
+    font-size: 18px;
+    letter-spacing: 2px;
+    line-height: 1;
+  }
+
+  .reviews-score {
+    color: var(--muted);
+    font-size: 15px;
+  }
+
+  .reviews-score strong {
+    color: var(--text);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+  }
+
+  .review-list {
+    display: grid;
+    gap: 22px;
+    margin: 0 0 24px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .review-list li {
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
+
+  .review-quote {
+    margin: 0 0 10px;
+    font-size: 17px;
+    line-height: 1.5;
+    letter-spacing: -.01em;
+  }
+
+  .review-quote::before { content: "“"; }
+  .review-quote::after { content: "”"; }
+
+  cite {
+    display: block;
+    color: var(--muted);
+    font-size: 13px;
+    font-style: normal;
+  }
+
+  .reviews-source { margin: 0; }
+
+  .reviews-source a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    color: var(--accent);
+    font-weight: 600;
+    text-underline-offset: 4px;
+    transition: color 160ms cubic-bezier(.2, 0, 0, 1);
+  }
+
+  .reviews-source a:hover { color: var(--accent-hover); }
+  .reviews-source a :global(.ic) { vertical-align: -.14em; }
+</style>

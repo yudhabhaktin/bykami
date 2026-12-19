@@ -104,6 +104,15 @@ export const nap = z.object({
     }),
   ),
   mapsUrl: sourced(z.url()),
+  /** Coordinates from the resolved maps link — LocalBusiness.geo stays absent without them. */
+  geo: sourced(
+    z.object({
+      latitude: z.number(),
+      longitude: z.number(),
+    }),
+  ).optional(),
+  /** Where the business actually serves customers; names only (Text) so they publish as-is. */
+  areaServed: sourced(z.array(z.string().min(1)).min(1)).optional(),
   /** schema.org `openingHours` strings, e.g. "Mo-Su 09:00-21:00". */
   openingHours: sourced(z.array(z.string().min(1)).min(1)),
   whatsapp: sourced(z.string().regex(/^62\d{8,13}$/, "E.164 without +, ID only")),
@@ -256,3 +265,10 @@ export type Brand = z.infer<typeof brand>;
 export type Vertical = z.infer<typeof vertical>;
 
 export const PLATFORM_ROOT = "https://bykami.id";
+
+/**
+ * The three properties under by KAMI, as hostnames. Held once so the root's
+ * `subOrganization` list and the cross-property links cannot spell a hostname
+ * two different ways — a typo there is a sameAs-grade identity claim, not copy.
+ */
+export const PLATFORM_HOSTS = ["studio.bykami.id", "booth.bykami.id", "dimsamcong.bykami.id"] as const;
