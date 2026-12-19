@@ -164,9 +164,10 @@ func (c *Console) googleStart(w http.ResponseWriter, r *http.Request, op string)
 // googleCallback is where Google sends the browser back. Deliberately not behind
 // staffOnly — see the note at the top of this file.
 func (c *Console) googleCallback(w http.ResponseWriter, r *http.Request) {
-	// Cleared whatever happens: a state that has been presented once must not be
-	// usable again.
-	defer http.SetCookie(w, &http.Cookie{
+	// Cleared whatever happens, before any render or redirect commits headers: a
+	// deferred Set-Cookie would run after the body is written and never reach the
+	// browser, leaving a state value that has already been presented usable.
+	http.SetCookie(w, &http.Cookie{
 		Name: googleStateCookie, Value: "", Path: "/settings/google",
 		HttpOnly: true, Secure: c.secure, SameSite: http.SameSiteLaxMode, MaxAge: -1,
 	})

@@ -114,6 +114,12 @@ type slotBody struct {
 type availabilityResponse struct {
 	Service string     `json:"service"`
 	Slots   []slotBody `json:"slots"`
+	// Booked lists starts that the studio would otherwise offer but that are
+	// occupied by an existing confirmed booking on the same resource, so the page
+	// can render them greyed as "Terpesan". It carries no customer data, and
+	// closed hours, breaks, blackouts and private calendar blocks never appear
+	// here — those remain absent from the grid rather than being mislabelled.
+	Booked []slotBody `json:"booked"`
 }
 
 // bookingAvailability lists the times a service can be started.
@@ -148,7 +154,7 @@ func (a *API) bookingAvailability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	slots, err := a.booking.Availability(r.Context(), service, from, to)
+	grid, err := a.booking.Grid(r.Context(), service, from, to)
 	switch {
 	case err == nil:
 	case errors.Is(err, booking.ErrNoService):
@@ -164,15 +170,25 @@ func (a *API) bookingAvailability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := availabilityResponse{Service: service, Slots: make([]slotBody, 0, len(slots))}
-	for _, s := range slots {
-		out.Slots = append(out.Slots, slotBody{
+	out := availabilityResponse{
+		Service: service,
+		Slots:   make([]slotBody, 0, len(grid.Free)),
+		Booked:  make([]slotBody, 0, len(grid.Booked)),
+	}
+	appendSlot := func(dst []slotBody, s booking.Slot) []slotBody {
+		return append(dst, slotBody{
 			// In WIB, with its offset. The client renders these directly and the
 			// studio's day is a local fact; handing a browser UTC and asking it to
 			// convert is one timezone conversion too many for a booking grid.
 			StartsAt: s.StartsAt.In(booking.WIB).Format(time.RFC3339),
 			EndsAt:   s.EndsAt.In(booking.WIB).Format(time.RFC3339),
 		})
+	}
+	for _, s := range grid.Free {
+		out.Slots = appendSlot(out.Slots, s)
+	}
+	for _, s := range grid.Booked {
+		out.Booked = appendSlot(out.Booked, s)
 	}
 
 	w.Header().Set("Cache-Control", "public, max-age=60")
@@ -384,6 +400,29 @@ func (a *API) cancelBooking(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, http.StatusNotFound, "booking tidak ditemukan")
 	default:
 		a.internal(w, "cancel booking", err)
+	}
+}
+
+// bookingPreviewReadOrigins are exact Cloudflare Pages preview origins allowed
+// to call the two public GET booking endpoints while a design preview is under
+// review. Exact origins, never a *.pages.dev suffix. The allowance is read-only:
+// POST /v1/booking and its preflight still go through originAllowed(), so a
+// preview deployment can never create a real booking. Remove an entry once its
+// preview branch is retired.
+var bookingPreviewReadOrigins = map[string]bool{
+	"https://studio-unify.bykami-studio.pages.dev": true,
+}
+
+// corsRead is cors plus the read-only preview origins. Used only on GET
+// /v1/booking/services and GET /v1/booking/availability.
+func (a *API) corsRead(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if origin := r.Header.Get("Origin"); a.originAllowed(origin) || bookingPreviewReadOrigins[origin] {
+			h := w.Header()
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Add("Vary", "Origin")
+		}
+		next(w, r)
 	}
 }
 

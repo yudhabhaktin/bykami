@@ -162,6 +162,45 @@ func TestABookingLeavesTheGrid(t *testing.T) {
 	}
 }
 
+func TestGridListsBookedStartsSeparatelyFromOwnerBlocks(t *testing.T) {
+	d, _ := newDesk(t)
+	ctx := context.Background()
+	from := wib(2026, 8, 12, 0, 0)
+	to := from.AddDate(0, 0, 1)
+
+	if _, err := d.Book(ctx, request("photobox-y2k", wib(2026, 8, 12, 14, 0), 2)); err != nil {
+		t.Fatalf("book: %v", err)
+	}
+	// An owner block is private unavailable time, not a customer booking. It must
+	// leave the grid rather than show up grey as "Terpesan".
+	if err := d.ReplaceBusy(ctx, "photobox", from, to,
+		[]Busy{{StartsAt: wib(2026, 8, 12, 16, 0), EndsAt: wib(2026, 8, 12, 17, 0)}}); err != nil {
+		t.Fatalf("replace busy: %v", err)
+	}
+
+	grid, err := d.Grid(ctx, "photobox-y2k", from, to)
+	if err != nil {
+		t.Fatalf("grid: %v", err)
+	}
+	booked := starts(grid.Booked)
+	if len(booked) != 1 || booked[0] != "14:00" {
+		t.Fatalf("booked starts = %v, want [14:00]", booked)
+	}
+	for _, s := range starts(grid.Free) {
+		if s == "14:00" {
+			t.Error("14:00 is both free and booked after a booking")
+		}
+		if s == "16:00" || s == "16:30" {
+			t.Errorf("%s is free during an owner calendar block", s)
+		}
+	}
+	for _, s := range booked {
+		if s == "16:00" || s == "16:30" {
+			t.Errorf("%s was labelled booked but is only an owner calendar block", s)
+		}
+	}
+}
+
 func TestWhatTheOwnerBlocksInGoogleCalendarLeavesTheGrid(t *testing.T) {
 	d, _ := newDesk(t)
 	ctx := context.Background()
