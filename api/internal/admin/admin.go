@@ -313,6 +313,7 @@ func brandAsset(name, mime string) http.Handler {
 // view: the shared chrome needs the same three fields on every page, and
 // keeping them in separate types means remembering to populate them separately.
 type page struct {
+	Install   installView
 	WhatsApp  whatsappView
 	Fleet     fleetView
 	Title     string
@@ -1125,6 +1126,8 @@ func chromeFor(name string) (nav, mainClass string, auth bool) {
 		return "stamps", "shell--wide", false
 	case "bookings.html":
 		return "bookings", "shell--wide", false
+	case "install.html":
+		return "install", "shell--settings", false
 	case "whatsapp.html":
 		return "whatsapp", "shell--settings", false
 	case "fleet.html":

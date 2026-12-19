@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -109,6 +110,52 @@ func TestFleetConsole(t *testing.T) {
 	if !strings.Contains(page(path), cmd) {
 		t.Fatal("missing download link")
 	}
+	install := "/booth-install"
+	code := install + "/code"
+	assets := install + "/asset/"
+	if !strings.Contains(page(install), "Belum ada rilis booth.") || f.get(t, install, "").Code != 303 || f.get(t, assets+"x", "").Code != 303 {
+		t.Fatal("empty or anonymous install")
+	}
+	const base = "https://github.com/example/booth/releases/download/booth-v1.2.3/"
+	const stem = "bykami-booth-1.2.3"
+	digest := strings.Repeat("a", 64)
+	_, err = f.db.Exec(`INSERT INTO booth_releases(version,tag,min_secure_version,manifest,signature,url)
+ VALUES('1.2.3','booth-v1.2.3','1.1.0',?,zeroblob(64),?)`, []byte(`{"files":[{"sha256":"`+digest+`"}]}`), base+stem+"-win-x64.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.db.Exec("INSERT INTO booth_release_channels(channel,version,assigned_by) VALUES('stable','1.2.3','operator')"); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(install); !strings.Contains(got, digest) || !strings.Contains(got, "1.1.0") || !strings.Contains(got, "Desk") {
+		t.Fatal("stable release")
+	}
+	for _, suffix := range []string{"-installer.zip", "-win-x64.zip", ".manifest.json", ".manifest.sig"} {
+		w := f.get(t, assets+stem+suffix, session)
+		if w.Code != 302 || w.Header().Get("Location") != base+stem+suffix {
+			t.Fatal(suffix)
+		}
+	}
+	for _, bad := range []string{"..%2Ffile", stem + ".zip", "bykami-booth-1.2.4-installer.zip", "https:%2F%2Fexample.org"} {
+		if f.get(t, assets+bad, session).Code != 404 {
+			t.Fatal(bad)
+		}
+	}
+	selectBooth := url.Values{"scope_id": {strings.TrimPrefix(path, "/booths/")}}
+	if f.post(t, code, selectBooth, session).Code != 403 {
+		t.Fatal("code without CSRF")
+	}
+	post(code, selectBooth, 403)
+	selectBooth.Set("reauth", confirm(code, selectBooth))
+	result := post(code, selectBooth, 200)
+	command := html.UnescapeString(result.Body.String())
+	if result.Header().Get("Cache-Control") != "no-store" || !strings.Contains(command, base+stem+"-installer.zip") || !strings.Contains(command, "Expand-Archive") || !regexp.MustCompile(`install-booth.ps1'\) -EnrollCode '[A-Z2-7]{8}' -TimeZone 'SE Asia Standard Time'`).MatchString(command) {
+		t.Fatal("install command")
+	}
+	post(code, selectBooth, 403)
+	if strings.Contains(page(install), "Invoke-WebRequest") {
+		t.Fatal("code repeated")
+	}
 	wa := "/whatsapp"
 	if !strings.Contains(page(wa), "belum dikonfigurasi") {
 		t.Fatal("missing setup hint")
@@ -188,6 +235,10 @@ func TestFleetConsole(t *testing.T) {
 	if _, err = f.db.Exec("UPDATE admin_credentials SET can_manage=0"); err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(page(install), code) || f.get(t, assets+stem+"-installer.zip", session).Code != 302 {
+		t.Fatal("staff install")
+	}
+	post(code, selectBooth, 403)
 	for _, target := range waPosts {
 		post(target, url.Values{}, 403)
 	}
