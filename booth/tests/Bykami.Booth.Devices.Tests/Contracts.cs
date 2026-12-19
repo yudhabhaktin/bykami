@@ -98,9 +98,49 @@ public sealed class PrinterContract : Contract
 public sealed class HostContract : Contract
 {
     [Fact]
+    public async Task NoImplicitSimulator()
+    {
+        await using var flow = await App.SimFlow.OpenAsync(Root, false);
+        Assert.False(flow.Ready);
+        Assert.Null(flow.Camera);
+        Assert.Null(flow.Printer);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => flow.Buy());
+        Assert.Null(flow.Db.Live);
+    }
+
+    [Fact]
+    public async Task RecoverDuringCountdownAndRetryPrint()
+    {
+        new Core.DeviceSettings { Stall = true }.Save(Root);
+        await using var flow = await App.SimFlow.OpenAsync(Root, true);
+        await flow.Buy();
+        flow.Settle();
+        Assert.Equal(ChargeState.Settled, (await flow.Poll()).State);
+        var ui = new Core.Kiosk();
+        ui.Navigate(Core.Step.Session);
+        ui.Navigate(Core.Step.Capture);
+        ui.Count(true);
+        var sim = Assert.IsAssignableFrom<ISimCamera>(flow.Camera);
+        sim.Disconnect(true);
+        ui.Tick(6000, flow.Camera!.Health.State == HealthState.Ok);
+        Assert.Equal(5000, ui.Countdown);
+        sim.Disconnect(false);
+        ui.Tick(5000, flow.Camera.Health.State == HealthState.Ok);
+        Assert.Equal(0, ui.Countdown);
+        string photo = await flow.CaptureAsync(Token);
+        var frame = Imaging.Template.Builtin().Single(t => t.Id == flow.Offer.TemplateId);
+        await flow.Print(frame, Enumerable.Repeat(photo, frame.Cells.Length).ToArray(), "asli", true);
+        Assert.NotNull(flow.Job);
+        await flow.ResolveJob(true);
+        Assert.Null(flow.Job);
+        Assert.Equal(1, flow.Printed);
+        Assert.Equal(699, flow.Db.Remaining);
+    }
+
+    [Fact]
     public async Task TwoSessionsUseIngestAndDerive()
     {
-        await using var flow = await App.SimFlow.OpenAsync(Root);
+        await using var flow = await App.SimFlow.OpenAsync(Root, true);
         await flow.SelfTestAsync();
         await flow.SelfTestAsync();
         Assert.Empty(Directory.GetFiles(Path.Combine(Root, "hot")));

@@ -19,7 +19,7 @@ namespace Bykami.Booth.App;
 public partial class BoothWindow : Window
 {
     readonly SimFlow flow;
-    readonly Kiosk ui = new();
+    Kiosk ui = new();
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     readonly CancellationTokenSource stop = new();
     readonly Template[] frames = Imaging.Template.Builtin().OrderBy(t => t.Id).ToArray();
@@ -41,6 +41,9 @@ public partial class BoothWindow : Window
         InitializeComponent();
         this.flow = flow;
         frame = frames.First(t => t.Id == flow.Offer.TemplateId);
+        Stage.LayoutTransform = new RotateTransform(Settings.Rotation);
+        Stage.RenderTransformOrigin = new Point(.5,.5);
+        Stage.RenderTransform = new ScaleTransform(Settings.Scale / 100d, Settings.Scale / 100d);
         Banner.Visibility = flow.Dev ? Visibility.Visible : Visibility.Collapsed;
         PreviewMouseDown += (_, _) => { if (ui.Screen == Step.Pay) ui.Touch(); };
         ManipulationBoundaryFeedback += (_, e) => e.Handled = true;
@@ -238,6 +241,7 @@ public partial class BoothWindow : Window
     {
         long now = Environment.TickCount64, elapsed = now - last;
         last = now;
+        if (ui.Screen == Step.Operator && !busy && now - activity > 120000) { Leave(); return; }
         bool timeout = ui.Tick(elapsed, Healthy);
         if (busy) return;
         if (ui.Screen == Step.Done && timeout) ShowStep(Home);

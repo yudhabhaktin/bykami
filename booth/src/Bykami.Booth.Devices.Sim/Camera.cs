@@ -7,9 +7,17 @@ using SkiaSharp;
 
 namespace Bykami.Booth.Devices.Sim;
 
-internal sealed class Camera(DeviceDescriptor descriptor, string hot, int fps, int latency, double failureRate,
-    int? disconnectAfter) : Device(descriptor), ICamera
+public interface ISimCamera
 {
+    void Disconnect(bool missing);
+}
+
+internal sealed class Camera(DeviceDescriptor descriptor, string hot, int fps, int latency, double failureRate,
+    int? disconnectAfter) : Device(descriptor), ICamera, ISimCamera
+{
+    public void Disconnect(bool missing) =>
+        Report(missing ? HealthState.Missing : HealthState.Ok, missing ? "disconnected" : null);
+
     private int captures;
     public CameraCapabilities Capabilities { get; } = new(true, (960, 640), true, false, true);
 
@@ -44,7 +52,7 @@ internal sealed class Camera(DeviceDescriptor descriptor, string hot, int fps, i
         Check(ct);
         await Task.Delay(latency, ct).ConfigureAwait(false);
         Check(ct);
-        if (captures >= disconnectAfter)
+        if (Health.State == HealthState.Missing || captures >= disconnectAfter)
         {
             Report(HealthState.Missing, "disconnected");
             return new CaptureOutcome.Refused("disconnected");

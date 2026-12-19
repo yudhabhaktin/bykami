@@ -15,6 +15,7 @@ public partial class App : Application
             int index = Array.IndexOf(e.Args, "--root");
             string root = index >= 0 ? Path.GetFullPath(e.Args[index + 1]) :
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Bykami", "booth");
+            bool restart = false;
             await using (var flow = await SimFlow.OpenAsync(root, test || e.Args.Contains("--dev")))
             {
                 if (test) await flow.SelfTestAsync();
@@ -25,7 +26,16 @@ public partial class App : Application
                     window.Closed += (_, _) => closed.TrySetResult();
                     window.Show();
                     await closed.Task;
+                    restart = window.Restart;
                 }
+            }
+            if (restart)
+            {
+                var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!);
+                if (Path.GetFileNameWithoutExtension(info.FileName) == "dotnet")
+                    info.ArgumentList.Add(typeof(App).Assembly.Location);
+                foreach (var arg in e.Args) info.ArgumentList.Add(arg);
+                System.Diagnostics.Process.Start(info);
             }
             Shutdown(0);
         }
