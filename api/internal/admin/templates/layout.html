@@ -144,6 +144,9 @@ main.wrap {
 /* ---------- Header and navigation ---------- */
 
 .bar {
+  position: relative;
+  z-index: 20;
+  overflow: visible;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   color: var(--text);
@@ -151,15 +154,16 @@ main.wrap {
 .bar .wrap { padding-inline: clamp(12px, 4vw, 40px); }
 .bar-inner {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  column-gap: var(--space-6);
+  column-gap: var(--space-4);
   min-height: 72px;
 }
-.bar--focused .bar-inner { grid-template-columns: auto minmax(0, 1fr); }
+.bar--focused .bar-inner { grid-template-columns: minmax(0, 1fr) auto; }
 .brand {
   display: inline-flex;
   align-items: center;
+  justify-self: start;
   gap: 8px;
   min-height: var(--tap);
   color: var(--text);
@@ -178,8 +182,6 @@ main.wrap {
   font-weight: 600;
   letter-spacing: -0.02em;
 }
-.brand-short { display: none; }
-.brand-full { display: inline; }
 .brand-tag {
   padding-left: 12px;
   border-left: 1px solid var(--line);
@@ -191,6 +193,7 @@ main.wrap {
 .brand:hover .brand-tag { color: var(--accent); }
 
 .main-nav {
+  --nav-pad: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -203,7 +206,7 @@ main.wrap {
   align-items: center;
   justify-content: center;
   min-height: var(--tap);
-  padding: 8px 12px;
+  padding: 8px var(--nav-pad);
   border-radius: var(--radius-sm);
   color: var(--muted);
   font-size: 14px;
@@ -224,8 +227,8 @@ main.wrap {
 .main-nav a[aria-current="page"]::after {
   content: "";
   position: absolute;
-  left: 12px;
-  right: 12px;
+  left: var(--nav-pad);
+  right: var(--nav-pad);
   bottom: 4px;
   height: 2px;
   border-radius: 2px;
@@ -233,23 +236,90 @@ main.wrap {
 }
 
 .account {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  position: relative;
+  justify-self: end;
   min-width: 0;
 }
-.operator-name {
-  max-width: 12rem;
-  overflow: hidden;
+.account summary {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-control);
   color: var(--muted);
-  font-size: 14px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
 }
-.logout-form { display: inline-flex; }
-.logout-form button { width: auto; }
+.account summary::-webkit-details-marker { display: none; }
+.account summary .icon { display: block; width: 24px; height: 24px; }
+.account summary:hover { background: var(--surface-subtle); color: var(--text); }
+.account[open] summary { background: var(--surface-subtle); color: var(--accent); }
+.account summary:focus-visible {
+  border-radius: var(--radius-control);
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.account:not([open]) > .account-panel { display: none; }
+.account-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  box-sizing: border-box;
+  width: min(248px, calc(100vw - 32px));
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.account-info {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.account-kicker {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.account-name {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.account-role {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+}
+.account form {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.account .account-exit {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 12px;
+  color: var(--bad);
+  font-weight: 600;
+}
+.account .account-exit:hover {
+  border-color: transparent;
+  background: var(--surface-subtle);
+  color: var(--bad);
+}
+.account .account-exit .icon { flex: 0 0 20px; width: 20px; height: 20px; }
 
 /* ---------- Typography ---------- */
 
@@ -922,9 +992,11 @@ nav.days a:hover { background: var(--surface-subtle); border-color: var(--text);
     grid-template-areas:
       "brand account"
       "nav nav";
-    column-gap: var(--space-4);
+    grid-template-rows: 56px auto;
+    column-gap: var(--space-3);
     row-gap: 0;
     min-height: 0;
+    align-items: center;
   }
   .brand { grid-area: brand; }
   .account { grid-area: account; }
@@ -937,8 +1009,9 @@ nav.days a:hover { background: var(--surface-subtle); border-color: var(--text);
     border-top: 1px solid var(--line);
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    scrollbar-width: thin;
+    scrollbar-width: none;
   }
+  .main-nav::-webkit-scrollbar { display: none; }
   .main-nav a {
     flex: 0 0 auto;
     padding-inline: 14px;
@@ -946,42 +1019,44 @@ nav.days a:hover { background: var(--surface-subtle); border-color: var(--text);
   }
   .main-nav a[aria-current="page"]::after { left: 14px; right: 14px; bottom: 0; }
   .main-nav a:hover { background: transparent; }
-  .operator-name { max-width: 7rem; }
   .main-nav a[aria-current="page"] { order: -1; }
 }
 
 @media (max-width: 640px) {
   main.wrap { padding-top: var(--space-5); padding-bottom: var(--space-8); }
   h2 { margin-top: var(--space-6); }
-  .brand-full { display: none; }
-  .brand-short { display: inline; }
   .frame-actions form, .frame-actions button { width: 100%; }
   .frame-actions form.inline { display: block; }
   .search-form { padding: 12px; }
 }
 
 @media (max-width: 520px) {
-  form:not(.inline):not(.search-form):not(.cell-form):not(.logout-form) > button[type="submit"] {
+  form:not(.inline):not(.search-form):not(.cell-form) > button[type="submit"] {
     width: 100%;
   }
   .handoff-card .actions .button { width: 100%; }
   .shell--auth .card { padding: 16px; }
-  .bar-inner { column-gap: var(--space-3); }
-  .brand-tag { padding-left: 6px; }
-  .operator-name { max-width: 5.5rem; }
   .balance { font-size: 28px; line-height: 1.15; }
+}
+
+@media (max-width: 767px) {
+  .brand-name { font-size: 17px; }
 }
 
 @media (max-width: 359px) {
   .card { padding: 12px; }
   .record-wrap table.data-table--records tr { padding: 12px; }
   .record-wrap table.data-table--records td.cell-actions { grid-template-columns: 1fr; }
-  .brand { gap: 6px; }
+  .brand-name { font-size: 16px; }
+  .brand-tag { display: none; }
 }
 
-@media (max-width: 379px) {
-  .operator-name { display: none; }
-  .brand-tag { padding-left: 8px; }
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .bar-inner { column-gap: 12px; }
+}
+
+@media (min-width: 1200px) {
+  .main-nav { --nav-pad: 12px; }
 }
 
 @media (min-width: 768px) {
@@ -1009,7 +1084,7 @@ nav.days a:hover { background: var(--surface-subtle); border-color: var(--text);
   <div class="wrap bar-inner">
     <a class="brand" href="{{if .Operator}}/customers{{else}}/{{end}}">
       <img class="brand-mark" src="/icon.svg" alt="" width="28" height="28">
-      <span class="brand-name"><span class="brand-short">studio</span><span class="brand-full">studio by KAMI</span></span>
+      <span class="brand-name">studio by KAMI</span>
       <span class="brand-tag">admin</span>
     </a>
     {{if .Operator}}
@@ -1023,12 +1098,32 @@ nav.days a:hover { background: var(--surface-subtle); border-color: var(--text);
         {{if .CanManage}}<a href="/operators"{{if eq .Nav "operators"}} aria-current="page"{{end}}>Operator</a>{{end}}
       </nav>
       {{end}}
-      <div class="account">
-        <span class="operator-name" title="{{.Operator}}">{{.Operator}}</span>
-        <form class="inline logout-form" method="post" action="/logout">
-          <button class="quiet" type="submit">Keluar</button>
-        </form>
-      </div>
+      <details class="account">
+        <summary aria-label="Akun saya" title="Akun saya">
+          <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="10" />
+            <circle cx="12" cy="10" r="4" />
+            <path d="M18 20a6 6 0 0 0-12 0" />
+          </svg>
+        </summary>
+        <div class="account-panel">
+          <div class="account-info">
+            <span class="account-kicker">Masuk sebagai</span>
+            <strong class="account-name">{{.Operator}}</strong>
+            <span class="account-role">{{if .CanManage}}Manajer{{else}}Operator{{end}}</span>
+          </div>
+          <form method="post" action="/logout">
+            <button type="submit" class="quiet account-exit">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <path d="m16 17 5-5-5-5" />
+                <path d="M21 12H9" />
+              </svg>
+              Keluar
+            </button>
+          </form>
+        </div>
+      </details>
     {{end}}
   </div>
 </header>
