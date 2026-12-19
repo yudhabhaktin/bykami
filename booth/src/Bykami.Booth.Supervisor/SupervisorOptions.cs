@@ -41,6 +41,30 @@ public sealed class SupervisorOptions
         return Path.GetFullPath(string.IsNullOrWhiteSpace(value) ? GetDefaultRoot() : value);
     }
 
+    public void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Root))
+            throw new InvalidOperationException("Supervisor option root is empty.");
+        if (!Path.IsPathFullyQualified(Root))
+            throw new InvalidOperationException("Supervisor option root must be an absolute path.");
+        if (ApiBaseUrl is not { IsAbsoluteUri: true } ||
+            ApiBaseUrl.Scheme is not ("http" or "https") ||
+            !string.IsNullOrEmpty(ApiBaseUrl.Query) || !string.IsNullOrEmpty(ApiBaseUrl.Fragment))
+            throw new InvalidOperationException(
+                "Supervisor option api_base_url must be an absolute http(s) URL without query or fragment.");
+        if (string.IsNullOrWhiteSpace(PipeName) || PipeName.IndexOfAny(['\\', '/', '\0']) >= 0)
+            throw new InvalidOperationException("Supervisor option pipe name is invalid.");
+        if (string.IsNullOrWhiteSpace(SupervisorVersion))
+            throw new InvalidOperationException("Supervisor option version is empty.");
+        if (string.IsNullOrWhiteSpace(LauncherVersion))
+            throw new InvalidOperationException("Supervisor option launcher version is empty.");
+        if (StatusTimeout <= TimeSpan.Zero || WatchdogInterval <= TimeSpan.Zero ||
+            HeartbeatDefaultInterval <= TimeSpan.Zero || HeartbeatFailureThreshold <= 0 ||
+            HeartbeatFailureBackoff < TimeSpan.Zero || ExitGrace < TimeSpan.Zero ||
+            SkewWarning < TimeSpan.Zero || HeartbeatJitter < TimeSpan.Zero)
+            throw new InvalidOperationException("Supervisor option timing values are out of range.");
+    }
+
     public static string? Argument(string[] args, string name)
     {
         int index = Array.IndexOf(args, name);

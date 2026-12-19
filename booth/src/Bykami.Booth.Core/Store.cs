@@ -16,7 +16,8 @@ public sealed partial class Store : IDisposable
         connection = new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, DefaultTimeout = 5 }.ToString());
     }
 
-    public static Store Open(string path, TimeProvider? clock = null)
+    public static Store Open(string path, TimeProvider? clock = null, bool enableWal = true,
+        bool backupBeforeMigrate = true)
     {
         path = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -25,8 +26,10 @@ public sealed partial class Store : IDisposable
         try
         {
             store.connection.Open();
-            store.Execute("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
-            store.Migrate(existing ? Path.GetDirectoryName(path) : null);
+            store.Execute(enableWal
+                ? "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
+                : "PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
+            store.Migrate(existing && backupBeforeMigrate ? Path.GetDirectoryName(path) : null);
             return store;
         }
         catch { store.Dispose(); throw; }
