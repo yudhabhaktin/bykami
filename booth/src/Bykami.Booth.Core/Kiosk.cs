@@ -110,8 +110,9 @@ public record PinHash(byte[] Salt, byte[] Digest)
     }
 }
 
-// An enrolled host can supply both hashes together from its verified config snapshot.
-public record RolePins(PinHash Technician, PinHash? Staff);
+// An enrolled host can supply either or both hashes from its verified config
+// snapshot. A null hash disables that cloud role.
+public record RolePins(PinHash? Technician, PinHash? Staff);
 
 public sealed class DeviceSettings
 {
@@ -155,7 +156,7 @@ public sealed class DeviceSettings
     public Access Login(string root, string pin, DateTimeOffset now, RolePins? cloud = null)
     {
         if (now < LockedUntil || (cloud ?? Local) is not RolePins pins) return Access.None;
-        bool tech = pins.Technician.Matches(pin);
+        bool tech = pins.Technician?.Matches(pin) == true;
         bool staff = pins.Staff?.Matches(pin) == true;
         if (tech || staff) Failures = 0;
         else if (++Failures >= 5)

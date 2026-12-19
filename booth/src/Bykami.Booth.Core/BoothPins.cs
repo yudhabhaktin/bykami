@@ -1,3 +1,5 @@
+using Bykami.Booth.Core.Cloud;
+
 namespace Bykami.Booth.Core;
 
 /// <summary>Cloud staff/technician PIN verification.</summary>
@@ -15,4 +17,18 @@ public static class BoothPins
     }
 
     public static bool TryParse(string? hash, out PinHash? parsed) => PinHash.TryParse(hash, out parsed);
+
+    /// <summary>
+    /// Builds the cloud RolePins from an applied config snapshot. A null config
+    /// returns null so callers fall back to the local bootstrap PINs. An applied
+    /// config always returns RolePins; an empty or malformed hash leaves that
+    /// role disabled (null).
+    /// </summary>
+    public static RolePins? FromConfig(BoothConfig? config)
+    {
+        if (config is null) return null;
+        TryParse(config.TechnicianPinHash, out var technician);
+        TryParse(config.StaffPinHash, out var staff);
+        return new RolePins(technician, staff);
+    }
 }
