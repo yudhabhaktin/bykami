@@ -62,7 +62,7 @@
   </div>
   <h2>Absensi</h2>
   <div class="outlet-grid">
-    <label>Radius (m)<input type="number" name="radius_meters" min="20" max="500" required value="{{.RadiusMeters}}"></label>
+    <label>Radius (m)<input type="number" name="radius_meters" min="1" step="1" required value="{{.RadiusMeters}}"></label>
     <label>Batas akurasi GPS (m)<input type="number" name="max_accuracy_meters" min="20" max="300" required value="{{.MaxAccuracyMeters}}"></label>
     <label>Buka sebelum shift (menit)<input type="number" name="checkin_open_before_minutes" required min="0" max="720" value="{{.CheckinOpenBeforeMinutes}}"></label>
   </div>

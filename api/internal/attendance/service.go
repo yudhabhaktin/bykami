@@ -1107,8 +1107,8 @@ func (s *Service) validateOutlet(o Outlet) error {
 	if o.Latitude < -90 || o.Latitude > 90 || o.Longitude < -180 || o.Longitude > 180 {
 		return apiErr(400, "OUTLET_COORDINATES_INVALID", "Latitude must be within -90..90 and longitude within -180..180.")
 	}
-	if o.RadiusMeters < 20 || o.RadiusMeters > 500 {
-		return apiErr(400, "RADIUS_INVALID", "Radius must be between 20 and 500 metres.")
+	if o.RadiusMeters < 1 {
+		return apiErr(400, "RADIUS_INVALID", "Radius must be at least 1 metre.")
 	}
 	if o.MaxAccuracyMeters < 20 || o.MaxAccuracyMeters > 300 {
 		return apiErr(400, "MAX_ACCURACY_INVALID", "Max GPS accuracy must be between 20 and 300 metres.")

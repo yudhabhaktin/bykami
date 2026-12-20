@@ -6,6 +6,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"fmt"
@@ -72,6 +73,62 @@ func Open(dsn string) (*sql.DB, error) {
 // migration that fails halfway leaves no trace and can simply be re-run — the
 // alternative is a database that is neither at the old version nor the new one,
 // which on a single production box means a manual repair under pressure.
+// A migration that rebuilds a table referenced by children (SQLite has no
+// ALTER CONSTRAINT) starts with this directive. It runs on one pinned
+// connection with foreign_keys OFF so DROP TABLE cannot cascade or reject the
+// rebuild, checks foreign_key_check before commit, and restores the pragma.
+const foreignKeysOffDirective = "-- bykami:foreign-keys-off\n"
+
+func applyForeignKeysOff(db *sql.DB, name, body string) (err error) {
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("store: conn %s: %w", name, err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		return fmt.Errorf("store: foreign_keys off %s: %w", name, err)
+	}
+	defer func() {
+		if _, e := conn.ExecContext(ctx, "PRAGMA foreign_keys = ON"); e != nil && err == nil {
+			err = fmt.Errorf("store: restore foreign_keys after %s: %w", name, e)
+		}
+	}()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin %s: %w", name, err)
+	}
+	if _, err := tx.ExecContext(ctx, body); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store: apply %s: %w", name, err)
+	}
+	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store: foreign_key_check %s: %w", name, err)
+	}
+	broken := rows.Next()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store: foreign_key_check %s: %w", name, err)
+	}
+	if broken {
+		_ = tx.Rollback()
+		return fmt.Errorf("store: %s left broken foreign keys", name)
+	}
+	if _, err := tx.ExecContext(
+		ctx, `INSERT INTO schema_migrations (name, applied_at) VALUES (?, unixepoch())`, name,
+	); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store: record %s: %w", name, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit %s: %w", name, err)
+	}
+	return nil
+}
+
 func migrate(db *sql.DB) error {
 	if _, err := db.Exec(
 		`CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -102,6 +159,12 @@ func migrate(db *sql.DB) error {
 		body, err := migrations.ReadFile(name)
 		if err != nil {
 			return fmt.Errorf("store: read %s: %w", name, err)
+		}
+		if strings.HasPrefix(string(body), foreignKeysOffDirective) {
+			if err := applyForeignKeysOff(db, name, string(body)); err != nil {
+				return err
+			}
+			continue
 		}
 
 		tx, err := db.Begin()
