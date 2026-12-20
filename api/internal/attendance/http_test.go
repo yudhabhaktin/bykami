@@ -385,11 +385,31 @@ func TestGoogleSignInPendingApprovalAndAdminPages(t *testing.T) {
 		t.Fatalf("outlet defaults wrong: %+v", outlet)
 	}
 
-	// Invalid outlet config is refused.
+	// Radius 0 is refused; large geofence radii (2 km, 10 km, ...) are allowed.
 	badRec := e.doJSON(http.MethodPost, "/api/v1/admin/outlets", adminSess, map[string]any{
-		"code": "PB-BAD-01", "name": "Bad", "latitude": 0, "longitude": 0, "radius_meters": 5,
+		"code": "PB-BAD-01", "name": "Bad", "latitude": 0, "longitude": 0, "radius_meters": 0,
 	})
 	expectError(t, badRec, 400, "RADIUS_INVALID")
+	bigRec := e.doJSON(http.MethodPost, "/api/v1/admin/outlets", adminSess, map[string]any{
+		"code": "PB-BIG-01", "name": "Big Radius", "latitude": 0, "longitude": 0, "radius_meters": 10000,
+	})
+	if bigRec.Code != 201 {
+		t.Fatalf("create outlet with 10 km radius: %d %s", bigRec.Code, bigRec.Body.String())
+	}
+	var bigOutlet Outlet
+	_ = json.Unmarshal(bigRec.Body.Bytes(), &bigOutlet)
+	if bigOutlet.RadiusMeters != 10000 {
+		t.Fatalf("created radius = %d, want 10000", bigOutlet.RadiusMeters)
+	}
+	editRec := e.doJSON(http.MethodPatch, "/api/v1/admin/outlets/"+outlet.ID, adminSess, map[string]any{"radius_meters": 2000})
+	if editRec.Code != 200 {
+		t.Fatalf("edit outlet radius: %d %s", editRec.Code, editRec.Body.String())
+	}
+	var edited Outlet
+	_ = json.Unmarshal(editRec.Body.Bytes(), &edited)
+	if edited.RadiusMeters != 2000 {
+		t.Fatalf("edited radius = %d, want 2000", edited.RadiusMeters)
+	}
 
 	// The admin users page lists the pending user.
 	usersRec := e.get("/api/v1/admin/users", adminSess)

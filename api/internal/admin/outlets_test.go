@@ -77,9 +77,9 @@ func TestOutletLifecycle(t *testing.T) {
 	form.Set("code", "BAD_CODE")
 	post("/outlets", form, "Gunakan huruf")
 	form.Set("code", "QA-1")
-	form.Set("radius_meters", "5")
+	form.Set("radius_meters", "0")
 	post("/outlets", form, "Radius")
-	form.Set("radius_meters", "75")
+	form.Set("radius_meters", "10000")
 	shift := url.Values{"shift_name": {"Pagi"}, "start_time": {"08:00"}, "end_time": {"13:00"}, "grace_minutes": {"10"}, "days[]": {"1", "7"}}
 	for k, v := range shift {
 		form[k] = v
@@ -99,8 +99,8 @@ func TestOutletLifecycle(t *testing.T) {
 		t.Fatal("PWA", resp.Code)
 	}
 	o := result.Items[0]
-	if len(o.Shifts) != 1 || o.Shifts[0].Name != "Pagi" || len(o.Shifts[0].Days) != 2 || o.Latitude != -8.21 {
-		t.Fatal("PWA data")
+	if len(o.Shifts) != 1 || o.Shifts[0].Name != "Pagi" || len(o.Shifts[0].Days) != 2 || o.Latitude != -8.21 || o.RadiusMeters != 10000 {
+		t.Fatalf("PWA data: %+v", o)
 	}
 	base := "/outlets/" + o.ID
 	for _, path := range []string{"/outlets", base} {

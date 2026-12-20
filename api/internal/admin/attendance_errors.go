@@ -22,7 +22,7 @@ var attendanceMessages = map[string]string{
 	"OUTLET_HAS_ATTENDANCE":         "Outlet memiliki riwayat kehadiran. Nonaktifkan saja.",
 	"OUTLET_IN_USE":                 "Outlet masih dipakai booth/ruangan — nonaktifkan saja.",
 	"CONFIRM_REQUIRED":              "Centang konfirmasi untuk menghapus.",
-	"RADIUS_INVALID":                "Radius harus antara 20 dan 500 meter.",
+	"RADIUS_INVALID":                "Radius minimal 1 meter.",
 	"MAX_ACCURACY_INVALID":          "Batas akurasi GPS harus antara 20 dan 300 meter.",
 	"OPEN_BEFORE_INVALID":           "Waktu buka sebelum shift harus antara 0 dan 720 menit.",
 	"CLOSE_AFTER_INVALID":           "Waktu tutup harus antara 0 dan 720 menit.",
