@@ -50,7 +50,8 @@
 <form method="post" action="/whatsapp/connect">{{template "fleet-csrf" .}}{{template "fleet-password" .}} <button>Tautkan WhatsApp</button></form>
 {{else if eq $v.State "s3"}}
 <p><strong>Penautan sedang berlangsung.</strong></p>
-{{if $v.OwnWindow}}<p><a href="/whatsapp/pair">Buka kode QR</a></p>{{else}}<p>Operator lain sedang menautkan WhatsApp.</p>{{end}}
+{{if $v.OwnWindow}}<p><a href="/whatsapp/pair">Buka kode QR</a></p>{{else if $v.OtherWindow}}<p>Operator lain sedang menautkan WhatsApp.</p>{{else}}<p>Sesi WhatsApp menunggu kode QR. Buka penautan untuk menampilkan kode QR.</p>
+<form method="post" action="/whatsapp/connect">{{template "fleet-csrf" .}}{{template "fleet-password" .}} <button>Tautkan WhatsApp</button></form>{{end}}
 {{else if eq $v.State "s4"}}
 <p><strong>{{if $v.PhoneDigits}}Tertaut ke +{{$v.PhoneDigits}}.{{else}}Tertaut.{{end}}</strong> Pesan galeri dikirim dari nomor ini.</p>
 <form method="post" action="/whatsapp/logout">{{template "fleet-csrf" .}}{{template "fleet-password" .}} <button>Putuskan tautan</button></form>

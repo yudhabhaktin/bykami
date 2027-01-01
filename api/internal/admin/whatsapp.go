@@ -65,6 +65,7 @@ type whatsappView struct {
 	Phone       string
 	PhoneDigits string
 	OwnWindow   bool
+	OtherWindow bool
 	QR          template.URL
 	QRAttr      template.HTMLAttr
 	Refresh     bool
@@ -258,7 +259,13 @@ func (c *Console) whatsappOverviewView(r *http.Request) (whatsappView, error) {
 		v.State = stateLinked
 	case st.Connected && !st.LoggedIn:
 		v.State = statePairing
-		v.OwnWindow = c.waPair.active(sessionDigest(r), c.clock())
+		// The pairing window lives in memory; a WuzAPI session left waiting for
+		// a QR after the window closed (lapsed, or the console restarted) must
+		// still let a manager open a new one instead of stranding the page on
+		// "another operator is pairing".
+		own, active, _, _, _ := c.waPair.info(sessionDigest(r), c.clock())
+		v.OwnWindow = own
+		v.OtherWindow = active && !own
 	case st.JID != "":
 		v.State = stateDisconnected
 	default:

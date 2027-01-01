@@ -474,11 +474,21 @@ func TestWhatsAppStatesAndCopy(t *testing.T) {
 		fake.set(true, false)
 		cookie := f.signIn(t)
 		body := waGet(t, f, cookie, "/whatsapp").Body.String()
-		if !strings.Contains(body, "Penautan sedang berlangsung.") || !strings.Contains(body, "Operator lain sedang menautkan WhatsApp.") {
-			t.Fatal("S3 copy wrong")
+		if !strings.Contains(body, "Penautan sedang berlangsung.") || !strings.Contains(body, `action="/whatsapp/connect"`) {
+			t.Fatal("S3 without a pairing window must offer connect")
+		}
+		if strings.Contains(body, "Operator lain sedang menautkan WhatsApp.") {
+			t.Fatal("S3 without a window claims another operator is pairing")
 		}
 		if strings.Contains(body, "data:image") || strings.Contains(body, "Buka kode QR") {
 			t.Fatal("S3 leaked QR to non-owner")
+		}
+		// A session left waiting for a QR after its window lapsed can be
+		// adopted by a manager instead of stranding the page.
+		base := url.Values{"csrf": {waCSRF(t, body)}}
+		token, _ := confirmPage(t, f, cookie, "/whatsapp/connect", base)
+		if w := f.post(t, "/whatsapp/connect", withReauth(base, token), cookie); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/whatsapp/pair" {
+			t.Fatalf("stale-window connect = %d %q", w.Code, w.Header().Get("Location"))
 		}
 	})
 
